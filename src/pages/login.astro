@@ -1,0 +1,221 @@
+---
+/**
+ * /login —— 玩家邮箱验证码登录；已登录时为「修改昵称 / 退出登录」。
+ * 返回地址只接受同站根相对路径（safeReturnTo），其余回落到首页。
+ * Turnstile：仅当 TURNSTILE_SITE_KEY 与 TURNSTILE_SECRET_KEY 同时配置时渲染；页面只输出 site key。
+ * Hooks（E2E）:
+ *   [data-login-page][data-return-to]
+ *   未登录：form[data-login-email]（input#login-email[name=email]，[data-turnstile]（仅配置时），button[data-login-send]）
+ *           form[data-login-code]（hidden 直到发送成功；input#login-code[name=code]，[data-login-sent-to]，
+ *           button[data-login-verify]，button[data-login-resend]，button[data-login-change-email]）
+ *           [data-login-error]（role=alert）· [data-login-status]（role=status）
+ *   已登录：form[data-nickname-form]（input#nickname[name=nickname]，button[type=submit]）
+ *           [data-nickname-error]（role=alert）· [data-nickname-ok]（role=status）
+ *           a[data-login-back] · button[data-login-logout]
+ */
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import { currentUser, NICKNAME_MAX, NICKNAME_MIN } from '../lib/user-auth.ts';
+import { turnstileConfig } from '../lib/turnstile.ts';
+import { DEFAULT_RETURN, safeReturnTo } from '../components/return-to.ts';
+
+export const prerender = false;
+
+Astro.response.headers.set('cache-control', 'private, no-store');
+Astro.response.headers.set('x-robots-tag', 'noindex, nofollow');
+Astro.response.headers.set('x-frame-options', 'DENY');
+Astro.response.headers.set('referrer-policy', 'same-origin');
+
+const user = currentUser(Astro.cookies);
+const returnTo = safeReturnTo(Astro.url.searchParams.get('returnTo'));
+const backLabel = returnTo === DEFAULT_RETURN ? '返回首页' : '返回刚才的页面';
+
+// 两个 key 同时配置才启用；页面只拿 site key，secret 不出服务端
+const ts = turnstileConfig();
+const turnstile = ts.mode === 'enabled';
+const siteKey = ts.mode === 'enabled' ? ts.siteKey : '';
+const tsBroken = ts.mode === 'misconfigured';
+---
+
+<Base title={user ? '账号设置' : '登录'} description="用邮箱验证码登录 YuiMC，为服务器点赞和写评价。" noindex>
+  <div class="shell login" data-login-page data-return-to={returnTo}>
+    {
+      !user ? (
+        <section class="module login-card" aria-labelledby="login-title">
+          <div class="module-head">
+            <span class="login-mark" aria-hidden="true"><Icon name="user" size={16} /></span>
+            <h1 id="login-title" class="module-title">登录 YuiMC</h1>
+          </div>
+          <div class="module-body">
+            <p class="login-lede">输入邮箱获取验证码，无需密码。新邮箱会自动创建账号，登录后可以给服务器点赞、写评价。</p>
+            {tsBroken && (
+              <p class="notice notice-warn" data-turnstile-misconfigured>
+                <Icon name="alert" size={16} />
+                <span>站点的人机验证配置不完整，暂时无法发送验证码，请稍后再试。</span>
+              </p>
+            )}
+            <noscript>
+              <p class="notice notice-warn"><Icon name="alert" size={16} /><span>登录需要启用 JavaScript。</span></p>
+            </noscript>
+
+            <form class="login-form" method="post" novalidate data-login-email data-turnstile-key={turnstile ? siteKey : undefined}>
+              <div class="field">
+                <label class="field-label" for="login-email">邮箱</label>
+                <input
+                  id="login-email"
+                  name="email"
+                  type="email"
+                  class="input"
+                  required
+                  autocomplete="email"
+                  inputmode="email"
+                  spellcheck="false"
+                  maxlength="254"
+                  placeholder="you@example.com"
+                  aria-describedby="login-email-hint"
+                />
+                <p class="field-hint" id="login-email-hint">邮箱只用于登录，不会公开显示。</p>
+              </div>
+              {turnstile && (
+                <div class="turnstile" data-turnstile aria-label="人机验证">
+                  <p class="field-hint turnstile-wait" data-turnstile-wait>正在加载人机验证…</p>
+                </div>
+              )}
+              <button type="submit" class="btn btn-primary btn-block" data-login-send>
+                <span data-login-send-label>发送验证码</span>
+              </button>
+            </form>
+
+            <form class="login-form" method="post" novalidate data-login-code hidden>
+              <p class="login-sent">
+                <Icon name="check-circle" size={16} />
+                <span>验证码已发送到 <b data-login-sent-to></b>，请查收邮件（也看看垃圾箱）。</span>
+              </p>
+              <div class="field">
+                <label class="field-label" for="login-code">验证码</label>
+                <input
+                  id="login-code"
+                  name="code"
+                  type="text"
+                  class="input input-mono code-input"
+                  required
+                  autocomplete="one-time-code"
+                  inputmode="numeric"
+                  spellcheck="false"
+                  maxlength="6"
+                  pattern="[0-9]{6}"
+                  placeholder="6 位数字"
+                  aria-describedby="login-code-hint"
+                />
+                <p class="field-hint" id="login-code-hint">验证码为 6 位数字，只能使用一次。</p>
+              </div>
+              <button type="submit" class="btn btn-primary btn-block" data-login-verify>登录</button>
+              <div class="login-alt">
+                <button type="button" class="btn btn-quiet btn-sm" data-login-change-email>
+                  <Icon name="arrow-left" size={14} />
+                  换个邮箱
+                </button>
+                <button type="button" class="btn btn-quiet btn-sm" data-login-resend>
+                  <span data-login-resend-label>重新发送</span>
+                </button>
+              </div>
+            </form>
+
+            <p class="field-error login-error" id="login-error" data-login-error role="alert" hidden></p>
+            <p class="visually-hidden" data-login-status role="status"></p>
+            <a href={returnTo} class="link login-back" data-login-back>{backLabel}</a>
+          </div>
+        </section>
+      ) : (
+        <section class="module login-card" aria-labelledby="acct-title">
+          <div class="module-head">
+            <span class="login-mark" aria-hidden="true"><Icon name="user" size={16} /></span>
+            <h1 id="acct-title" class="module-title">账号设置</h1>
+          </div>
+          <div class="module-body">
+            <form class="login-form" method="post" novalidate data-nickname-form>
+              <div class="field">
+                <label class="field-label" for="nickname">昵称</label>
+                <input
+                  id="nickname"
+                  name="nickname"
+                  type="text"
+                  class="input"
+                  required
+                  autocomplete="nickname"
+                  spellcheck="false"
+                  minlength={NICKNAME_MIN}
+                  maxlength={NICKNAME_MAX}
+                  value={user.nickname}
+                  aria-describedby="nickname-hint nickname-error"
+                />
+                <p class="field-hint" id="nickname-hint">{NICKNAME_MIN}–{NICKNAME_MAX} 个字符，可用文字、数字、空格和 _-·.，会显示在你写的评价旁边。</p>
+              </div>
+              <p class="field-error" id="nickname-error" data-nickname-error role="alert" hidden></p>
+              <p class="notice notice-ok" data-nickname-ok role="status" hidden>
+                <Icon name="check" size={16} />
+                <span>昵称已更新。</span>
+              </p>
+              <button type="submit" class="btn btn-primary btn-block">保存昵称</button>
+            </form>
+            <div class="login-alt login-alt-split">
+              <a href={returnTo} class="btn btn-ghost btn-sm" data-login-back>
+                <Icon name="arrow-left" size={14} />
+                {backLabel}
+              </a>
+              <button type="button" class="btn btn-quiet btn-sm" data-login-logout>
+                <Icon name="logout" size={14} />
+                退出登录
+              </button>
+            </div>
+            <p class="field-error" data-logout-error role="alert" hidden></p>
+          </div>
+        </section>
+      )
+    }
+  </div>
+</Base>
+
+<style>
+  .login { display: grid; place-items: start center; padding-block: 3rem 1rem; }
+  @media (min-width: 768px) { .login { padding-top: 5rem; } }
+  .login-card { width: min(100%, 26rem); box-shadow: var(--shadow-md); }
+  .login-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--r-sm);
+    background: var(--brand-soft);
+    color: var(--brand-fg);
+  }
+  .login-lede { font-size: 0.9rem; color: var(--fg-3); }
+  .login-form { display: flex; flex-direction: column; gap: 1rem; }
+  .login-form[hidden] { display: none; }
+  .login-sent {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.7rem 0.85rem;
+    border-radius: var(--r-md);
+    border: 1px solid var(--brand-line);
+    background: var(--brand-soft);
+    font-size: 0.85rem;
+    color: var(--fg-2);
+  }
+  .login-sent :global(svg) { flex: none; margin-top: 0.2rem; color: var(--brand-fg); }
+  .login-sent b { color: var(--fg); font-weight: 650; overflow-wrap: anywhere; }
+  .code-input { font-size: 1.15rem; letter-spacing: 0.2em; text-align: center; }
+  .code-input::placeholder { font-family: var(--sans); font-size: 0.85rem; letter-spacing: 0; }
+  .turnstile { display: flex; justify-content: center; min-height: 65px; max-width: 100%; overflow: hidden; }
+  .turnstile-wait { align-self: center; }
+  .login-alt { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; }
+  .login-alt-split { border-top: 1px solid var(--line-soft); padding-top: 1rem; }
+  .login-error:empty { display: none; }
+  .login-back { align-self: center; font-size: 0.85rem; color: var(--fg-3); }
+</style>
+
+<script>
+  import { initLoginPage } from '../components/login.client.ts';
+  initLoginPage();
+</script>

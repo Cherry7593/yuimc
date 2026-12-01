@@ -5,6 +5,7 @@ import { CHALLENGE_TTL_MS, CLAIM_COOKIE, CLAIM_COOKIE_PATH, issueClaimChallenge,
 import { claimTarget, commitClaim } from './db.ts';
 import { clientIpFromContext, isSameOrigin, json, jsonError, limiters, rateKeyForIp, rateLimited, readJsonBody } from './security.ts';
 import { hashIp } from './signed-token.ts';
+import { currentUser } from './user-auth.ts';
 import { validateClaimInput } from './validation.ts';
 
 type ClaimContext = Pick<APIContext, 'request' | 'clientAddress' | 'cookies'>;
@@ -27,8 +28,10 @@ export async function handleClaim(ctx: ClaimContext, action: 'challenge' | 'veri
   const { slug, patch } = input.value;
   const target = claimTarget(slug);
   if (!target) return jsonError(404, 'not_found', { message: '服务器不存在或尚未上架。' });
-  if (target.verified_owner !== 0) return jsonError(409, 'already_verified', { message: '这台服务器已由服主认领。' });
-  const user = hashIp(key);
+  const ownerId = currentUser(ctx.cookies)?.id ?? null;
+  if (target.owner_user_id !== null || (target.verified_owner !== 0 && ownerId === null)) return jsonError(409, 'already_verified', { message: '这台服务器已由服主认领。' });
+  // Keep anonymous proofs compatible, but never transfer a proof between accounts.
+  const user = hashIp(ownerId === null ? key : `${key}\0account:${ownerId}`);
   const { address, port, edition } = target;
   if (!verify) {
     const { token, expiresAt, cookie } = issueClaimChallenge(target, user);
@@ -47,7 +50,8 @@ export async function handleClaim(ctx: ClaimContext, action: 'challenge' | 'veri
   if (!motdContainsToken(result.reading.motd, proof.token)) {
     return jsonError(422, 'verification_failed', { reason: 'token_not_found', message: '实时 MOTD 中没有找到本次口令，请确认修改已生效再试。' });
   }
-  const outcome = commitClaim(target, proof.expiresAt, patch, result.reading);
+  if (ownerId !== null && currentUser(ctx.cookies)?.id !== ownerId) return invalidChallenge('challenge_mismatch');
+  const outcome = commitClaim(target, proof.expiresAt, patch, result.reading, ownerId);
   if (outcome === 'expired') return invalidChallenge('challenge_missing');
   if (outcome === 'changed') return jsonError(409, 'claim_conflict', { message: '服务器状态或探测目标已变更，请刷新页面查看。' });
   ctx.cookies.delete(CLAIM_COOKIE, { path: CLAIM_COOKIE_PATH });

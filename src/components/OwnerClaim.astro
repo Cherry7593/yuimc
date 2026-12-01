@@ -12,10 +12,12 @@
  *   [data-claim-step="token|info|verify"]（data-done / data-current）
  */
 import Icon from './Icon.astro';
+import { loginHref } from './return-to.ts';
 import CopyButton from './CopyButton.astro';
 
 interface Props {
   slug: string;
+  signedIn: boolean;
   /** 展示用地址（host[:port]） */
   address: string;
   website?: string | null;
@@ -24,7 +26,7 @@ interface Props {
   summary?: string | null;
 }
 
-const { slug, address, website, qq, kook, summary } = Astro.props;
+const { slug, signedIn, address, website, qq, kook, summary } = Astro.props;
 const keep = (v: string | null | undefined, fallback: string) => (v && v.trim() ? `留空保持：${v.trim()}` : fallback);
 ---
 
@@ -33,7 +35,7 @@ const keep = (v: string | null | undefined, fallback: string) => (v && v.trim() 
     <span class="claim-mark" aria-hidden="true"><Icon name="shield" size={18} /></span>
     <div class="claim-copy">
       <h2 id="claim-title" class="claim-title">你是这个服务器的服主？</h2>
-      <p class="claim-lede">在 MOTD 里放一个临时口令即可认领，通过后页面会显示「服主已认证」，还能顺手更新官网和社区入口。</p>
+      <p class="claim-lede">通过 MOTD 验证服务器归属。{signedIn ? '认领后可用当前账号回复玩家评价。' : <><a class="link" href={loginHref(`/server/${slug}#claim`)}>先登录</a>再认领，可绑定账号并回复评价。</>}</p>
     </div>
   </div>
   <button type="button" class="btn btn-sm claim-toggle" aria-expanded="false" aria-controls="claim-panel" data-claim-toggle>

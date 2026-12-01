@@ -5,6 +5,8 @@
  */
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
+import Stars from '../components/Stars.astro';
+import { adminReviews, PAGE_SIZE as REVIEW_PAGE_SIZE, type AdminReviewRow } from '../lib/community.ts';
 import { adminConfigured, isAdmin } from '../lib/auth.ts';
 import { listForAdmin } from '../lib/db.ts';
 import { parseStatusFilter, statusCounts, type AdminStatusFilter } from '../lib/actions.ts';
@@ -25,7 +27,12 @@ Astro.response.headers.set('referrer-policy', 'same-origin');
 const configured = adminConfigured();
 const authed = configured && isAdmin(Astro.cookies);
 const filter: AdminStatusFilter = parseStatusFilter(Astro.url.searchParams.get('status'));
-const servers: Server[] = authed ? listForAdmin(filter) : [];
+const view: 'servers' | 'reviews' = Astro.url.searchParams.get('view') === 'reviews' ? 'reviews' : 'servers';
+const rpageRaw = Number(Astro.url.searchParams.get('rpage'));
+const rpage = Number.isSafeInteger(rpageRaw) && rpageRaw > 1 ? Math.min(rpageRaw, 10_000) : 1;
+const servers: Server[] = authed && view === 'servers' ? listForAdmin(filter) : [];
+const reviews: AdminReviewRow[] = authed && view === 'reviews' ? adminReviews(rpage) : [];
+const reviewHref = (n: number) => (n <= 1 ? '/admin?view=reviews' : `/admin?view=reviews&rpage=${n}`);
 const counts = authed ? statusCounts() : null;
 const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
 const now = Date.now();
@@ -83,25 +90,79 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
       <header class="page-head">
         <div>
           <p class="eyebrow">YuiMC 控制台</p>
-          <h1>收录管理</h1>
+          <h1>{view === 'reviews' ? '评价管理' : '收录管理'}</h1>
         </div>
+        <nav class="views" aria-label="管理视图" data-admin-views>
+          <a href="/admin" class="view-tab" aria-current={view === 'servers' ? 'page' : undefined}><Icon name="signal" size={14} />服务器</a>
+          <a href="/admin?view=reviews" class="view-tab" aria-current={view === 'reviews' ? 'page' : undefined} data-admin-reviews-tab><Icon name="chat" size={14} />玩家评价</a>
+        </nav>
         <div class="head-actions">
           <button type="button" class="btn" data-act="probe-all"><Icon name="pulse" size={16} />全量探测</button>
           <button type="button" class="btn btn-quiet" data-act="logout">退出登录</button>
         </div>
       </header>
 
-      <nav class="tabs" aria-label="按状态筛选">
+      {view === 'servers' && <nav class="tabs" aria-label="按状态筛选">
         {tabs.map((t) => (
           <a href={`/admin?status=${t.key}`} class="tab" aria-current={filter === t.key ? 'page' : undefined}>
             {t.label}<span class="num tab-n" data-zero={t.n === 0 ? '' : undefined}>{t.n}</span>
           </a>
         ))}
-      </nav>
+      </nav>}
 
       <div class="notice" data-flash role="status" hidden><Icon name="info" size={16} /><span data-flash-text></span></div>
 
-      {servers.length === 0 ? (
+      {view === 'reviews' && (
+        <section class="reviews" aria-labelledby="rv-admin-title" data-admin-reviews data-page={rpage}>
+          <h2 id="rv-admin-title" class="visually-hidden">最新评价（第 {rpage} 页）</h2>
+          <p class="muted rv-intro">按最近提交或修改时间排列；作者改写过的评价会重新排到前面。隐藏后立即从前台列表与平均分中移除，可随时恢复。</p>
+          {reviews.length === 0 ? (
+            <div class="empty">
+              <h2>{rpage > 1 ? '这一页没有评价了' : '还没有玩家评价'}</h2>
+              {rpage > 1 && <p><a class="link" href={reviewHref(1)}>回到第一页</a></p>}
+            </div>
+          ) : (
+            <ol class="list rv-list">
+              {reviews.map((r) => (
+                <li class="rv" id={`r-${r.id}`} data-review-id={r.id} data-status={r.status}>
+                  <div class="rv-head">
+                    <div class="rv-title">
+                      <h3>{r.server_name}</h3>
+                      <p class="muted"><span class="rv-nick">{r.nickname}</span> · <span class="num">#{r.id}</span></p>
+                    </div>
+                    <Stars value={r.rating} size={14} />
+                    <span class={`badge ${r.status === 'hidden' ? 'badge-coral' : 'badge-pulse'}`} data-review-status>
+                      {r.status === 'hidden' ? <><Icon name="eye-off" size={12} />已隐藏</> : <><Icon name="eye" size={12} />显示中</>}
+                    </span>
+                  </div>
+                  <p class="rv-text">{r.content}</p>
+                  {r.owner_reply && <p class="rv-text"><b>服主回复：</b>{r.owner_reply}</p>}
+                  <div class="rv-actions">
+                    {r.status === 'hidden' ? (
+                      <button type="button" class="btn btn-sm" data-act="review-status" data-value="visible">
+                        <Icon name="eye" size={14} />恢复显示
+                      </button>
+                    ) : (
+                      <button type="button" class="btn btn-sm btn-danger" data-act="review-status" data-value="hidden" data-confirm="隐藏后这条评价将不再公开显示，也不计入平均分。确定隐藏？">
+                        <Icon name="eye-off" size={14} />隐藏
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+          {(rpage > 1 || reviews.length === REVIEW_PAGE_SIZE) && (
+            <nav class="pager" aria-label="评价分页" data-admin-reviews-pager>
+              {rpage > 1 ? <a class="btn btn-sm" rel="prev" href={reviewHref(rpage - 1)}><Icon name="arrow-left" size={14} />上一页</a> : <span class="btn btn-sm" aria-disabled="true"><Icon name="arrow-left" size={14} />上一页</span>}
+              <span class="num muted pager-at" aria-current="page">第 {rpage} 页</span>
+              {reviews.length === REVIEW_PAGE_SIZE ? <a class="btn btn-sm" rel="next" href={reviewHref(rpage + 1)}>下一页<Icon name="arrow-right" size={14} /></a> : <span class="btn btn-sm" aria-disabled="true">下一页<Icon name="arrow-right" size={14} /></span>}
+            </nav>
+          )}
+        </section>
+      )}
+
+      {view === 'servers' && (servers.length === 0 ? (
         <div class="empty">
           <h2>这里还没有服务器</h2>
           <p>{filter === 'pending' ? '没有待审核的投稿，去喝杯茶吧。' : '当前筛选下没有记录。'}</p>
@@ -251,7 +312,7 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
             );
           })}
         </ol>
-      )}
+      ))}
     </div>
   )}
 </Base>
@@ -272,6 +333,40 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
 
   .page { padding-block: 2rem 1rem; display: grid; gap: 1.25rem; }
   .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; }
+  .views { margin-right: auto; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--bg-soft); }
+  .view-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.25rem;
+    padding: 0 0.9rem;
+    border-radius: var(--r-pill);
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--fg-3);
+    white-space: nowrap;
+    transition: background-color 160ms, color 160ms;
+  }
+  .view-tab:hover { color: var(--fg); }
+  .view-tab[aria-current='page'] { color: var(--brand-fg); background: var(--surface); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
+  :global(:root[data-theme='dark']) .view-tab[aria-current='page'] { background: var(--surface-2); }
+  @media (forced-colors: active) { .view-tab[aria-current='page'] { outline: 2px solid Highlight; } }
+
+  .reviews { display: grid; gap: 1rem; }
+  .rv-intro { font-size: 0.85rem; max-width: 70ch; }
+  .rv { display: grid; gap: 0.6rem; padding: 1rem 1.15rem; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-sm); min-width: 0; }
+  .rv[data-status='hidden'] { background: var(--surface-2); border-style: dashed; }
+  .rv[data-status='hidden'] .rv-text { color: var(--fg-3); }
+  .rv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; min-width: 0; }
+  .rv-title { flex: 1 1 12rem; min-width: 0; }
+  .rv-title h3 { font-size: 0.98rem; font-weight: 700; color: var(--fg); overflow-wrap: anywhere; }
+  .rv-title p { font-size: 0.78rem; overflow-wrap: anywhere; }
+  .rv-nick { color: var(--fg-2); font-weight: 600; }
+  .rv-text { font-size: 0.9rem; color: var(--fg-2); white-space: pre-line; overflow-wrap: anywhere; }
+  .rv-actions { display: flex; justify-content: flex-end; }
+  .pager { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+  .pager-at { font-size: 0.8rem; }
+
   .page-head h1 { font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem); font-weight: 800; line-height: 1.25; letter-spacing: -0.02em; }
   .head-actions { display: flex; gap: 0.5rem; }
 
@@ -413,7 +508,7 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
   .edit-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
 
   @media (prefers-reduced-motion: no-preference) {
-    .srv[data-flash-ok] { animation: row-ok 900ms var(--ease-out); }
+    .srv[data-flash-ok], .rv[data-flash-ok] { animation: row-ok 900ms var(--ease-out); }
   }
   @keyframes row-ok { from { box-shadow: var(--shadow-sm), 0 0 0 3px var(--ring); } }
 </style>
@@ -495,18 +590,18 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
       announce(msg);
     };
     // 成功后整页刷新以拿到服务端最新状态；刷新前记下提示与锚点。
-    const reloadWith = (msg: string, id?: string) => {
-      sessionStorage.setItem('admin-flash', JSON.stringify({ msg, id }));
+    const reloadWith = (msg: string, id?: string, anchor?: string) => {
+      sessionStorage.setItem('admin-flash', JSON.stringify({ msg, id, anchor }));
       location.reload();
     };
     const saved = sessionStorage.getItem('admin-flash');
     if (saved) {
       sessionStorage.removeItem('admin-flash');
       try {
-        const { msg, id } = JSON.parse(saved);
+        const { msg, id, anchor } = JSON.parse(saved);
         show(String(msg), 'ok');
-        const row = id ? document.getElementById(`s-${id}`) : null;
-        if (row) { row.toggleAttribute('data-flash-ok', true); }
+        const row = anchor ? document.getElementById(String(anchor)) : id ? document.getElementById(`s-${id}`) : null;
+        if (row) { row.toggleAttribute('data-flash-ok', true); if (anchor) row.scrollIntoView({ block: 'center' }); }
       } catch { /* ignore */ }
     }
 
@@ -530,6 +625,17 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
         if (r.status === 202) return show('探测仍在后台进行，稍后刷新查看结果。');
         if (r.status !== 200) return show(message(r), 'error');
         return reloadWith(`全量探测完成，写入 ${r.data.written} 条样本。`);
+      }
+
+      if (act === 'review-status') {
+        const reviewId = Number(btn.closest<HTMLElement>('[data-review-id]')?.dataset.reviewId);
+        const status = btn.dataset.value;
+        if (!reviewId || (status !== 'hidden' && status !== 'visible')) return;
+        busy(btn, true);
+        const r = await post('/api/admin/reviews', { reviewId, status });
+        busy(btn, false);
+        if (r.status !== 200 || !r.data.ok) return show(message(r), 'error');
+        return reloadWith(`评价 #${reviewId} ${status === 'hidden' ? '已隐藏' : '已恢复显示'}`, undefined, `r-${reviewId}`);
       }
 
       const row = btn.closest<HTMLElement>('[data-id]');

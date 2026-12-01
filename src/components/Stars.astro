@@ -1,0 +1,40 @@
+---
+/**
+ * 只读星级（0–5，可带小数）。底层 5 颗描边星 + 按比例裁切的实心星；整体 role="img" 带中文标签。
+ */
+interface Props {
+  value: number;
+  size?: number;
+  class?: string;
+  /** 覆盖默认读屏文案 */
+  label?: string;
+}
+const { value, size = 14, class: cls, label } = Astro.props;
+const v = Math.min(5, Math.max(0, Number.isFinite(value) ? value : 0));
+const text = label ?? `${Number.isInteger(v) ? v : v.toFixed(1)} 星（满分 5 星）`;
+const path = 'm8 1.9 1.8 3.8 4.1.5-3 2.9.8 4.1L8 11.2l-3.7 2 .8-4.1-3-2.9 4.1-.5Z';
+const row = Array.from({ length: 5 });
+---
+
+<span class:list={['stars', cls]} role="img" aria-label={text} style={`--s:${size}px;--pct:${(v / 5) * 100}%`} data-stars={v}>
+  <span class="stars-base" aria-hidden="true">
+    {row.map(() => <svg viewBox="0 0 16 16" width={size} height={size} focusable="false"><path d={path} /></svg>)}
+  </span>
+  <span class="stars-fill" aria-hidden="true">
+    {row.map(() => <svg viewBox="0 0 16 16" width={size} height={size} focusable="false"><path d={path} /></svg>)}
+  </span>
+</span>
+
+<style>
+  .stars { position: relative; display: inline-flex; flex: none; line-height: 0; vertical-align: middle; }
+  .stars-base,
+  .stars-fill { display: inline-flex; gap: 1px; }
+  .stars svg { flex: none; stroke-width: 1.5; stroke-linejoin: round; }
+  .stars-base svg { fill: none; stroke: var(--line-2); }
+  .stars-fill { position: absolute; inset: 0 auto 0 0; width: var(--pct); overflow: hidden; }
+  .stars-fill svg { fill: var(--amber-fg); stroke: var(--amber-fg); }
+  @media (forced-colors: active) {
+    .stars-fill svg { fill: CanvasText; stroke: CanvasText; }
+    .stars-base svg { stroke: CanvasText; }
+  }
+</style>

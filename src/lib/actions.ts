@@ -139,6 +139,7 @@ export function updateServer(id: number, patch: AdminPatch, now = Date.now()): U
       next.address.toLowerCase() !== String(cur.address).toLowerCase() ||
       next.port !== Number(cur.port) ||
       next.edition !== cur.edition;
+    if (targetChanged || patch.verified_owner === 0) sets.push('owner_user_id=NULL');
     if (targetChanged) {
       // 放在 patch 之后，确保即使同一请求带了 verified_owner 也会被撤销（需针对新目标重新验证）。
       sets.push(...RESET_TARGET_SETS);

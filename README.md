@@ -52,6 +52,14 @@ DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run dev
 - `ENABLE_BUILTIN_POLLER=true` 才启用内置轮询：进程启动后立即扫描一轮已通过审核的服务器，之后每 5 分钟一轮；探针调度同时最多 4 台；协议模块共享并发上限由 `MC_PROBE_MAX_CONCURRENCY` 配置。关闭时只有手动探测（后台或 `probe:once`）。关停信号会等待在途探测结束。
 - `TRUST_PROXY=1` 仅在应用只监听回环、前面是会覆写代理头的 Caddy 时开启（见 [deploy/Caddyfile.example](deploy/Caddyfile.example)），此时用 Caddy 设置的 `X-Real-IP` 识别真实客户端并限流。直接暴露公网时必须保持 `0`。
 
+### 邮箱登录与社区评价
+
+- `/login` 使用 6 位验证码，首次验证才建号。验证码 10 分钟有效；重发替换旧码，错 5 次作废。同邮箱间隔 60 秒、每小时至多 5 封，同 IP 每小时至多 10 次发码请求。库里只存验证码 HMAC，用户身份按 `(provider, provider_uid)` 区分，目前仅开放 `email`。
+- 发件人默认 `YuiMC <noreply@yuimc.com>`，可用 `MAIL_FROM` 改为供应商已验证的地址。配置 `RESEND_API_KEY` 优先走 Resend，否则用 `SMTP_HOST`、`SMTP_USER`、`SMTP_PASS`；`SMTP_PORT` 默认 587，`SMTP_SECURE=true` 为隐式 TLS，非隐式模式要求 STARTTLS。不配置发信时目录照常使用，发码返回 503，不提供调试验证码。
+- 可同时设置 `TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY` 对发码启用人机验证；两项留空不启用，只配一项则停止发码。用户会话与后台会话分开签名，30 天到期；退出会使该账号所有设备的旧会话失效。公开页面显示昵称，不展示邮箱。
+- 每人每服一条五星短评，可修改；少于 3 条可见评价只展示列表和条数，不显示平均分。点赞和「有用」都可取消。管理员在 `/admin?view=reviews` 隐藏或恢复评价，立即影响列表、均分及计数。隐藏内容不会因为作者修改而重新公开。
+- 登录后完成 MOTD 认领即可代表该服回复评价。已认证但尚无账号绑定的老条目，需要登录后用新口令重新证明服务器控制权；不会按联系方式自动绑定。修改探测目标或撤销服主认证会解除绑定。
+
 ### 公开目录 API
 
 `GET /badge/<slug>.svg` 提供已上架服务器的外链状态图。`style=pill|card`，`theme=light|dark`，默认紧凑浅色；未知或未上架条目返回 404 SVG。徽章读取最近一次探测（不触发新探测），缓存 60 秒。详情页可复制链接回本服的 Markdown、HTML 或 BBCode；外站是否展示 SVG 及刷新频率取决于该站的图片策略。
@@ -84,6 +92,6 @@ DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run dev
 
 ### 备份
 
-用 SQLite 在线备份而不是直接 `cp`（WAL 模式下可能不一致）：[backup.sh.example](deploy/backup.sh.example)，配合 cron 或 systemd timer 每日执行，并把备份同步到异地（如 COS）。恢复时先 `systemctl stop minepulse`，替换数据库文件并删除遗留的 `-wal`/`-shm`，再启动。采样只保留 30 天，主要价值在收录与审核数据。
+用 SQLite 在线备份而不是直接 `cp`（WAL 模式下可能不一致）：[backup.sh.example](deploy/backup.sh.example)，配合 cron 或 systemd timer 每日执行，并把备份同步到异地（如 COS）。恢复时先 `systemctl stop minepulse`，替换数据库文件并删除遗留的 `-wal`/`-shm`，再启动。采样只保留 30 天；备份也含账号邮箱、社区评价和审核状态，请限制访问。
 
 > 本仓库的文档与示例不会操作任何生产环境；部署命令需由运维在目标服务器上自行执行和验证。

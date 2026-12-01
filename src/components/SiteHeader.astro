@@ -1,17 +1,26 @@
 ---
 /**
  * Sticky top bar. Hooks: [data-site-header], [data-demo-banner], button[data-theme-toggle]
- * (aria-pressed = dark), a[data-nav-submit].
+ * (aria-pressed = dark), a[data-nav-submit]; 账号入口见 AccountMenu.astro（a[data-account-login] / [data-account]）.
  */
 import { site } from '../config/site.ts';
+import { currentUser } from '../lib/user-auth.ts';
 import Logo from './Logo.astro';
 import Icon from './Icon.astro';
+import AccountMenu from './AccountMenu.astro';
 
 interface Props {
   demo?: boolean;
 }
 const { demo = false } = Astro.props;
 const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
+let user: { nickname: string } | null = null;
+try {
+  user = currentUser(Astro.cookies);
+} catch {
+  user = null; // 账号存储不可用时顶栏降级为未登录，不影响页面主体
+}
+const here = `${Astro.url.pathname}${Astro.url.search}`;
 const current = (href: string) => ((href === '/' ? path === '/' || path.startsWith('/server') : path.startsWith(href)) ? 'page' : undefined);
 ---
 
@@ -42,6 +51,7 @@ const current = (href: string) => ((href === '/' ? path === '/' || path.startsWi
         <Icon name="moon" size={17} class="ic-moon" />
         <Icon name="sun" size={17} class="ic-sun" />
       </button>
+      <AccountMenu user={user} here={here} />
       <a href="/submit" class="btn btn-primary header-submit" data-nav-submit>
         <Icon name="plus" size={15} />
         <span class="submit-long">提交服务器</span>

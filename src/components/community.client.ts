@@ -1,0 +1,260 @@
+/**
+ * 详情页社区互动（ServerDetail.astro 点赞 + ServerReviews.astro）。
+ * - POST /api/community/like { slug, active }          乐观更新，失败回滚
+ * - POST /api/community/helpful { slug, reviewId, active } 乐观更新，失败回滚
+ * - POST /api/community/review { slug, rating, content } 成功后刷新到 #reviews
+ * - POST /api/community/reply { slug, reviewId, content } 成功后刷新到对应评价
+ * 401 时跳转登录页（带同站 returnTo）。
+ */
+import { announce } from './copy.client.ts';
+import { apiError, isOk, postJson, reloadWithFlash, setBusy, takeFlash, type ApiResult } from './api.client.ts';
+import { loginHref } from './return-to.ts';
+
+const RATING_TEXT = ['', '很差', '较差', '一般', '不错', '很棒'];
+const FIELD_MSG: Record<string, string> = {
+  'rating:invalid': '请选择 1–5 星评分。',
+  'content:required': '请写几句短评。',
+  'content:too_short': '短评太短了，多写几个字吧。',
+  'content:too_long': '内容超出字数上限，请精简一些。',
+  'content:low_quality': '内容看起来像灌水，请写一些具体的体验。',
+  'content:invalid': '内容格式不正确。',
+};
+/** 字段级错误优先，其次服务端 message / 通用文案 */
+function failMessage(r: ApiResult): string {
+  if (r.data?.error === 'not_owner') return '只有已认证的服主可以回复评价。';
+  const fields = r.data?.fields;
+  if (r.data?.error === 'invalid_input' && fields && typeof fields === 'object') {
+    const msgs = Object.entries(fields as Record<string, string>).map(([k, v]) => FIELD_MSG[`${k}:${v}`]).filter(Boolean);
+    if (msgs.length) return msgs.join(' ');
+  }
+  return apiError(r);
+}
+const fmt = (n: number) => new Intl.NumberFormat('zh-CN').format(n);
+
+function toLogin(hash: string) {
+  location.assign(loginHref(`${location.pathname}${location.search}${hash}`));
+}
+const needsLogin = (r: ApiResult) => r.status === 401 || r.data?.error === 'unauthorized' || r.data?.error === 'login_required';
+
+export function initCommunity() {
+  initLike();
+  const root = document.querySelector<HTMLElement>('[data-reviews]');
+  if (!root) return;
+  const slug = root.dataset.slug ?? '';
+
+  const flash = takeFlash();
+  const flashBox = root.querySelector<HTMLElement>('[data-reviews-flash]');
+  if (flash && flashBox) {
+    flashBox.querySelector('[data-reviews-flash-text]')!.textContent = flash;
+    flashBox.hidden = false;
+    announce(flash);
+  }
+
+  initReviewForm(root, slug);
+  initHelpful(root, slug);
+  initReplies(root, slug);
+  root.querySelectorAll<HTMLTextAreaElement>('textarea').forEach(bindCounter);
+}
+
+// ------------------------------------------------ 点赞
+function initLike() {
+  const btn = document.querySelector<HTMLButtonElement>('button[data-like]');
+  if (!btn) return;
+  const slug = btn.dataset.slug ?? '';
+  const countEl = btn.querySelector<HTMLElement>('[data-like-count]');
+  const label = btn.querySelector<HTMLElement>('[data-like-label]');
+  const read = () => Number(btn.dataset.count) || 0;
+  const paint = (active: boolean, count: number) => {
+    btn.setAttribute('aria-pressed', String(active));
+    btn.dataset.count = String(count);
+    if (countEl) countEl.textContent = fmt(count);
+    if (label) label.textContent = active ? '已点赞' : '点赞';
+  };
+  let inflight = false;
+  btn.addEventListener('click', async () => {
+    if (inflight) return;
+    const was = btn.getAttribute('aria-pressed') === 'true';
+    const before = read();
+    const next = !was;
+    inflight = true;
+    paint(next, Math.max(0, before + (next ? 1 : -1)));
+    btn.toggleAttribute('data-pop', next);
+    const r = await postJson('/api/community/like', { slug, active: next });
+    inflight = false;
+    if (isOk(r)) {
+      if (typeof r.data.likes === 'number') paint(next, r.data.likes);
+      announce(next ? '已点赞' : '已取消点赞');
+      return;
+    }
+    paint(was, before);
+    if (needsLogin(r)) return toLogin('');
+    announce(apiError(r));
+    btn.dataset.state = 'fail';
+    btn.title = apiError(r);
+    window.setTimeout(() => {
+      delete btn.dataset.state;
+      btn.removeAttribute('title');
+    }, 2400);
+  });
+}
+
+// ------------------------------------------------ 我的评价
+function initReviewForm(root: HTMLElement, slug: string) {
+  const form = root.querySelector<HTMLFormElement>('form[data-review-form]');
+  if (!form) return;
+  const err = form.querySelector<HTMLElement>('[data-review-error]')!;
+  const text = form.querySelector<HTMLElement>('[data-rate-text]');
+  const content = form.querySelector<HTMLTextAreaElement>('textarea[name="content"]')!;
+  const edit = root.querySelector<HTMLButtonElement>('[data-review-edit]');
+  const radios = [...form.querySelectorAll<HTMLInputElement>('input[name="rating"]')];
+
+  const setOpen = (on: boolean) => {
+    form.hidden = !on;
+    edit?.setAttribute('aria-expanded', String(on));
+    if (on) (radios.find((r) => r.checked) ?? radios[0])?.focus();
+    else edit?.focus();
+  };
+  edit?.addEventListener('click', () => setOpen(form.hidden));
+  form.querySelector<HTMLButtonElement>('[data-review-cancel]')?.addEventListener('click', () => {
+    form.reset();
+    syncRateText();
+    err.hidden = true;
+    setOpen(false);
+  });
+
+  const syncRateText = () => {
+    const v = Number(radios.find((r) => r.checked)?.value);
+    if (text) text.textContent = v ? RATING_TEXT[v] : '点星星打分';
+  };
+  form.addEventListener('change', (e) => {
+    if ((e.target as HTMLElement).matches('input[name="rating"]')) {
+      err.hidden = true;
+      syncRateText();
+    }
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const rating = Number(radios.find((r) => r.checked)?.value);
+    if (!rating) {
+      err.textContent = '请先选择 1–5 星评分。';
+      err.hidden = false;
+      radios[0]?.focus();
+      return;
+    }
+    const text = content.value.trim();
+    const min = Number(content.dataset.min) || 0;
+    if ([...text].length < min) {
+      err.textContent = text ? `短评至少 ${min} 个字。` : '请写几句短评。';
+      err.hidden = false;
+      content.setAttribute('aria-invalid', 'true');
+      content.focus();
+      return;
+    }
+    content.removeAttribute('aria-invalid');
+    const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    setBusy(btn, true);
+    const r = await postJson('/api/community/review', { slug, rating, content: text });
+    if (isOk(r)) return reloadWithFlash('评价已保存，谢谢你的反馈。', '#reviews');
+    setBusy(btn, false);
+    if (needsLogin(r)) return toLogin('#reviews');
+    if (r.data?.fields?.content) content.setAttribute('aria-invalid', 'true');
+    err.textContent = failMessage(r);
+    err.hidden = false;
+    content.focus();
+  });
+}
+
+// ------------------------------------------------ 有用
+function initHelpful(root: HTMLElement, slug: string) {
+  const busy = new WeakSet<HTMLButtonElement>();
+  root.addEventListener('click', async (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-helpful]');
+    if (!btn || busy.has(btn)) return;
+    const reviewId = Number(btn.dataset.review);
+    if (!reviewId) return;
+    const countEl = btn.querySelector<HTMLElement>('[data-helpful-count]');
+    const was = btn.getAttribute('aria-pressed') === 'true';
+    const before = Number((countEl?.textContent ?? '').replace(/\D/g, '')) || 0;
+    const paint = (active: boolean, n: number) => {
+      btn.setAttribute('aria-pressed', String(active));
+      if (countEl) countEl.textContent = n > 0 ? fmt(n) : '';
+    };
+    busy.add(btn);
+    paint(!was, Math.max(0, before + (was ? -1 : 1)));
+    const r = await postJson('/api/community/helpful', { slug, reviewId, active: !was });
+    busy.delete(btn);
+    if (isOk(r)) {
+      if (typeof r.data.helpful === 'number') paint(!was, r.data.helpful);
+      announce(was ? '已取消「有用」' : '已标记为有用');
+      return;
+    }
+    paint(was, before);
+    if (needsLogin(r)) return toLogin(`#review-${reviewId}`);
+    announce(apiError(r));
+    btn.dataset.state = 'fail';
+    btn.title = apiError(r);
+    window.setTimeout(() => {
+      delete btn.dataset.state;
+      btn.removeAttribute('title');
+    }, 2400);
+  });
+}
+
+// ------------------------------------------------ 服主回复
+function initReplies(root: HTMLElement, slug: string) {
+  root.querySelectorAll<HTMLButtonElement>('[data-reply-toggle]').forEach((toggle) => {
+    const form = document.getElementById(toggle.getAttribute('aria-controls') ?? '') as HTMLFormElement | null;
+    if (!form) return;
+    const area = form.querySelector<HTMLTextAreaElement>('textarea')!;
+    const err = form.querySelector<HTMLElement>('[data-reply-error]')!;
+    const setOpen = (on: boolean) => {
+      form.hidden = !on;
+      toggle.setAttribute('aria-expanded', String(on));
+      if (on) area.focus();
+      else toggle.focus();
+    };
+    toggle.addEventListener('click', () => setOpen(form.hidden));
+    form.querySelector('[data-reply-cancel]')?.addEventListener('click', () => {
+      form.reset();
+      err.hidden = true;
+      setOpen(false);
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      const reviewId = Number(form.dataset.review);
+      const content = area.value.trim();
+      if (!content) {
+        err.textContent = '请填写回复内容。';
+        err.hidden = false;
+        area.focus();
+        return;
+      }
+      const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      setBusy(btn, true);
+      const r = await postJson('/api/community/reply', { slug, reviewId, content });
+      if (isOk(r)) return reloadWithFlash('回复已发布。', `#review-${reviewId}`);
+      setBusy(btn, false);
+      if (needsLogin(r)) return toLogin(`#review-${reviewId}`);
+      err.textContent = failMessage(r);
+      err.hidden = false;
+      area.focus();
+    });
+  });
+}
+
+function bindCounter(area: HTMLTextAreaElement) {
+  const out = area.id ? document.querySelector<HTMLElement>(`[data-char-count][id="${area.getAttribute('aria-describedby')}"]`) : null;
+  if (!out) return;
+  const max = Number(out.dataset.max) || area.maxLength;
+  const sync = () => {
+    const n = [...area.value].length;
+    out.textContent = `${n} / ${max}`;
+    out.toggleAttribute('data-near', n >= max * 0.9);
+  };
+  area.addEventListener('input', sync);
+  area.closest('form')?.addEventListener('reset', () => requestAnimationFrame(sync));
+  sync();
+}

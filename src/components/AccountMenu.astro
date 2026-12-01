@@ -1,0 +1,149 @@
+---
+/**
+ * 顶栏账号入口。未登录：a[data-account-login]「登录」（带同站 returnTo）。
+ * 已登录：button[data-account-toggle]（aria-expanded，显示昵称）→ [data-account-menu]（hidden 直到展开）：
+ *   a[data-account-nickname]「修改昵称」→ /login?returnTo=… · button[data-account-logout]「退出登录」。
+ * 行为在 account.client.ts（Esc / 点外部关闭，退出 POST /api/account/logout 后刷新）。
+ */
+import Icon from './Icon.astro';
+import { loginHref } from './return-to.ts';
+
+interface Props {
+  user: { nickname: string } | null;
+  /** 当前页（pathname + search），作为登录 / 改昵称后的返回地址 */
+  here: string;
+}
+const { user, here } = Astro.props;
+const href = loginHref(here);
+const onLogin = Astro.url.pathname.replace(/\/+$/, '') === '/login';
+const nick = user?.nickname?.trim() || '玩家';
+const initial = Array.from(nick)[0]?.toUpperCase() ?? '?';
+---
+
+{
+  !user ? (
+    <a href={href} class="btn btn-ghost acct-login" aria-current={onLogin ? 'page' : undefined} data-account-login>
+      <Icon name="user" size={16} />
+      <span class="acct-login-text">登录</span>
+    </a>
+  ) : (
+    <div class="acct" data-account>
+      <button
+        type="button"
+        class="btn btn-ghost acct-toggle"
+        aria-expanded="false"
+        aria-controls="account-menu"
+        aria-label={`账号菜单：${nick}`}
+        data-account-toggle
+      >
+        <span class="acct-avatar" aria-hidden="true">{initial}</span>
+        <span class="acct-name" data-account-name>{nick}</span>
+        <Icon name="chevron-down" size={14} class="acct-chev" />
+      </button>
+      <div class="acct-menu" id="account-menu" data-account-menu hidden>
+        <p class="acct-who">
+          <span class="acct-who-label">已登录</span>
+          <span class="acct-who-name">{nick}</span>
+        </p>
+        <ul class="acct-list">
+          <li>
+            <a href={href} class="acct-item" data-account-nickname>
+              <Icon name="edit" size={15} />
+              修改昵称
+            </a>
+          </li>
+          <li>
+            <button type="button" class="acct-item acct-logout" data-account-logout>
+              <Icon name="logout" size={15} />
+              退出登录
+            </button>
+          </li>
+        </ul>
+        <p class="acct-error" data-account-error role="alert" hidden></p>
+      </div>
+    </div>
+  )
+}
+
+<style>
+  .acct-login { --btn-h: 2.5rem; border-radius: var(--r-pill); padding-inline: 0.85rem; color: var(--fg-2); }
+  .acct-login[aria-current='page'] { color: var(--brand-fg); background: var(--brand-soft); }
+
+  .acct { position: relative; }
+  .acct-toggle { --btn-h: 2.5rem; gap: 0.45rem; max-width: 11rem; padding: 0 0.6rem 0 0.3rem; border-radius: var(--r-pill); color: var(--fg-2); }
+  .acct-toggle[aria-expanded='true'] { background: var(--bg-soft); color: var(--fg); }
+  .acct-avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.85rem;
+    height: 1.85rem;
+    border-radius: 50%;
+    background: var(--brand-soft);
+    color: var(--brand-fg);
+    font-size: 0.8rem;
+    font-weight: 750;
+    line-height: 1;
+  }
+  .acct-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 0.85rem; }
+  .acct :global(.acct-chev) { flex: none; color: var(--fg-3); transition: transform 180ms var(--ease-out); }
+  .acct-toggle[aria-expanded='true'] :global(.acct-chev) { transform: rotate(180deg); }
+
+  .acct-menu {
+    position: absolute;
+    top: calc(100% + 0.45rem);
+    right: 0;
+    z-index: 5;
+    width: 14rem;
+    max-width: calc(100vw - 1.5rem);
+    padding: 0.4rem;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .acct-menu:not([hidden]) { animation: acct-in 140ms var(--ease-out); }
+  }
+  @keyframes acct-in { from { opacity: 0; transform: translateY(-4px); } }
+  .acct-who { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.45rem 0.6rem 0.6rem; margin-bottom: 0.3rem; border-bottom: 1px solid var(--line-soft); min-width: 0; }
+  .acct-who-label { font-size: 0.72rem; color: var(--fg-3); }
+  .acct-who-name { font-weight: 700; color: var(--fg); overflow-wrap: anywhere; }
+  .acct-list { display: flex; flex-direction: column; gap: 2px; }
+  .acct-item {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0 0.6rem;
+    border-radius: var(--r-sm);
+    font-size: 0.88rem;
+    font-weight: 550;
+    color: var(--fg-2);
+    text-align: left;
+    transition: background-color 140ms, color 140ms;
+  }
+  .acct-item :global(svg) { flex: none; color: var(--fg-3); }
+  .acct-item:hover,
+  .acct-item:focus-visible { background: var(--bg-soft); color: var(--fg); }
+  .acct-logout:hover,
+  .acct-logout:hover :global(svg) { color: var(--danger-fg); }
+  .acct-logout[aria-busy='true'] { opacity: 0.6; pointer-events: none; }
+  .acct-error { padding: 0.4rem 0.6rem 0.2rem; font-size: 0.78rem; color: var(--danger-fg); }
+
+  @media (max-width: 479px) {
+    .acct-login { padding: 0; width: var(--btn-h); }
+    .acct-login-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .acct-toggle { padding: 0 0.3rem; }
+    .acct-name, .acct :global(.acct-chev) { display: none; }
+  }
+  @media (forced-colors: active) {
+    .acct-menu { border: 1px solid CanvasText; }
+  }
+</style>
+
+<script>
+  import { initAccountMenu } from './account.client.ts';
+  initAccountMenu();
+</script>

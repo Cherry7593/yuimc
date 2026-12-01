@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
+import { migrateCommunity } from './community-schema.ts';
 import { LIVE_READING_SQL, liveSince } from './live-directory.ts';
 import type { ClaimPatch } from './validation.ts';
 import type { ClaimTarget } from './challenge.ts';
@@ -59,7 +60,10 @@ export function db(): DatabaseSync {
     if (demo) guardDemo();
     if (demoName && !demo) throw Error('未标记的演示库；请使用 seed:demo-history 创建全新库');
     d.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
+    d.exec('BEGIN IMMEDIATE');
     d.exec(schema);
+    migrateCommunity(d);
+    d.exec('COMMIT');
     connection = d;
     return d;
   } catch (error) { d.close(); throw error; }
@@ -137,23 +141,23 @@ function writeSample(d: DatabaseSync, id: number, r: ProbeReading, at: number, n
 
 /** 不读历史、不取私有资料，只读取当前公开认领所需的身份和目标。 */
 export function claimTarget(slug: string) {
-  return db().prepare("SELECT id,address,port,edition,verified_owner FROM servers WHERE slug=? AND status='approved'")
-    .get(slug) as (ClaimTarget & { verified_owner: number }) | undefined;
+  return db().prepare("SELECT id,address,port,edition,verified_owner,owner_user_id FROM servers WHERE slug=? AND status='approved'")
+    .get(slug) as (ClaimTarget & { verified_owner: number; owner_user_id: number | null }) | undefined;
 }
 
 /** 在同一写锁内绑定核验过的身份、目标和期限，同时更新认证、非空资料、样本。 */
-export function commitClaim(target: ClaimTarget, expiresAt: number, patch: ClaimPatch, reading: ProbeReading): 'ok' | 'changed' | 'expired' {
+export function commitClaim(target: ClaimTarget & { verified_owner: number }, expiresAt: number, patch: ClaimPatch, reading: ProbeReading, ownerId: number | null = null): 'ok' | 'changed' | 'expired' {
   const d = db();
   d.exec('BEGIN IMMEDIATE');
   try {
     const now = Date.now();
     if (now >= expiresAt) { d.exec('ROLLBACK'); return 'expired'; }
-    const updated = d.prepare(`UPDATE servers SET verified_owner=1, updated_at=?,
+    const updated = d.prepare(`UPDATE servers SET verified_owner=1, owner_user_id=?, updated_at=?,
       summary=COALESCE(?,summary), description=COALESCE(?,description), website_url=COALESCE(?,website_url),
       qq_group=COALESCE(?,qq_group), kook_url=COALESCE(?,kook_url), contact=COALESCE(?,contact)
-      WHERE id=? AND address=? AND port=? AND edition=? AND status='approved' AND verified_owner=0`)
-      .run(now, patch.summary || null, patch.description || null, patch.website_url || null,
-        patch.qq_group || null, patch.kook_url || null, patch.contact || null, target.id, target.address, target.port, target.edition);
+      WHERE id=? AND address=? AND port=? AND edition=? AND status='approved' AND verified_owner=? AND owner_user_id IS NULL`)
+      .run(ownerId, now, patch.summary || null, patch.description || null, patch.website_url || null,
+        patch.qq_group || null, patch.kook_url || null, patch.contact || null, target.id, target.address, target.port, target.edition, target.verified_owner);
     if (!updated.changes) { d.exec('ROLLBACK'); return 'changed'; }
     writeSample(d, target.id, reading, now, now);
     d.exec('COMMIT');

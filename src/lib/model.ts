@@ -12,6 +12,7 @@ export interface Server {
   region: 'cn' | 'global'; locale: string; auth_mode: 'online' | 'littleskin' | 'offline';
   version_range: string; tags: string[]; summary: string; description: string;
   website_url: string; qq_group: string; kook_url: string; status: Status; featured: number; verified_owner: number;
+  owner_user_id?: number | null;
   contact: string; ip_hash: string; review_note: string;
   last_online: number | null; last_players_online: number | null; last_players_max: number | null;
   last_latency_ms: number | null; last_version: string | null; last_motd_json: Run[];

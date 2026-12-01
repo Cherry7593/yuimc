@@ -5,6 +5,8 @@ import { handleClaim } from '../src/lib/claim.ts';
 import { CLAIM_COOKIE, CHALLENGE_TTL_MS, issueChallenge, issueClaimChallenge, readChallenge } from '../src/lib/challenge.ts';
 import { db } from '../src/lib/db.ts';
 import { limiters } from '../src/lib/security.ts';
+import { USER_COOKIE, createUserSession } from '../src/lib/user-auth.ts';
+import { updateServer } from '../src/lib/actions.ts';
 import { hashIp } from '../src/lib/signed-token.ts';
 
 process.env.DB_PATH = ':memory:';
@@ -19,7 +21,7 @@ type Probe = NonNullable<Parameters<typeof handleClaim>[2]>;
 beforeEach(() => {
   limiters.claimChallenge.reset();
   limiters.claimVerify.reset();
-  sql.exec('DELETE FROM servers');
+  sql.exec('DELETE FROM servers; DELETE FROM users');
   sql.prepare(`INSERT INTO servers(id,slug,name,address,port,edition,status,contact)
     VALUES (?,'demo','演示服',?,?,?,'approved','原联系方式')`).run(target.id, target.address, target.port, target.edition);
 });
@@ -133,9 +135,31 @@ test('认领成功：清洗白名单资料，空白保留原值，认证和实�
   const { server, samples } = state();
   assert.deepEqual(Object.keys(fields).map(k => server![k]), ['简介 内容', '甲\n\n乙', 'https://example.com/', '12345', fields.kook_url, '原联系方式']);
   assert.equal(server!.verified_owner, 1);
+  assert.equal(server!.owner_user_id, null, '旧的匿名认领不绑定账号');
   assert.deepEqual(samples.map(s => ({ ...s })), [{ server_id: target.id, sampled_at: server!.last_checked_at, online: 1,
     players_online: 7, players_max: 20, latency_ms: 12 }]);
 });
+
+for (const verified of [0,1]) {
+  test(`账号认领（旧认证=${verified}）：必须用同一账号重新证明 MOTD，绑定与资料原子写入`, async () => {
+    sql.exec(`UPDATE servers SET verified_owner=${verified}`);
+    const ins = sql.prepare('INSERT INTO users(email,nickname,created_at,updated_at) VALUES(?,?,1,1)');
+    for (const n of [1,2]) ins.run(`owner${n}@example.test`, `服主${n}`);
+    const session = (id: number) => `${USER_COOKIE}=${createUserSession({ id, sessionVersion: 1 })}`;
+    const { body, cookies } = await call('challenge', { headers: { cookie: session(1) } });
+    const proof = `${CLAIM_COOKIE}=${cookies.get(CLAIM_COOKIE)!.value}`;
+    const verify = (uid: number, token: string) => call('verify', { headers: { cookie: `${proof}; ${session(uid)}` }, probe: async () => result(token) });
+    const before = state();
+    await rejected(verify(2,body.token),422,'verification_failed','challenge_mismatch');
+    await rejected(verify(1,'欢迎'),422,'verification_failed','token_not_found');
+    assert.deepEqual(state(),before);
+    assert.equal((await verify(1,body.token)).res.status,200);
+    assert.equal(state().server!.owner_user_id,1);
+    await rejected(call('challenge', { headers: { cookie: session(2) } }),409,'already_verified');
+    updateServer(target.id, verified ? { port: 25569 } : { verified_owner: 0 });
+    assert.equal(state().server!.owner_user_id,null);
+  });
+}
 
 test('互通服绑定互通版条目，但归属证明只读取登记的 Java 端口', async () => {
   sql.exec("UPDATE servers SET edition='crossplay'");

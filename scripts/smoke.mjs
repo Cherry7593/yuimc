@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { chromium } from 'playwright-core';
+import { communitySmoke } from './smoke-community.mjs';
 
 const run = promisify(execFile);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -54,10 +55,10 @@ function cleanEnv(extra) {
   for (const k of ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL']) if (process.env[k]) base[k] = process.env[k];
   return { ...base, ENABLE_BUILTIN_POLLER: 'false', TRUST_PROXY: '0', ...extra };
 }
-async function startServer({ db, env = {} }) {
+async function startServer({ db, env = {}, preload }) {
   const port = await freePort();
   const base = `http://${HOST}:${port}`;
-  const child = spawn(process.execPath, [ENTRY], {
+  const child = spawn(process.execPath, [...(preload ? ['--import', preload] : []), ENTRY], {
     cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
     env: cleanEnv({ HOST, PORT: String(port), SITE_URL: base, DB_PATH: db, SESSION_SECRET: SESSION, ...env }),
   });
@@ -150,7 +151,8 @@ const visibleCards = (page) => page.locator('[data-server-card]:not([hidden])');
 // ------------------------------------------------------------------ 主流程
 async function main() {
   assert(existsSync(ENTRY), `缺少生产构建 ${ENTRY}，请先 npm run build`);
-  for (const f of existsSync(SHOTS) ? readdirSync(SHOTS) : []) if (/^smoke-.*\.png$/.test(f)) rmSync(join(SHOTS, f));
+  const communityOnly = process.argv.includes('--community-only');
+  for (const f of existsSync(SHOTS) ? readdirSync(SHOTS) : []) if ((communityOnly ? /^smoke-community-.*\.png$/ : /^smoke-.*\.png$/).test(f)) rmSync(join(SHOTS, f));
   const tmp = mkdtempSync(join(tmpdir(), 'minepulse-e2e-'));
   tempDirs.push(tmp);
 
@@ -159,6 +161,13 @@ async function main() {
     try { browser = await chromium.launch({ channel: 'chrome', headless: true }); }
     catch { browser = await chromium.launch({ headless: true }); }
   }
+
+  phase('登录与社区');
+  await step('隔离邮箱登录、玩家互动、服主回复与评价审核', () => communitySmoke({
+    tmp, browser, startServer, stopServer, adminPassword: SECRET, shots: SHOTS, noOverflow,
+  }));
+  // 只跑本地社区链路，不进入旧版包含真实探测的 A–C 阶段。
+  if (communityOnly) return;
 
   // ============================================================== A. 全新空库 + 真实投稿 + 管理流程
   phase('A 空库·投稿·审核');
@@ -799,11 +808,12 @@ async function main() {
       await noOverflow(page, `${tag} 详情 7D`);
 
       // 指针交互
-      const box = await plot.boundingBox();
       await plot.scrollIntoViewIfNeeded();
+      const box = await plot.boundingBox();
+      const position = { x: box.width * 0.3, y: box.height / 2 };
       const tip = chart.locator('[data-plot-tip]');
-      if (vp.mobile) await plot.click({ position: { x: box.width * 0.3, y: box.height / 2 } });
-      else { await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2); }
+      if (vp.mobile) await plot.click({ position });
+      else await plot.hover({ position });
       await tip.waitFor({ state: 'visible' });
       const t1 = (await tip.textContent()).trim();
       const at = await tip.locator('time').getAttribute('datetime');

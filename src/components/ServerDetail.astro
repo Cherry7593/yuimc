@@ -7,7 +7,9 @@
  *        button[data-copy-qq], section[data-chart], [data-info], [data-description]（仅在服主填写介绍时渲染）,
  *        section[data-related], a[data-partner-cta],
  *        [data-badge="verified"]（服主已认证，仅 verified_owner=1）, section[data-owner-claim]（仅 verified_owner=0，见 OwnerClaim.astro）,
- *        section[data-status-badge]（嵌入徽章预览与代码，见 StatusBadge.astro）.
+ *        section[data-status-badge]（嵌入徽章预览与代码，见 StatusBadge.astro）,
+ *        [data-social]：button[data-like][aria-pressed][data-count]（已登录）/ a[data-like-login]（未登录）· [data-like-count]
+ *        · a[data-rating-link] → section#reviews[data-reviews]（见 ServerReviews.astro；分页 ?rpage=n）.
  */
 import Base from '../layouts/Base.astro';
 import type { Server } from '../lib/model.ts';
@@ -24,6 +26,11 @@ import RelatedServers from './RelatedServers.astro';
 import Icon from './Icon.astro';
 import OwnerClaim from './OwnerClaim.astro';
 import StatusBadge from './StatusBadge.astro';
+import ServerReviews from './ServerReviews.astro';
+import Stars from './Stars.astro';
+import { currentUser } from '../lib/user-auth.ts';
+import { communityView } from '../lib/community.ts';
+import { loginHref } from './return-to.ts';
 import { HEALTH_LABEL } from './status.ts';
 import {
   AUTH_HINT,
@@ -71,6 +78,18 @@ interface Props {
 }
 
 const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, version, peak24, uptime7, website, kook, qq, motdRuns, bedrockPort, relatedRows, relatedTitle, metaDesc, jsonLd, specram, specramUrl } = Astro.props;
+
+// 社区：点赞与评价（个性化内容，页面缓存策略由页面 / 中间件负责）
+const user = currentUser(Astro.cookies);
+const rpageRaw = Number(Astro.url.searchParams.get('rpage'));
+const rpage = Number.isSafeInteger(rpageRaw) && rpageRaw > 1 ? Math.min(rpageRaw, 10_000) : 1;
+const community = communityView(s.id, user?.id ?? null, rpage);
+const here = `${Astro.url.pathname}${Astro.url.search}`;
+const likeLogin = loginHref(here);
+const reviewLogin = loginHref(`${here}#reviews`);
+const likes = isNum(community.likes) ? community.likes : 0;
+const avg = isNum(community.average) ? community.average : null;
+const reviewCount = isNum(community.count) ? community.count : 0;
 ---
 
 <Base title={`${s.name} · Minecraft 服务器 IP 地址与在线人数`} description={metaDesc}
@@ -116,6 +135,48 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
               {version && <span class="tag tag-mono tag-outline">{version}</span>}
             </p>
             {s.summary && <p class="dh-summary">{s.summary}</p>}
+            <div class="dh-social" data-social>
+              {user ? (
+                <button
+                  type="button"
+                  class="btn like"
+                  aria-pressed={community.liked ? 'true' : 'false'}
+                  data-like
+                  data-slug={s.slug}
+                  data-count={likes}
+                >
+                  <Icon name="heart" size={17} class="like-ic" />
+                  <span data-like-label>{community.liked ? '已点赞' : '点赞'}</span>
+                  <span class="like-n num" data-like-count>{fmtInt(likes)}</span>
+                </button>
+              ) : (
+                <a href={likeLogin} class="btn like" data-like-login>
+                  <Icon name="heart" size={17} class="like-ic" />
+                  <span>点赞</span>
+                  <span class="like-n num" data-like-count>{fmtInt(likes)}</span>
+                  <span class="visually-hidden">（登录后可点赞）</span>
+                </a>
+              )}
+              <a href="#reviews" class="rating-link" data-rating-link>
+                {avg !== null ? (
+                  <>
+                    <Stars value={avg} size={15} label={`平均 ${avg.toFixed(1)} 星`} />
+                    <b class="num">{avg.toFixed(1)}</b>
+                    <span>· {fmtInt(reviewCount)} 条评价</span>
+                  </>
+                ) : reviewCount > 0 ? (
+                  <>
+                    <Icon name="chat" size={15} />
+                    <span>{fmtInt(reviewCount)} 条评价</span>
+                  </>
+                ) : (
+                  <>
+                    <Icon name="edit" size={15} />
+                    <span>写第一条评价</span>
+                  </>
+                )}
+              </a>
+            </div>
           </div>
         </div>
         <Motd runs={motdRuns} class="dh-motd" />
@@ -215,6 +276,8 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
           </section>
         )}
 
+        <ServerReviews slug={s.slug} view={community} signedIn={!!user} page={rpage} loginUrl={reviewLogin} url={Astro.url} />
+
         <StatusBadge slug={s.slug} name={s.name} />
       </div>
 
@@ -310,8 +373,8 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
           </div>
         </section>
 
-        {!verified && (
-          <OwnerClaim slug={s.slug} address={addr} website={website} qq={qq} kook={kook} summary={s.summary} />
+        {(!verified || (user && s.owner_user_id === null)) && (
+          <OwnerClaim slug={s.slug} signedIn={!!user} address={addr} website={website} qq={qq} kook={kook} summary={s.summary} />
         )}
       </aside>
     </div>
@@ -385,6 +448,33 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
     color: var(--fg);
   }
   .dh-summary { color: var(--fg-3); max-width: 70ch; }
+  .dh-social { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; margin-top: 0.15rem; }
+  .like { --btn-h: 2.5rem; gap: 0.45rem; padding-inline: 0.95rem 1.05rem; border-radius: var(--r-pill); font-weight: 650; color: var(--fg-2); }
+  .like :global(.like-ic) { color: var(--coral-fg); transition: transform 220ms var(--ease-out), fill 160ms; }
+  .like:hover { border-color: var(--coral-line); background: var(--coral-soft); color: var(--fg); }
+  .like[aria-pressed='true'] { border-color: var(--coral-line); background: var(--coral-soft); color: var(--coral-fg); }
+  .like[aria-pressed='true'] :global(.like-ic) { fill: currentColor; }
+  .like-n { padding-left: 0.5rem; margin-left: 0.1rem; border-left: 1px solid var(--line); color: var(--fg); font-weight: 700; }
+  .like[aria-pressed='true'] .like-n { border-color: var(--coral-line); color: var(--coral-fg); }
+  @media (prefers-reduced-motion: no-preference) {
+    .like[data-pop] :global(.like-ic) { animation: like-pop 360ms var(--ease-out); }
+  }
+  @keyframes like-pop { 40% { transform: scale(1.3); } }
+  .rating-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.5rem;
+    padding: 0 0.25rem;
+    border-radius: var(--r-sm);
+    font-size: 0.85rem;
+    color: var(--fg-3);
+    transition: color 150ms;
+  }
+  .rating-link b { color: var(--fg); font-weight: 750; }
+  .rating-link :global(svg) { color: var(--fg-4); }
+  .rating-link:hover { color: var(--brand-fg); }
+  @media (forced-colors: active) { .like[aria-pressed='true'] { outline: 2px solid Highlight; } }
   .dh :global(.dh-motd) { font-size: 0.88rem; }
 
   .dh-join {
@@ -432,7 +522,8 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
   .detail-main > :global([data-chart]) { order: 1; }
   .detail-side { order: 2; min-width: 0; }
   .detail-main > :global([data-description]) { order: 3; }
-  .detail-main > :global([data-status-badge]) { order: 4; }
+  .detail-main > :global([data-reviews]) { order: 4; }
+  .detail-main > :global([data-status-badge]) { order: 5; }
   @media (min-width: 1024px) {
     .detail-grid { grid-template-columns: minmax(0, 1fr) 21rem; align-items: start; gap: 1.5rem; margin-top: 1.5rem; }
     .detail-main { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
