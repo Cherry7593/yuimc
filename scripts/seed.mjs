@@ -28,7 +28,7 @@ export function seed() {
   try {
     for (const [slug,name,host,region,source,tags,summary,edition='java',auth='online',port=DEFAULT_PORTS[edition]] of entries) {
       added += Number(stmt.run(slug,name,host,port,region,region==='cn'?'zh-CN':'en',source,JSON.stringify(tags),summary,
-        `${summary}\n\n编辑依据：${source}\n开放范围、客户端要求与加入流程以官方说明为准。`,edition,auth,Number(region==='cn')).changes);
+        `${summary}\n\n编辑依据：${source}\n开放范围、客户端要求与加入流程以官方说明为准。`,edition,auth,Number(slug==='tsl')).changes);
     }
     d.exec('COMMIT');
   } catch (e) { d.exec('ROLLBACK'); throw e; }

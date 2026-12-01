@@ -269,7 +269,7 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
                 <ul class="side-tags">
                   {tags.map((t) => (
                     <li>
-                      <a class="tag tag-link" href={`/?region=all&q=${encodeURIComponent(t)}`}>
+                      <a class="tag tag-link" href={`/?q=${encodeURIComponent(t)}${s.region === 'global' ? '&region=global' : ''}`}>
                         {t}
                       </a>
                     </li>

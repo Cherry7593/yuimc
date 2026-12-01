@@ -4,7 +4,7 @@
  * Keyboard: "/" focuses search (outside text fields), Esc clears it (then blurs).
  * Controls are read through form.elements, so a filter can be a <select> or a radio group.
  */
-import { DEFAULT_STATE, compareFacets, isFiltered, facetMatcher, stateToQuery, type Auth, type Edition, type Facet, type FilterState, type Region, type SortKey } from './filters.ts';
+import { DEFAULT_STATE, compareFacets, isFiltered, facetMatcher, stateToQuery, type Auth, type Edition, type Facet, type FilterState, type SortKey } from './filters.ts';
 
 export function initFinder() {
   const form = document.querySelector<HTMLFormElement>('[data-finder]');
@@ -43,7 +43,7 @@ export function initFinder() {
 
   const read = (): FilterState => ({
     q: search.value.slice(0, 80),
-    region: (field('region') || DEFAULT_STATE.region) as Region,
+    region: field('region') === 'global' ? 'global' : DEFAULT_STATE.region,
     tags: [...form.querySelectorAll<HTMLInputElement>('input[name="tag"]:checked')].map((i) => i.value),
     ver: field('ver'),
     edition: field('edition') as Edition,

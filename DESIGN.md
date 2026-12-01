@@ -5,7 +5,7 @@
 Modrinth 风格的 Minecraft 社区目录：**默认清爽浅色**（暖灰白底、纯白卡片、细边框与极轻阴影），顶栏右上角一键切换**暖炭深色**。草地绿是唯一的品牌主色，用于主操作、在线状态与走势曲线。核心仍是**让真实数字最醒目**：在线人数、延迟、在线率一律等宽数字（`tabular-nums`）；没有样本就不显示统计，不装饰性造数。无弹窗广告。
 
 - 两套主题共用同一份语义令牌，组件里不写死任何主题色。
-- 默认国服优先（`region=cn`），用户可切换全部/国际服。
+- 地区仅有国服（`cn`，默认）和国际服（`global`）；旧链接和未知地区回落到国服。
 - 令牌数值以 `src/styles/global.css` 为准，这里只记含义与规则。
 
 ## 主题
@@ -60,7 +60,7 @@ Modrinth 风格的 Minecraft 社区目录：**默认清爽浅色**（暖灰白�
 
 `src/components/filters.ts` 是纯函数：URL 状态解析、匹配、排序。玩法别名在 `src/lib/play-styles.ts`，供首页、专题、推荐与 sitemap 共用；端类型专题只匹配登记端，首页的 Java/基岩筛选还包含互通服。**服务端首屏渲染和浏览器端 `finder.client.ts` 共用同一份逻辑**，因此无 JS 也能筛选（整个发现区是一个 GET 表单，无 JS 时显示「应用筛选」），两端结果一致。客户端通过 `form.elements` 读写控件，筛选项可以是 `<select>` 也可以是单选组。
 
-URL：`/?q=&region=cn|all|global&tags=a,b&ver=&edition=&auth=&sort=&locale=`，默认值不写入 URL；`locale` 目前仅保留与匹配，没有界面。排序项：精选、在线人数、24h 峰值、稳定率、最新。
+URL：`/?q=&region=cn|global&tags=a,b&ver=&edition=&auth=&sort=&locale=`，默认值不写入 URL；`locale` 目前仅保留与匹配，没有界面。排序项：精选、在线人数、24h 峰值、稳定率、最新。
 
 ## 可访问性
 

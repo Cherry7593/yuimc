@@ -94,7 +94,7 @@ const filtered = isFiltered(state);
               <input type="radio" name="region" value={r.value} checked={state.region === r.value} />
               <span>
                 {r.label}
-                <small class="num">{r.value === 'all' ? total : (regionCounts[r.value] ?? 0)}</small>
+                <small class="num">{regionCounts[r.value] ?? 0}</small>
               </span>
             </label>
           ))

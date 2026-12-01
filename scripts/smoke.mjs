@@ -503,6 +503,15 @@ async function main() {
       assert(!/name="robots" content="noindex/.test(h), `${p} 不应 noindex`);
     }
   });
+  await step('旧地区链接回落到国服；首页搜索模板不指定地区', async () => {
+    await page.goto(B.base + '/?region=all');
+    eq(await page.locator('input[name="region"]:checked').inputValue(), 'cn', '旧链接默认国服');
+    const cards = await visibleCards(page).evaluateAll(els => els.map(el => JSON.parse(el.dataset.facet).region));
+    assert(cards.length === 6 && cards.every(region => region === 'cn'), 'SSR 只显示国服');
+    const webSite = await page.locator('script[type="application/ld+json"]').evaluateAll(els => els.map(el => JSON.parse(el.textContent)).find(x => x['@type'] === 'WebSite'));
+    eq(webSite.potentialAction.target.urlTemplate, B.base + '/?q={search_term_string}', '搜索模板');
+    sameList(approved.filter(s => s.featured).map(s => s.slug), ['tsl'], '种子精选');
+  });
   await step('首页筛选：仅非默认状态 noindex, follow，统一 canonical /', async () => {
     for (const query of ['', '?region=cn&sort=featured', '?q=TSL', '?tag=RPG', '?tags=RPG', '?sort=players']) {
       const response = await page.goto(B.base + '/' + query);
@@ -721,8 +730,10 @@ async function main() {
 
     await step(`${tag} 搜索 / 地区 / 标签筛选`, async () => {
       await page.goto(C.base + '/', { waitUntil: 'networkidle' });
-      await page.locator('label:has(input[name="region"][value="all"])').click();
-      eq(await visibleCards(page).count(), 11, '全部地区在线卡片数');
+      sameList(await page.locator('input[name="region"]').evaluateAll(inputs => inputs.map(i => i.value)), ['cn', 'global'], '地区选项');
+      eq(await visibleCards(page).count(), 6, '默认国服数量');
+      await page.locator('label:has(input[name="region"][value="global"])').click();
+      eq(await visibleCards(page).count(), 5, '国际服在线数量');
       eq(await page.locator('meta[name="robots"]').getAttribute('content'), 'noindex, follow', '客户端筛选后 robots');
       await page.fill('#finder-q', 'hypixel');
       await page.waitForFunction(() => document.querySelectorAll('[data-server-card]:not([hidden])').length === 1);
@@ -734,18 +745,17 @@ async function main() {
       assert(await page.locator('[data-filter-empty]').isVisible(), '无结果应显示空状态');
       await noOverflow(page, `${tag} 无结果`);
       await page.fill('#finder-q', '');
-      await page.waitForFunction(() => document.querySelectorAll('[data-server-card]:not([hidden])').length === 11);
-      await page.locator('label:has(input[name="region"][value="global"])').click();
-      eq(await visibleCards(page).count(), 5, '国际服在线数量');
+      await page.waitForFunction(() => document.querySelectorAll('[data-server-card]:not([hidden])').length === 5);
+      eq(new URL(page.url()).search, '?region=global', '清空搜索后保留国际服');
       await page.locator('label:has(input[name="region"][value="cn"])').click();
       eq(await visibleCards(page).count(), 6, '国服数量');
       eq(await page.locator('meta[name="robots"]').count(), 0, '恢复默认筛选后 robots');
-      await page.locator('label:has(input[name="region"][value="all"])').click();
+      eq(new URL(page.url()).search, '', '国服为默认值，不写入 URL');
       const tog = page.locator('[data-finder-toggle]');
       if ((await tog.isVisible()) && (await tog.getAttribute('aria-expanded')) !== 'true') await tog.click(); // 桌面端筛选常驻，无需展开
-      await page.locator('label.chip:has(input[value="小游戏"])').click();
+      await page.locator('label.chip:has(input[value="纯净生存"])').click();
       const n = await visibleCards(page).count();
-      assert(n > 0 && n < 11, `标签筛选后数量应在 (0,11)，实际 ${n}`);
+      eq(n, 3, '默认国服的纯净生存卡片数');
       assert(page.url().includes('tags='), 'URL 应同步 tags');
       await shot(page, `c-${vp.n}-tag-filter`);
       await noOverflow(page, `${tag} 标签筛选`);

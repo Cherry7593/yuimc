@@ -42,7 +42,7 @@ const jsonLd = [
     description: site.description,
     potentialAction: {
       '@type': 'SearchAction',
-      target: { '@type': 'EntryPoint', urlTemplate: `${base}/?q={search_term_string}&region=all` },
+      target: { '@type': 'EntryPoint', urlTemplate: `${base}/?q={search_term_string}` },
       'query-input': 'required name=search_term_string',
     },
   },

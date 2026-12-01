@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { spawnSync } from 'node:child_process';
 import { samplePoints } from '../src/lib/history.ts';
 import { db, listServers, getServer, recordSample } from '../src/lib/db.ts';
@@ -58,6 +59,11 @@ test('默认种子幂等且无假点；演示库必须全新、与真实库隔�
   const read = ['--input-type=module','-e',`import {db,listServers} from './src/lib/db.ts'; console.log(JSON.stringify([listServers()[0].slug,listServers().length,db().prepare('SELECT COUNT(*) AS n FROM server_samples').get().n]))`];
   const [first,count,n]=JSON.parse(run(read,path).stdout);
   assert.equal(first,'tsl');assert.ok(count>=10);assert.equal(n,0);
+  const seedDb = new DatabaseSync(path, { readOnly:true });
+  try {
+    assert.deepEqual(seedDb.prepare('SELECT slug FROM servers WHERE featured=1').all().map(r => r.slug), ['tsl']);
+    assert.equal(seedDb.prepare('SELECT COUNT(*) AS n FROM servers WHERE featured=0').get()?.n, count - 1);
+  } finally { seedDb.close(); }
   const gen=['scripts/seed-demo-history.mjs'];
   assert.notEqual(run(gen,path,'true').status,0); assert.notEqual(run(gen,demo).status,0);
   assert.notEqual(run(gen,demo,'true','production').status,0);
