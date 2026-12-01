@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import { site } from '../config/site.ts';
-import { listServers } from '../lib/db.ts';
+import { listLiveServers } from '../lib/db.ts';
 import { cardRows } from '../lib/card-row.ts';
 import { matchesTopic, type Topic } from '../lib/topics.ts';
 import { compareFacets, versionCatalog } from './filters.ts';
@@ -10,7 +10,7 @@ import ServerCard from './ServerCard.astro';
 interface Props { topic?: Topic }
 const { topic } = Astro.props;
 const now = Date.now();
-const members = topic ? listServers('approved', now).filter(s => matchesTopic(topic, s)) : [];
+const members = topic ? listLiveServers(now).filter(s => matchesTopic(topic, s)) : [];
 const catalog = versionCatalog(members);
 const cmp = compareFacets('featured');
 const rows = cardRows(members, catalog, now).sort((a, b) => cmp(a.facet, b.facet));
@@ -40,7 +40,7 @@ const jsonLd = topic ? [
       <section class="server-list" aria-label={`${topic.label}列表`} data-topic data-topic-kind={topic.kind} data-topic-slug={topic.slug}>
         {rows.map((row, i) => <ServerCard row={row} now={now} index={i} level={2} />)}
         {!rows.length && <div class="empty" data-topic-empty>
-          <p>暂时还没有收录这类服务器。</p><a href="/" class="btn btn-sm">浏览服务器列表</a>
+          <p>该分类当前没有在线服务器。</p><a href="/" class="btn btn-sm">浏览服务器列表</a>
         </div>}
       </section>
     </> : <div class="empty" data-topic-not-found>

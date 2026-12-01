@@ -1,17 +1,16 @@
 ---
 import Base from '../layouts/Base.astro';
 import { site } from '../config/site.ts';
-import { listServers } from '../lib/db.ts';
+import { listLiveServers } from '../lib/db.ts';
 import { cardRows } from '../lib/card-row.ts';
 import ServerCard from '../components/ServerCard.astro';
 import Finder from '../components/Finder.astro';
 import Icon from '../components/Icon.astro';
 import { compareFacets, versionCatalog, versionLabel, facetMatcher, parseState, stateToQuery } from '../components/filters.ts';
-import { isLive } from '../components/status.ts';
 import { fmtDateTime, fmtInt, isoTime, isNum, relTime } from '../components/format.ts';
 
 const now = Date.now();
-const servers = listServers('approved', now);
+const servers = listLiveServers(now);
 const state = parseState(Astro.url.searchParams);
 const catalog = versionCatalog(servers);
 
@@ -22,10 +21,9 @@ const matches = facetMatcher(state);
 const visible = new Set(rows.filter(r => matches(r.facet)));
 
 // overview strip — real numbers only
-const liveRows = rows.filter((r) => isLive(r.h));
-const hottest = liveRows.filter(r => isNum(r.s.last_players_online))
+const hottest = rows.filter(r => isNum(r.s.last_players_online))
   .sort((a, b) => b.s.last_players_online! - a.s.last_players_online!).slice(0, 4);
-const totalPlayers = liveRows.reduce((n, r) => n + (isNum(r.s.last_players_online) ? r.s.last_players_online : 0), 0);
+const totalPlayers = rows.reduce((n, r) => n + (isNum(r.s.last_players_online) ? r.s.last_players_online : 0), 0);
 const lastProbe = rows.reduce<number | null>((m, r) => (isNum(r.s.last_checked_at) && (m === null || r.s.last_checked_at > m) ? r.s.last_checked_at : m), null);
 const regionCounts = rows.reduce<Record<string, number>>((acc, r) => ((acc[r.facet.region] = (acc[r.facet.region] ?? 0) + 1), acc), {});
 const versions = [...new Set(rows.flatMap((r) => r.facet.versions))]
@@ -53,7 +51,7 @@ const jsonLd = [
     '@type': 'ItemList',
     name: 'Minecraft 服务器列表',
     numberOfItems: rows.length,
-    itemListElement: rows.slice(0, 30).map((r, i) => ({
+    itemListElement: rows.map((r, i) => ({
       '@type': 'ListItem',
       position: i + 1,
       name: r.s.name,
@@ -70,13 +68,13 @@ const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人�
     <h1 id="hero-title" class="hero-title enter" style="--enter-i:0">发现 Minecraft 服务器</h1>
     <dl class="readout enter" style="--enter-i:1" data-overview>
       <div class="readout-cell">
-        <dt>已收录</dt>
+        <dt>在线服务器</dt>
         <dd class="num" data-overview-total>{fmtInt(rows.length)}</dd>
       </div>
-      <div class="readout-cell" data-health={liveRows.length ? 'online' : 'unknown'}>
+      <div class="readout-cell" data-health={rows.length ? 'online' : 'unknown'}>
         <dt><span class="led" aria-hidden="true"></span>在线玩家</dt>
-        <dd class="num" data-overview-players title={liveRows.length ? `${liveRows.length} 台服务器在线` : undefined}>
-          {liveRows.length ? fmtInt(totalPlayers) : '—'}
+        <dd class="num" data-overview-players title={rows.length ? `${rows.length} 台服务器在线` : undefined}>
+          {rows.length ? fmtInt(totalPlayers) : '—'}
         </dd>
       </div>
       <div class="readout-cell">
@@ -102,7 +100,7 @@ const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人�
       {
         rows.length === 0 ? (
           <div class="empty" data-catalog-empty>
-            <h3>还没有收录服务器</h3>
+            <h3>当前没有在线服务器</h3>
             <a href="/submit" class="btn btn-primary">提交服务器</a>
           </div>
         ) : (

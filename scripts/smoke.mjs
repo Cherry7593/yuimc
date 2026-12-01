@@ -99,6 +99,17 @@ const post = (srv, path, body, headers = {}) => fetch(srv.base + path, {
   headers: { 'content-type': 'application/json', origin: srv.base, ...headers },
 });
 
+// db.ts 缓存单个连接；独立进程显式指定临时库，复用真实探针的最新状态及历史写入逻辑。
+async function sample(db, slugs, { online = true, latencyMs = 30, playersOnline = 2, version = '1.20', at = Date.now() } = {}, env = {}) {
+  await run(process.execPath, ['--input-type=module', '-e', `
+    import { db, recordSample } from './src/lib/db.ts';
+    const [slugs, reading, at] = JSON.parse(process.argv[1]);
+    const bySlug = db().prepare('SELECT id FROM servers WHERE slug=?');
+    for (const slug of slugs) recordSample(bySlug.get(slug).id, reading, at);
+  `, JSON.stringify([slugs, { online, latencyMs, playersOnline, playersMax: 100, version, motd: [], icon: null }, at])],
+  { cwd: ROOT, env: cleanEnv({ ...env, NODE_ENV: 'test', DB_PATH: db }) });
+}
+
 // ------------------------------------------------------------------ 浏览器辅助
 function watch(page, srv) {
   const bad = [];
@@ -268,6 +279,8 @@ async function main() {
   });
 
   await step('通过上架 → 公开可见', async () => {
+    await sample(dbA, [slug]); // 即使公网投稿探测离线，也只测试审核对在线投稿的影响
+    eq((await pub()).total, 0, '在线的待审服务器也不能公开');
     await row().locator('button[data-act="status"][data-value="approved"]').click();
     await flash('已更新');
     const j = await pub();
@@ -312,6 +325,7 @@ async function main() {
   });
 
   await step('下架（归档）→ 公开不可见', async () => {
+    await sample(dbA, [slug]); // 后台真实探测可能得到离线，归档与重新上架测试固定为在线
     await gotoTab('approved');
     await row().locator('button[data-act="status"][data-value="archived"]').click();
     await flash('已更新');
@@ -444,11 +458,8 @@ async function main() {
   await run(process.execPath, ['scripts/seed.mjs'], { cwd: ROOT, env: cleanEnv({ NODE_ENV: 'test', DB_PATH: dbB }) });
   // seed 默认在同一事务生成时间。仅在启动服务前错开临时库日期，让“今天”或全站最大值不能蒙混过关。
   const fixture = new DatabaseSync(dbB);
-  let approved;
   try {
     fixture.prepare('UPDATE servers SET updated_at = ? + id * 86400000').run(Date.UTC(2024, 0, 1, 12, 34, 56, 789));
-    approved = fixture.prepare("SELECT slug, name, updated_at, featured FROM servers WHERE status='approved'").all()
-      .sort((a, b) => b.featured - a.featured || a.name.localeCompare(b.name, 'zh-CN'));
   } finally { fixture.close(); }
   const B = await startServer({ db: dbB }); // 不设口令：验证后台禁用
   const seo = await browser.newContext({ javaScriptEnabled: false, reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
@@ -459,6 +470,28 @@ async function main() {
   const sameList = (actual, expected, label) => eq(JSON.stringify(actual), JSON.stringify(expected), label);
   const topicDates = new Map();
   const slugs = ['tsl', 'kedama', 'nyaacat', 'mua', 'sjmc-hub', 'sjmc-exhibition', 'hypixel', 'wynncraft', 'complex', 'hive', 'cubecraft', 'earthmc'];
+
+  await step('刚 seed 未探测：默认目录为空，显式包含离线才列出收录', async () => {
+    for (const [query, total] of [['', 0], ['&include_offline=1', 12]]) {
+      const j = await (await get(B, '/api/servers?region=all' + query)).json();
+      eq(j.total, total, '未探测 total'); eq(j.servers.length, total, '未探测条目');
+    }
+  });
+  await step('上次在线但读数已过期：不能按 last_online=1 当作在线', async () => {
+    await sample(dbB, ['kedama'], { at: Date.now() - 3_600_000 });
+    eq((await (await get(B, '/api/servers?region=all')).json()).total, 0, '过期样本不入目录');
+    eq((await page.goto(B.base + '/server/kedama')).status(), 200, '过期详情');
+    eq(await page.locator('[data-server-detail]').getAttribute('data-health'), 'stale', '保留过期读数');
+  });
+  await sample(dbB, slugs.filter(s => s !== 'tsl'));
+  const tslReading = { version: '1.17', playersOnline: 17, latencyMs: 180 };
+  await sample(dbB, ['tsl'], tslReading);
+  const snapshot = new DatabaseSync(dbB, { readOnly: true });
+  let approved;
+  try {
+    approved = snapshot.prepare("SELECT slug,name,updated_at,featured,last_players_online FROM servers WHERE status='approved'").all()
+      .sort((a, b) => b.featured - a.featured || b.last_players_online - a.last_players_online || a.name.localeCompare(b.name, 'zh-CN'));
+  } finally { snapshot.close(); }
 
   await step('首页 / 提交页 200 且有 SEO 元信息', async () => {
     for (const p of ['/', '/submit']) {
@@ -510,7 +543,7 @@ async function main() {
       const cards = await page.locator('[data-topic] [data-server-card]').evaluateAll(els => els.map(el => el.dataset.slug));
       const members = approved.filter(row => cards.includes(row.slug));
       assert(members.length, `${path} 种子分类不应为空`);
-      sameList(cards, members.map(s => s.slug), '卡片应按精选优先、名称排序');
+      sameList(cards, members.map(s => s.slug), '卡片应按精选、在线人数、名称排序');
       if (path === '/tag/skyblock') sameList(cards, ['complex', 'cubecraft', 'hypixel'], '空岛成员');
       topicDates.set(path, Math.max(...members.map(s => s.updated_at)));
       const ld = await page.locator('script[type="application/ld+json"]').evaluateAll(els => els.map(el => JSON.parse(el.textContent)));
@@ -557,6 +590,49 @@ async function main() {
     const rb = await (await get(B, '/robots.txt')).text();
     assert(rb.includes('Disallow: /admin') && rb.includes(`Sitemap: ${B.base}/sitemap.xml`), 'robots.txt');
   });
+  await step('精选 TSL：离线退出公开目录；只写新探针即可恢复', async () => {
+    for (const state of ['slow', 'offline', 'online']) {
+      if (state === 'offline') await sample(dbB, ['tsl'], { online: false });
+      if (state === 'online') await sample(dbB, ['tsl'], { ...tslReading, latencyMs: 30 });
+      const live = state !== 'offline';
+      for (const path of ['/', '/tag/redstone', '/edition/java']) {
+        eq((await page.goto(B.base + path)).status(), 200, path);
+        const cards = await page.locator('[data-server-card]').evaluateAll(els => els.map(el => el.dataset.slug));
+        eq(cards.includes('tsl'), live, `${state} ${path} SSR 卡片`);
+        const list = await page.locator('script[type="application/ld+json"]').evaluateAll(els =>
+          els.map(el => JSON.parse(el.textContent)).find(x => x['@type'] === 'ItemList'));
+        eq(list?.numberOfItems, cards.length, `${path} ItemList 数量`);
+        sameList(list.itemListElement.map(x => x.url), cards.map(s => `${B.base}/server/${s}`), `${path} ItemList 成员`);
+        if (path === '/') {
+          eq(cards.length, live ? 12 : 11, '全部 SSR 卡片（包括非默认地区）');
+          eq(Number(await page.locator('[data-overview-total]').textContent()), cards.length, '首页在线服务器数');
+          eq(Number(await page.locator('[data-overview-players]').textContent()), 22 + (live ? 17 : 0), '首页在线玩家总数');
+          eq(Number(await page.locator('label:has(input[name="region"][value="cn"]) small').textContent()), live ? 6 : 5, '国服筛选计数');
+          eq(await page.locator('#finder-ver option[value="1.17"]').count(), Number(live), '仅 TSL 使用的版本选项');
+        }
+      }
+      await page.goto(B.base + '/server/kedama');
+      eq(await page.locator('a[data-related-link][href="/server/tsl"]').count(), Number(live), `${state} 同玩法推荐`);
+      // TSL 是首个精选，跨页逐项比对，防止 LIMIT 后才过滤导致首页缺行、次页漏项。
+      const expected = slugs.filter(s => live || s !== 'tsl');
+      for (const n of [1, 2]) {
+        const j = await (await get(B, `/api/servers?region=all&limit=6&page=${n}`)).json();
+        eq(j.total, expected.length, `${state} API total`);
+        sameList(j.servers.map(s => s.slug), expected.slice((n - 1) * 6, n * 6), `${state} API 第 ${n} 页`);
+      }
+      const all = await (await get(B, '/api/servers?region=all&include_offline=1')).json();
+      eq(all.total, 12, '显式包含离线的总数');
+      const target = all.servers.find(s => s.slug === 'tsl');
+      eq(target?.featured, 1, '离线不撤销精选'); eq(target.last_online, Number(live), '最新读数');
+      eq((await page.goto(B.base + '/server/tsl')).status(), 200, '精选详情直链');
+      eq(await page.locator('[data-server-detail]').getAttribute('data-health'), state, '详情健康状态');
+      if (!live) {
+        assert((await page.locator('[data-server-detail] [data-status]').textContent()).includes('离线'), '详情离线徽标');
+        const pts = JSON.parse(await page.locator('[data-chart-data]').textContent()).data['24h'].pts;
+        sameList(pts.map(p => Number(p[1])), [1, 0], '历史保留先前在线样本，并记录本次离线');
+      }
+    }
+  });
   await step('未配置口令：后台禁用 / 登录 503', async () => {
     const r = await get(B, '/admin'); eq(r.status, 200, '/admin');
     assert((await r.text()).includes('管理后台未启用'), '应提示未启用');
@@ -573,6 +649,8 @@ async function main() {
     await run(process.execPath, ['scripts/seed-demo-history.mjs'], { cwd: ROOT, env: cleanEnv(demoEnv) });
     assert(existsSync(dbC), '演示库未创建');
   });
+  // 在临时演示库固定一个国际服离线，保留 TSL 的 MOTD 和图表样本。
+  await sample(dbC, ['earthmc'], { online: false }, demoEnv);
   const C = await startServer({ db: dbC, env: { ...demoEnv, ADMIN_PASSWORD: SECRET } });
 
   for (const vp of [{ n: 390, w: 390, h: 844, mobile: true }, { n: 1440, w: 1440, h: 900, mobile: false }]) {
@@ -644,7 +722,7 @@ async function main() {
     await step(`${tag} 搜索 / 地区 / 标签筛选`, async () => {
       await page.goto(C.base + '/', { waitUntil: 'networkidle' });
       await page.locator('label:has(input[name="region"][value="all"])').click();
-      eq(await visibleCards(page).count(), 12, '全部地区卡片数');
+      eq(await visibleCards(page).count(), 11, '全部地区在线卡片数');
       eq(await page.locator('meta[name="robots"]').getAttribute('content'), 'noindex, follow', '客户端筛选后 robots');
       await page.fill('#finder-q', 'hypixel');
       await page.waitForFunction(() => document.querySelectorAll('[data-server-card]:not([hidden])').length === 1);
@@ -656,9 +734,9 @@ async function main() {
       assert(await page.locator('[data-filter-empty]').isVisible(), '无结果应显示空状态');
       await noOverflow(page, `${tag} 无结果`);
       await page.fill('#finder-q', '');
-      await page.waitForFunction(() => document.querySelectorAll('[data-server-card]:not([hidden])').length === 12);
+      await page.waitForFunction(() => document.querySelectorAll('[data-server-card]:not([hidden])').length === 11);
       await page.locator('label:has(input[name="region"][value="global"])').click();
-      eq(await visibleCards(page).count(), 6, '国际服数量');
+      eq(await visibleCards(page).count(), 5, '国际服在线数量');
       await page.locator('label:has(input[name="region"][value="cn"])').click();
       eq(await visibleCards(page).count(), 6, '国服数量');
       eq(await page.locator('meta[name="robots"]').count(), 0, '恢复默认筛选后 robots');
@@ -667,7 +745,7 @@ async function main() {
       if ((await tog.isVisible()) && (await tog.getAttribute('aria-expanded')) !== 'true') await tog.click(); // 桌面端筛选常驻，无需展开
       await page.locator('label.chip:has(input[value="小游戏"])').click();
       const n = await visibleCards(page).count();
-      assert(n > 0 && n < 12, `标签筛选后数量应在 (0,12)，实际 ${n}`);
+      assert(n > 0 && n < 11, `标签筛选后数量应在 (0,11)，实际 ${n}`);
       assert(page.url().includes('tags='), 'URL 应同步 tags');
       await shot(page, `c-${vp.n}-tag-filter`);
       await noOverflow(page, `${tag} 标签筛选`);

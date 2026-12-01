@@ -54,7 +54,7 @@ DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run dev
 
 ### 公开目录 API
 
-`GET /api/servers?region=all&page=1&limit=24` 返回 `{ok, page, limit, total, servers}`，只含已上架的公开字段。`region` 默认 `cn`，也支持 `global`；可选 `locale`，每页最多 100 条。最近一次读数的时间是 Unix 毫秒，`null` 代表未知。在线率是时间窗内「在线采样数 / 实际采样数」，不是运行保障；漏采既不补零也不计作离线。
+`GET /api/servers?region=all&page=1&limit=24` 返回 `{ok, page, limit, total, servers}`，只含已上架的公开字段。默认与首页、专题及相关推荐一样，只列出最近 20 分钟内探测在线的服务器（含高延迟；精选不例外）。`include_offline=1` 可查询所有已上架条目，包括离线、待探测和读数过期的服务器。它们的详情直链与历史不变，探针继续轮询，恢复后下次加载列表即可看到。`region` 默认 `cn`，也支持 `global`；可选 `locale`，每页最多 100 条。最近一次读数的时间是 Unix 毫秒，`null` 代表未知。在线率是时间窗内「在线采样数 / 实际采样数」，不是运行保障；漏采既不补零也不计作离线。
 
 ### 探测目标范围
 

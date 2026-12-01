@@ -1,6 +1,6 @@
 import { chipsOf } from './play-styles.ts';
 import { isNum } from '../components/format.ts';
-import { health, isLive } from '../components/status.ts';
+import { LIVE_READING_SQL, liveSince } from './live-directory.ts';
 import { db } from './db.ts';
 import type { Server } from './model.ts';
 
@@ -12,11 +12,12 @@ export type RelatedServer = Listing & Pick<Server, 'last_icon_data_url'> & { sha
 export function relatedServers(server: Pick<Server, 'slug' | 'tags' | 'edition'>, now: number) {
   const d = db(), myTags = new Set(server.tags), myChips = new Set(chipsOf(server.tags, server.edition));
   const candidates = d.prepare(`SELECT id,slug,name,edition,tags,last_online,last_players_online,last_players_max,
-    last_checked_at,last_latency_ms FROM servers WHERE status='approved' AND slug<>? ORDER BY id`).all(server.slug) as unknown as (Listing & { tags: string })[];
+    last_checked_at,last_latency_ms FROM servers WHERE status='approved' AND slug<>$slug AND ${LIVE_READING_SQL} ORDER BY id`)
+    .all({slug:server.slug, liveSince:liveSince(now)}) as unknown as (Listing & { tags: string })[];
   const ranked = candidates.map(({ tags: json, ...listing }) => {
     const tags: string[] = JSON.parse(json);
     const shared = [...new Set([...chipsOf(tags, listing.edition).filter(c => myChips.has(c)), ...tags.filter(t => myTags.has(t))])];
-    const players = isLive(health(listing, now)) && isNum(listing.last_players_online) ? listing.last_players_online : -1;
+    const players = isNum(listing.last_players_online) ? listing.last_players_online : -1;
     return { listing, shared, players };
   }).sort((a, b) => b.shared.length - a.shared.length || b.players - a.players);
   const sameStyle = !!ranked[0]?.shared.length;

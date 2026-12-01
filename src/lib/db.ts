@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
+import { LIVE_READING_SQL, liveSince } from './live-directory.ts';
 import type { ClaimPatch } from './validation.ts';
 import type { ClaimTarget } from './challenge.ts';
 import type { Edition, ProbeReading, Server, Status } from './model.ts';
@@ -79,6 +80,9 @@ function selectServers(filter: string, bindings: Record<string, string | number>
   } as unknown as Server));
 }
 export function listServers(status: Status = 'approved', now = Date.now()): Server[] { return selectServers('s.status=$status',{status},now); }
+export function listLiveServers(now: number): Server[] {
+  return selectServers(`s.status='approved' AND ${LIVE_READING_SQL}`, { liveSince: liveSince(now) }, now);
+}
 export function getServer(slug: string, now = Date.now()): Server | undefined { return selectServers('s.slug=$slug',{slug},now)[0]; }
 export function serverById(id: number): Server | undefined {
   return Number.isSafeInteger(id) && id > 0 ? selectServers('s.id=$id',{id},Date.now())[0] : undefined;
