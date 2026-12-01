@@ -1,4 +1,4 @@
-import { chipsOf } from '../components/filters.ts';
+import { chipsOf } from './play-styles.ts';
 import type { Edition, Server } from './model.ts';
 
 export interface Topic {

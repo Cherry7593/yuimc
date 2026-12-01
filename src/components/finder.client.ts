@@ -4,7 +4,7 @@
  * Keyboard: "/" focuses search (outside text fields), Esc clears it (then blurs).
  * Controls are read through form.elements, so a filter can be a <select> or a radio group.
  */
-import { DEFAULT_STATE, compareFacets, isFiltered, matches, stateToQuery, type Auth, type Edition, type Facet, type FilterState, type Region, type SortKey } from './filters.ts';
+import { DEFAULT_STATE, compareFacets, isFiltered, facetMatcher, stateToQuery, type Auth, type Edition, type Facet, type FilterState, type Region, type SortKey } from './filters.ts';
 
 export function initFinder() {
   const form = document.querySelector<HTMLFormElement>('[data-finder]');
@@ -60,21 +60,26 @@ export function initFinder() {
     if (locale) locale.value = s.locale;
   };
 
+  let lastSort: SortKey | undefined;
   let lastOrder = cards.map((c) => c.facet?.slug).join('|');
   const apply = () => {
     const s = read();
+    const matches = facetMatcher(s);
     let shown = 0;
     for (const c of cards) {
-      const ok = c.facet ? matches(c.facet, s) : true;
+      const ok = c.facet ? matches(c.facet) : true;
       c.el.hidden = !ok;
       if (ok) shown++;
     }
-    const cmp = compareFacets(s.sort);
-    const sorted = cards.filter((c) => c.facet).sort((a, b) => cmp(a.facet!, b.facet!));
-    const order = sorted.map((c) => c.facet!.slug).join('|');
-    if (grid && order !== lastOrder) {
-      lastOrder = order;
-      grid.append(...sorted.map((c) => c.el));
+    if (grid && s.sort !== lastSort) {
+      lastSort = s.sort;
+      const cmp = compareFacets(s.sort);
+      const sorted = cards.filter(c => c.facet).sort((a, b) => cmp(a.facet!, b.facet!));
+      const order = sorted.map(c => c.facet!.slug).join('|');
+      if (order !== lastOrder) {
+        lastOrder = order;
+        grid.append(...sorted.map(c => c.el));
+      }
     }
 
     if (shownEl) shownEl.textContent = String(shown);

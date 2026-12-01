@@ -8,7 +8,8 @@
  * `locale` is reserved: preserved in the URL and matched when present, no UI yet.
  */
 
-import type { Edition as ServerEdition } from '../lib/model.ts';
+import { chipsOf, TAG_CHIPS } from '../lib/play-styles.ts';
+import type { Edition as ServerEdition, Server } from '../lib/model.ts';
 import { isNum, toRatio, truthy } from './format.ts';
 
 export type Region = 'cn' | 'all' | 'global';
@@ -45,14 +46,14 @@ export const REGIONS: { value: Region; label: string }[] = [
 ];
 
 export const EDITIONS: { value: Edition; label: string }[] = [
-  { value: '', label: '全部端' },
-  { value: 'java', label: 'Java' },
-  { value: 'bedrock', label: '基岩' },
-  { value: 'crossplay', label: '互通' },
+  { value: '', label: '全部' },
+  { value: 'java', label: 'Java 版' },
+  { value: 'bedrock', label: '基岩版' },
+  { value: 'crossplay', label: '互通服' },
 ];
 
 export const AUTHS: { value: Auth; label: string }[] = [
-  { value: '', label: '全部验证' },
+  { value: '', label: '全部' },
   { value: 'online', label: '正版' },
   { value: 'littleskin', label: '外置' },
   { value: 'offline', label: '离线' },
@@ -66,17 +67,6 @@ export const SORTS: { value: SortKey; label: string }[] = [
   { value: 'newest', label: '最新收录' },
 ];
 
-/** Core play-style chips. A server matches a chip when any of its tags contains one of the keys. */
-export const TAG_CHIPS: { id: string; keys: string[] }[] = [
-  { id: '纯净生存', keys: ['纯净', '原版生存', 'vanilla'] },
-  { id: '生电红石', keys: ['生电', '红石', 'redstone', '技术'] },
-  { id: 'RPG', keys: ['rpg', '角色扮演'] },
-  { id: '互通服', keys: ['互通', 'crossplay', 'geyser'] },
-  { id: '整合包', keys: ['整合包', '模组', 'mod'] },
-  { id: '空岛', keys: ['空岛', 'skyblock'] },
-  { id: '小游戏', keys: ['小游戏', 'minigame', '起床', 'bedwars', '跑酷', 'pvp'] },
-  { id: '养老建筑', keys: ['养老', '建筑', 'creative'] },
-];
 const CHIP_IDS = new Set(TAG_CHIPS.map((c) => c.id));
 
 const pick = <T extends string>(v: string | null, list: { value: T }[], fallback: T): T =>
@@ -145,26 +135,6 @@ export function supportedVersions(text: string, catalog: number[]): number[] {
 
 /* ------------------------------------------------------------------ facets */
 
-export interface ServerLike {
-  slug: string;
-  name: string;
-  address: string;
-  summary?: string | null;
-  region?: string | null;
-  locale?: string | null;
-  edition: string;
-  auth_mode?: string | null;
-  version_range?: string | null;
-  last_version?: string | null;
-  tags?: string[] | null;
-  featured?: unknown;
-  verified_owner?: unknown;
-  last_players_online?: number | null;
-  uptime_7d?: number | null;
-  peak_24h?: number | null;
-  created_at?: number | null;
-}
-
 /** Everything the client needs to filter and sort a card; serialised into data-facet. */
 export interface Facet {
   slug: string;
@@ -184,18 +154,11 @@ export interface Facet {
   created: number;
 }
 
-export function chipsOf(tags: string[], edition: string): string[] {
-  const lower = tags.map((t) => t.toLowerCase());
-  return TAG_CHIPS.filter(
-    (c) => lower.some((t) => c.keys.some((k) => t.includes(k.toLowerCase())) || t === c.id.toLowerCase()) || (c.id === '互通服' && edition === 'crossplay'),
-  ).map((c) => c.id);
-}
-
-export function versionCatalog(servers: ServerLike[]): number[] {
+export function versionCatalog(servers: Pick<Server, 'version_range' | 'last_version'>[]): number[] {
   return [...new Set(servers.flatMap(s => supportedVersions(s.version_range?.trim() || s.last_version || '', [])))];
 }
 
-export function facetOf(s: ServerLike, opts: { catalog: number[]; live: boolean; peak: number | null; uptime: number | null }): Facet {
+export function facetOf(s: Server, opts: { catalog: number[]; live: boolean; peak: number | null }): Facet {
   const tags = Array.isArray(s.tags) ? s.tags.map(String) : [];
   const range = s.version_range?.trim() ? s.version_range : (s.last_version ?? '');
   return {
@@ -210,7 +173,7 @@ export function facetOf(s: ServerLike, opts: { catalog: number[]; live: boolean;
     auth: s.auth_mode || '',
     players: opts.live && isNum(s.last_players_online) ? s.last_players_online : -1,
     peak: isNum(opts.peak) ? opts.peak : isNum(s.peak_24h) ? s.peak_24h : -1,
-    uptime: toRatio(opts.uptime ?? s.uptime_7d) ?? -1,
+    uptime: toRatio(s.uptime_7d) ?? -1,
     featured: truthy(s.featured),
     created: isNum(s.created_at) ? s.created_at : 0,
   };
@@ -218,21 +181,22 @@ export function facetOf(s: ServerLike, opts: { catalog: number[]; live: boolean;
 
 /* ------------------------------------------------------------------ match + sort */
 
-export function matches(f: Facet, s: FilterState): boolean {
-  if (s.region !== 'all' && f.region !== s.region) return false;
-  if (s.locale && f.locale && f.locale.toLowerCase() !== s.locale.toLowerCase()) return false;
-  // Java filter includes crossplay servers (Java players can join them); same for Bedrock.
-  if (s.edition && !(f.edition === s.edition || (s.edition !== 'crossplay' && f.edition === 'crossplay'))) return false;
-  if (s.auth && f.auth !== s.auth) return false;
-  if (s.ver) {
-    const [major, minor] = s.ver.split('.');
-    if (!f.versions.includes(keyOf(major, minor))) return false;
-  }
-  // Play-style chips: match ANY selected chip (chips are broad, AND empties the list too fast).
-  if (s.tags.length && !s.tags.some((t) => f.chips.includes(t))) return false;
-  const q = s.q.trim().toLowerCase();
-  if (q && !q.split(/\s+/).every((w) => f.hay.includes(w))) return false;
-  return true;
+/** Compile query terms once per form change, not once per card. */
+export function facetMatcher(s: FilterState): (f: Facet) => boolean {
+  const words = s.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const locale = s.locale.toLowerCase();
+  const [major, minor] = s.ver.split('.');
+  const version = s.ver ? keyOf(major, minor) : null;
+  return f => {
+    if (s.region !== 'all' && f.region !== s.region) return false;
+    if (locale && f.locale && f.locale.toLowerCase() !== locale) return false;
+    // Either client can join crossplay; this is deliberately broader than an edition topic.
+    if (s.edition && f.edition !== s.edition && f.edition !== 'crossplay') return false;
+    if (s.auth && f.auth !== s.auth) return false;
+    if (version !== null && !f.versions.includes(version)) return false;
+    if (s.tags.length && !s.tags.some(t => f.chips.includes(t))) return false;
+    return words.every(w => f.hay.includes(w));
+  };
 }
 
 const byName = (a: Facet, b: Facet) => a.name.localeCompare(b.name, 'zh-CN');

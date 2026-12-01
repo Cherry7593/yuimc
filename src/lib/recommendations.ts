@@ -1,4 +1,4 @@
-import { chipsOf } from '../components/filters.ts';
+import { chipsOf } from './play-styles.ts';
 import { isNum } from '../components/format.ts';
 import { health, isLive } from '../components/status.ts';
 import { db } from './db.ts';

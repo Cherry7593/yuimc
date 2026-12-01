@@ -10,7 +10,8 @@
  *        [data-finder-toggle], [data-filter-reset], [data-result-count], [data-active-count].
  */
 import Icon from './Icon.astro';
-import { AUTHS, EDITIONS, REGIONS, SORTS, TAG_CHIPS, isFiltered, type FilterState } from './filters.ts';
+import { TAG_CHIPS } from '../lib/play-styles.ts';
+import { AUTHS, EDITIONS, REGIONS, SORTS, isFiltered, type FilterState } from './filters.ts';
 
 interface Props {
   state: FilterState;
@@ -23,8 +24,6 @@ interface Props {
 const { state, versions, regionCounts, total, shown } = Astro.props;
 const activeCount = state.tags.length + (state.ver ? 1 : 0) + (state.edition ? 1 : 0) + (state.auth ? 1 : 0);
 const filtered = isFiltered(state);
-const EDITION_TEXT: Record<string, string> = { '': '全部', java: 'Java 版', bedrock: '基岩版', crossplay: '互通服' };
-const AUTH_TEXT: Record<string, string> = { '': '全部', online: '正版', littleskin: '外置', offline: '离线' };
 ---
 
 <form class="discover shell" action="/" method="get" aria-label="发现服务器" data-finder>
@@ -145,7 +144,7 @@ const AUTH_TEXT: Record<string, string> = { '': '全部', online: '正版', litt
             EDITIONS.map((o) => (
               <label class="opt">
                 <input type="radio" name="edition" value={o.value} checked={state.edition === o.value} />
-                <span>{EDITION_TEXT[o.value] ?? o.label}</span>
+                <span>{o.label}</span>
               </label>
             ))
           }
@@ -159,7 +158,7 @@ const AUTH_TEXT: Record<string, string> = { '': '全部', online: '正版', litt
             AUTHS.map((o) => (
               <label class="opt">
                 <input type="radio" name="auth" value={o.value} checked={state.auth === o.value} />
-                <span>{AUTH_TEXT[o.value] ?? o.label}</span>
+                <span>{o.label}</span>
               </label>
             ))
           }

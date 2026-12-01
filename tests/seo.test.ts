@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { db } from '../src/lib/db.ts';
 import { updateServer } from '../src/lib/actions.ts';
 import { GET as sitemap } from '../src/pages/sitemap.xml.ts';
-import { TAG_CHIPS } from '../src/components/filters.ts';
+import { TAG_CHIPS } from '../src/lib/play-styles.ts';
 import { findTopic, matchesTopic, matchingTopics, topics } from '../src/lib/topics.ts';
 
 describe('public SEO topics', () => {

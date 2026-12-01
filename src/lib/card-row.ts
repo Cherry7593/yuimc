@@ -11,7 +11,7 @@ export function cardRows(servers: Server[], catalog: number[], now: number) {
     const pts = points.get(s.id) ?? [];
     const sum = summarize(pts);
     const h = health(s, now);
-    const facet = facetOf(s, { catalog, live: isLive(h), peak: sum.peak, uptime: null });
+    const facet = facetOf(s, { catalog, live: isLive(h), peak: sum.peak });
     return { s, pts, sum, h, facet };
   });
 }

@@ -7,7 +7,7 @@ import type { Server } from '../lib/model.ts';
 import ServerCard from '../components/ServerCard.astro';
 import Finder from '../components/Finder.astro';
 import Icon from '../components/Icon.astro';
-import { compareFacets, versionCatalog, versionLabel, matches, parseState, stateToQuery } from '../components/filters.ts';
+import { compareFacets, versionCatalog, versionLabel, facetMatcher, parseState, stateToQuery } from '../components/filters.ts';
 import { isLive } from '../components/status.ts';
 import { fmtDateTime, fmtInt, isoTime, isNum, relTime } from '../components/format.ts';
 
@@ -19,7 +19,8 @@ const catalog = versionCatalog(servers);
 const rows = cardRows(servers, catalog, now);
 const cmp = compareFacets(state.sort);
 rows.sort((a, b) => cmp(a.facet, b.facet));
-const visible = new Set(rows.filter(r => matches(r.facet, state)));
+const matches = facetMatcher(state);
+const visible = new Set(rows.filter(r => matches(r.facet)));
 
 // overview strip — real numbers only
 const liveRows = rows.filter((r) => isLive(r.h));
