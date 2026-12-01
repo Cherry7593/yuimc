@@ -113,6 +113,11 @@ test('管理员编辑：只接受白名单字段，地址三件套必须同时�
   assert.deepEqual(validateAdminPatch({ status: 'approved', featured: true, review_note: ' ok ' }),
     { ok: true, value: { status: 'approved', featured: 1, review_note: 'ok' } });
   assert.equal(validateAdminPatch({ id: 3 }).ok, false);
+  // 混入未知键不能让其余字段部分生效，包括和 Object 原型同名的字段。
+  for (const key of ['extra', 'constructor', '__proto__']) {
+    assert.deepEqual(validateAdminPatch({ featured: true, [key]: 'unexpected' }),
+      { ok: false, errors: { [key]: 'unknown_field' } });
+  }
   assert.equal(validateAdminPatch({ ip_hash: 'x' }).ok, false);
   assert.equal(validateAdminPatch({ status: 'deleted' }).ok, false);
   assert.equal(validateAdminPatch({ port: 25566 }).ok, false);

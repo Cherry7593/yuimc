@@ -2,7 +2,7 @@
 import { db, serverById } from './db.ts';
 import type { Edition, Server, Status } from './model.ts';
 import { matchingTopics } from './topics.ts';
-import { slugBase, STATUSES, type AdminPatch, type ServerFields } from './validation.ts';
+import { ADMIN_PATCH_COLUMNS, slugBase, STATUSES, type AdminPatch, type ServerFields } from './validation.ts';
 
 export const MAX_PENDING_PER_IP = 3;
 
@@ -79,11 +79,6 @@ export function statusCounts(): Record<Status, number> {
   return out;
 }
 
-const PATCH_COLUMNS = [
-  'name', 'slug', 'address', 'port', 'edition', 'region', 'locale', 'auth_mode', 'version_range', 'tags', 'summary',
-  'description', 'website_url', 'qq_group', 'kook_url', 'contact', 'review_note', 'status', 'featured', 'verified_owner',
-] as const;
-
 export type UpdateResult =
   | { ok: true; server: Server }
   | { ok: false; error: 'not_found' | 'slug_taken' | 'duplicate' };
@@ -103,7 +98,7 @@ export function updateServer(id: number, patch: AdminPatch, now = Date.now()): U
   const d = db();
   const sets: string[] = [];
   const values: (string | number)[] = [];
-  for (const col of PATCH_COLUMNS) {
+  for (const col of ADMIN_PATCH_COLUMNS) {
     const v = patch[col];
     if (v === undefined) continue;
     sets.push(`${col}=?`);

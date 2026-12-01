@@ -268,17 +268,17 @@ export interface AdminPatch extends Partial<ServerFields> {
 
 export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 
+export const ADMIN_PATCH_COLUMNS = [
+  'name', 'slug', 'address', 'port', 'edition', 'region', 'locale', 'auth_mode', 'version_range', 'tags', 'summary',
+  'description', 'website_url', 'qq_group', 'kook_url', 'contact', 'review_note', 'status', 'featured', 'verified_owner',
+] as const satisfies readonly (keyof AdminPatch)[];
+const patchKeys = new Set<string>(ADMIN_PATCH_COLUMNS);
+
 /** 只校验出现的字段；未知字段报错，防止任意列写入。 */
 export function validateAdminPatch(raw: unknown): Validated<AdminPatch> {
-  const errors: FieldErrors = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, errors: { patch: 'invalid' } };
   const r = raw as Record<string, unknown>;
-  const known = new Set([
-    'name', 'slug', 'address', 'port', 'edition', 'region', 'locale', 'auth_mode', 'version_range', 'tags',
-    'summary', 'description', 'website_url', 'qq_group', 'kook_url', 'contact', 'review_note', 'status',
-    'featured', 'verified_owner',
-  ]);
-  for (const k of Object.keys(r)) if (!known.has(k)) errors[k] = 'unknown_field';
+  const errors: FieldErrors = Object.fromEntries(Object.keys(r).filter(k => !patchKeys.has(k)).map(k => [k, 'unknown_field']));
   const out: AdminPatch = {};
   const has = (k: string) => Object.prototype.hasOwnProperty.call(r, k);
 
