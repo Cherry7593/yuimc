@@ -400,6 +400,21 @@ async function main() {
   });
 
 
+  await step('禁用会话存储时，后台仍能保存并刷新到真实状态', async () => {
+    const page = await ctxA.newPage();
+    try {
+      await page.addInitScript(() => Object.defineProperty(window, 'sessionStorage', {
+        get() { throw new DOMException('测试：会话存储不可用', 'SecurityError'); },
+      }));
+      await page.goto(`${A.base}/admin?status=approved`);
+      const toggle = page.locator(`li.srv[data-id="${id}"] button[data-act="featured"]`);
+      eq(await toggle.getAttribute('data-value'), '0', '当前已精选');
+      await Promise.all([page.waitForEvent('load', { timeout: 5000 }), toggle.click()]);
+      eq(await toggle.getAttribute('data-value'), '1', '刷新后可重新设为精选');
+      eq((await pub()).servers[0].featured, 0, '取消精选已保存');
+    } finally { await page.close(); }
+  });
+
   await step('退出登录后管理接口再次 401', async () => {
     await pageA.locator('button[data-act="logout"]').click();
     await pageA.waitForSelector('form[data-login]');

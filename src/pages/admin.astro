@@ -513,7 +513,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
 </style>
 
 <script>
-  import { postJson as post, setBusy as busy, type ApiResult } from '../components/api.client.ts';
+  import { postJson as post, reloadWithFlash, takeFlash, setBusy as busy, type ApiResult } from '../components/api.client.ts';
   import { announce } from '../components/copy.client.ts';
 
   function message(r: ApiResult): string {
@@ -568,13 +568,11 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
       announce(msg);
     };
     // 成功后整页刷新以拿到服务端最新状态；刷新前记下提示与锚点。
-    const reloadWith = (msg: string, id?: string, anchor?: string) => {
-      sessionStorage.setItem('admin-flash', JSON.stringify({ msg, id, anchor }));
-      location.reload();
-    };
-    const saved = sessionStorage.getItem('admin-flash');
+    const flashKey = 'admin-flash';
+    const reloadWith = (msg: string, id?: string, anchor?: string) =>
+      reloadWithFlash(JSON.stringify({ msg, id, anchor }), { key: flashKey });
+    const saved = takeFlash(flashKey);
     if (saved) {
-      sessionStorage.removeItem('admin-flash');
       try {
         const { msg, id, anchor } = JSON.parse(saved);
         show(String(msg), 'ok');

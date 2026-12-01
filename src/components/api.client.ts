@@ -64,19 +64,19 @@ export function setBusy(btn: HTMLButtonElement | null | undefined, on: boolean) 
 
 /** 刷新后在页面上展示一次提示（社区区 / 账号页共用）。 */
 const FLASH_KEY = 'mp-flash';
-export function reloadWithFlash(message: string, hash?: string) {
+export function reloadWithFlash(message: string, { hash, key = FLASH_KEY }: { hash?: string; key?: string } = {}) {
   try {
-    sessionStorage.setItem(FLASH_KEY, message);
+    sessionStorage.setItem(key, message);
   } catch {
     /* 隐私模式：直接刷新 */
   }
   if (hash && location.hash !== hash) history.replaceState(history.state, '', hash);
   location.reload();
 }
-export function takeFlash(): string | null {
+export function takeFlash(key = FLASH_KEY): string | null {
   try {
-    const m = sessionStorage.getItem(FLASH_KEY);
-    if (m) sessionStorage.removeItem(FLASH_KEY);
+    const m = sessionStorage.getItem(key);
+    if (m !== null) sessionStorage.removeItem(key);
     return m;
   } catch {
     return null;
