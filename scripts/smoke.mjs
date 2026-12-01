@@ -18,6 +18,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ENTRY = join(ROOT, 'dist/server/entry.mjs');
 const SHOTS = join(ROOT, 'test-results');
 const HOST = '127.0.0.1';
+// 测试主进程的 fetch 也必须直连临时服务；Node 开启环境代理时小写 no_proxy 优先。
+process.env.no_proxy = process.env.NO_PROXY = HOST;
 const PROBE_IP = '93.184.216.34'; // 进程内替身的字面 IP，不解析域名
 const SECRET = randomBytes(18).toString('base64url'); // 管理员口令：只在内存里，永不输出
 const SESSION = randomBytes(32).toString('hex');
