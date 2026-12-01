@@ -1,0 +1,41 @@
+// DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db node scripts/seed-demo-history.mjs
+import { existsSync, linkSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { db, DEMO_APPLICATION_ID, DEMO_FILENAME, DAY, recordSample } from '../src/lib/db.ts';
+import { seed } from './seed.mjs';
+
+if (process.env.NODE_ENV === 'production' || process.env.DEMO_DATA_BANNER !== 'true') throw Error('仅限非生产环境，且必须设置 DEMO_DATA_BANNER=true');
+const target = resolve(process.env.DB_PATH || join('data', DEMO_FILENAME));
+if (basename(target) !== DEMO_FILENAME || [target,target+'-wal',target+'-shm',target+'-journal'].some(p=>existsSync(p))) throw Error(`仅允许创建全新的 ${DEMO_FILENAME}，不会覆盖或更新已有库`);
+mkdirSync(dirname(target), {recursive:true});
+const stage = mkdtempSync(join(dirname(target),'.minepulse-preview-'));
+try {
+  // Build privately, then publish with an atomic, no-overwrite hard link.
+  const path = join(stage,DEMO_FILENAME);
+  const marker = new DatabaseSync(path); marker.exec(`PRAGMA application_id=${DEMO_APPLICATION_ID}`); marker.close();
+  process.env.DB_PATH=path;
+  const d=db();
+  try {
+    seed();
+    const rows = d.prepare('SELECT id FROM servers ORDER BY id').all(), step=5*60_000, end=Date.now();
+    const insert=d.prepare('INSERT INTO server_samples VALUES(?,?,?,?,?,?)');
+    d.exec('BEGIN');
+    // Deterministic synthetic daily rhythm; this script never opens a real database.
+    for (const {id} of rows) {
+      for(let i=0; i<7*DAY/step;i++) {
+        const at=end-7*DAY+i*step, phase=(at/DAY+8/24-.55)*2*Math.PI;
+        const up=(i+id*53)%593>2, n=Math.round((10+3*id)*(1.12+Math.sin(phase)) + 4*(1+Math.sin(i*.13+id)));
+        insert.run(id,at,Number(up),up?n:0,up?180:null,up?31+Math.round(11*Math.sin(i*.22+id)):null);
+      }
+    }
+    d.exec('COMMIT');
+    for(const {id} of rows) {
+      const last=d.prepare('SELECT * FROM server_samples WHERE server_id=? ORDER BY sampled_at DESC LIMIT 1').get(id);
+      recordSample(id,{online:Boolean(last.online),playersOnline:last.players_online,playersMax:last.players_max,latencyMs:last.latency_ms,version:null,motd:[],icon:null},end);
+    }
+    d.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  } finally { d.close(); }
+  linkSync(path,target);
+} finally { rmSync(stage,{recursive:true,force:true}); }
+console.log(`已创建独立本地演示库 ${target}。预览：DEMO_DATA_BANNER=true DB_PATH=${JSON.stringify(target)} npm run dev`);

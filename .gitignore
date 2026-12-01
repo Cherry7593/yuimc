@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.astro/
+.env
+.env.*
+!.env.example
+data/*.db*
+data/.minepulse-preview-*/
+test-results/
+.DS_Store
+*.tsbuildinfo

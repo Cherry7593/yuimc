@@ -1,0 +1,110 @@
+import { DatabaseSync } from 'node:sqlite';
+import { existsSync, mkdirSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
+import type { Edition, ProbeReading, Sample, Server, Status } from './model.ts';
+
+export const DEMO_APPLICATION_ID = 0x4d50444d; // MPDM, survives renames and SQLite backup
+export const DEMO_FILENAME = 'minepulse-demo.db';
+export const DAY = 86_400_000;
+let connection: DatabaseSync | undefined;
+let demo = false;
+const schema = `
+CREATE TABLE IF NOT EXISTS servers (
+ id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, address TEXT NOT NULL,
+ port INTEGER NOT NULL DEFAULT 25565 CHECK(port BETWEEN 1 AND 65535),
+ edition TEXT NOT NULL DEFAULT 'java' CHECK(edition IN ('java','bedrock','crossplay')),
+ region TEXT NOT NULL DEFAULT 'cn' CHECK(region IN ('cn','global')), locale TEXT NOT NULL DEFAULT 'zh-CN',
+ auth_mode TEXT NOT NULL DEFAULT 'online' CHECK(auth_mode IN ('online','littleskin','offline')),
+ version_range TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]' CHECK(json_type(tags)='array'),
+ summary TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', website_url TEXT NOT NULL DEFAULT '',
+ qq_group TEXT NOT NULL DEFAULT '', kook_url TEXT NOT NULL DEFAULT '', contact TEXT NOT NULL DEFAULT '',
+ ip_hash TEXT NOT NULL DEFAULT '', review_note TEXT NOT NULL DEFAULT '',
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','archived')),
+ featured INTEGER NOT NULL DEFAULT 0, verified_owner INTEGER NOT NULL DEFAULT 0,
+ last_online INTEGER, last_players_online INTEGER, last_players_max INTEGER, last_latency_ms INTEGER,
+ last_version TEXT, last_motd_json TEXT NOT NULL DEFAULT '[]', last_icon_data_url TEXT, last_checked_at INTEGER,
+ uptime_24h REAL, uptime_7d REAL, peak_24h INTEGER,
+ created_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec')*1000 AS INTEGER)),
+ updated_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec')*1000 AS INTEGER))
+);
+CREATE INDEX IF NOT EXISTS servers_status ON servers(status,id);
+CREATE TABLE IF NOT EXISTS server_samples (
+ server_id INTEGER NOT NULL REFERENCES servers(id) ON DELETE CASCADE, sampled_at INTEGER NOT NULL,
+ online INTEGER NOT NULL CHECK(online IN (0,1)), players_online INTEGER, players_max INTEGER, latency_ms INTEGER,
+ PRIMARY KEY(server_id,sampled_at)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS samples_expiry ON server_samples(sampled_at);
+CREATE TABLE IF NOT EXISTS probe_leases (server_id INTEGER PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE, token TEXT NOT NULL, expires_at INTEGER NOT NULL);
+`;
+function guardDemo() {
+  if (process.env.DEMO_DATA_BANNER !== 'true' || process.env.NODE_ENV === 'production') throw Error('演示数据库只允许本地 DEMO_DATA_BANNER=true 时使用');
+}
+export function db(): DatabaseSync {
+  if (connection) { if (demo) guardDemo(); return connection; }
+  const path = process.env.DB_PATH || 'data/minepulse.db';
+  const demoName = basename(path) === DEMO_FILENAME;
+  if (demoName) {
+    guardDemo();
+    if (!existsSync(path)) throw Error('演示库尚未创建，请先运行 seed:demo-history');
+  }
+  if (path !== ':memory:') mkdirSync(dirname(resolve(path)), { recursive:true });
+  const d = new DatabaseSync(path);
+  try {
+    demo = d.prepare('PRAGMA application_id').get()?.application_id === DEMO_APPLICATION_ID;
+    if (demo) guardDemo();
+    if (demoName && !demo) throw Error('未标记的演示库；请使用 seed:demo-history 创建全新库');
+    d.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
+    d.exec(schema);
+    connection = d;
+    return d;
+  } catch (error) { d.close(); throw error; }
+}
+export function isDemoDatabase() { db(); return demo; }
+
+// Re-evaluate the observed-sample windows on read, even if polling stopped days ago.
+// No observations is unknown (NULL), not 100% or 0% uptime.
+const aggregates = `AVG(CASE WHEN sampled_at >= $day THEN online END)*100 AS fresh_day,
+ AVG(online)*100 AS fresh_week, MAX(CASE WHEN sampled_at >= $day THEN players_online END) AS fresh_peak`;
+function selectServers(filter: string, value: string): Server[] {
+  const now = Date.now();
+  const rows = db().prepare(`SELECT s.*, ${aggregates} FROM servers s
+    LEFT JOIN server_samples p ON p.server_id=s.id AND p.sampled_at BETWEEN $week AND $now
+    WHERE ${filter} GROUP BY s.id ORDER BY s.id`).all({value,day:now-DAY,week:now-7*DAY,now});
+  return rows.map(({ fresh_day, fresh_week, fresh_peak, ...s }) => ({...s,
+    tags: JSON.parse(String(s.tags)), last_motd_json: JSON.parse(String(s.last_motd_json)),
+    uptime_24h:fresh_day, uptime_7d:fresh_week, peak_24h:fresh_peak,
+  } as unknown as Server));
+}
+export function listServers(status: Status = 'approved'): Server[] { return selectServers('s.status=$value',status); }
+export function getServer(slug: string): Server | undefined { return selectServers('s.slug=$value',slug)[0]; }
+export function samples(serverId: number, hours: number): Sample[] {
+  const now = Date.now();
+  return db().prepare('SELECT * FROM server_samples WHERE server_id=? AND sampled_at BETWEEN ? AND ? ORDER BY sampled_at').all(serverId, now-hours*3_600_000, now) as unknown as Sample[];
+}
+/** In-flight probe identity: the write is valid only if lease, target and review status still match. */
+export interface SampleGuard { token: string; address: string; port: number; edition: Edition; manual: boolean }
+/** Returns false (and writes nothing) when the guard no longer matches under the write lock. */
+export function recordSample(id: number, r: ProbeReading, at = Date.now(), guard?: SampleGuard): boolean {
+  const d = db(), now = Date.now();
+  const online = Number(r.online), n = r.online ? r.playersOnline : 0, max = r.online ? r.playersMax : null, ms = r.online ? r.latencyMs : null;
+  d.exec('BEGIN IMMEDIATE');
+  try {
+    if (guard && !d.prepare(`SELECT 1 FROM servers s JOIN probe_leases l ON l.server_id=s.id
+      WHERE s.id=? AND l.token=? AND l.expires_at>? AND s.address=? AND s.port=? AND s.edition=?
+      AND (s.status='approved' OR (? AND s.status='pending'))`)
+      .get(id, guard.token, now, guard.address, guard.port, guard.edition, Number(guard.manual))) {
+      d.exec('ROLLBACK');
+      return false;
+    }
+    d.prepare(`INSERT INTO server_samples VALUES (?,?,?,?,?,?) ON CONFLICT(server_id,sampled_at) DO UPDATE SET
+      online=excluded.online, players_online=excluded.players_online, players_max=excluded.players_max, latency_ms=excluded.latency_ms`).run(id,at,online,n,max,ms);
+    d.prepare(`UPDATE servers SET last_checked_at=?, last_online=?, last_players_online=?, last_players_max=?, last_latency_ms=?,
+      last_version=CASE WHEN $up THEN $v ELSE last_version END, last_motd_json=CASE WHEN $up THEN $motd ELSE last_motd_json END,
+      last_icon_data_url=CASE WHEN $up THEN $icon ELSE last_icon_data_url END WHERE id=? AND (last_checked_at IS NULL OR last_checked_at<=?)`)
+      .run({up:online,v:r.version,motd:JSON.stringify(r.motd),icon:r.icon},at,online,n,max,ms,id,at);
+    d.prepare(`UPDATE servers SET (uptime_24h,uptime_7d,peak_24h)=(SELECT ${aggregates} FROM server_samples
+      WHERE server_id=$id AND sampled_at BETWEEN $week AND $now) WHERE id=$id`).run({id,day:now-DAY,week:now-7*DAY,now});
+    d.exec('COMMIT');
+    return true;
+  } catch (e) { if (d.isTransaction) d.exec('ROLLBACK'); throw e; }
+}
