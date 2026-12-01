@@ -89,12 +89,9 @@ const live = isLive(reading.health);
       </div>
 
       <div class="chart-empty" data-chart-empty hidden={enough}>
-        <div class="chart-empty-art" aria-hidden="true">
-          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
-        </div>
-        <p class="chart-empty-title" data-chart-empty-title>刚接入监测 · 等待下一次采样积累曲线</p>
+        <p class="chart-empty-title" data-chart-empty-title>采样不足，暂无曲线</p>
         <p class="chart-empty-sub">
-          探针每 5 分钟真实采样一次，<span data-chart-empty-count>{first.sum.count === 0 ? '这段时间还没有采样点' : `目前只有 ${first.sum.count} 个采样点`}</span>，至少 2 个才会画线，绝不补造曲线。
+          <span data-chart-empty-count>{first.sum.count === 0 ? '暂无采样' : `仅 ${first.sum.count} 个采样点`}</span>，至少 2 个才画线
         </p>
         <p class="chart-empty-now" data-health={reading.health}>
           <span class="led" aria-hidden="true"></span>
@@ -123,7 +120,6 @@ const live = isLive(reading.health);
     <p class="chart-legend" id="chart-legend">
       <span class="lg-line" aria-hidden="true"></span>在线人数
       <span class="lg-off" aria-hidden="true"></span>离线时段
-      <span class="lg-note">时间为{TZ_LABEL}；每个点都是一次真实采样，断开处表示缺少采样，不做插值。</span>
     </p>
   </div>
   <script is:inline type="application/json" data-chart-data set:html={json} />
@@ -186,7 +182,7 @@ const live = isLive(reading.health);
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.6rem;
+    gap: 0.5rem;
     min-height: 15rem;
     padding: 1.5rem 1rem;
     border-radius: var(--r-md);
@@ -194,13 +190,6 @@ const live = isLive(reading.health);
     text-align: center;
     background: var(--surface-2);
   }
-  .chart-empty-art { display: flex; align-items: flex-end; gap: 4px; height: 2.2rem; margin-bottom: 0.25rem; }
-  .chart-empty-art span { width: 8px; height: 8px; border-radius: 2px; background: var(--line-2); }
-  .chart-empty-art span:last-child { background: var(--st-online); }
-  @media (prefers-reduced-motion: no-preference) {
-    .chart-empty-art span:last-child { animation: empty-blink 1.6s steps(2, jump-none) infinite; }
-  }
-  @keyframes empty-blink { 50% { opacity: 0.25; } }
   .chart-empty-title { font-weight: 700; color: var(--fg); }
   .chart-empty-sub { max-width: 46ch; font-size: 0.85rem; color: var(--fg-3); }
   .chart-empty-now {
@@ -229,6 +218,4 @@ const live = isLive(reading.health);
   }
   .lg-line { width: 14px; height: 3px; border-radius: 2px; background: var(--chart-line); }
   .lg-off { width: 10px; height: 10px; margin-left: 0.6rem; border-radius: 3px; background: var(--chart-off); box-shadow: inset 0 -3px 0 var(--chart-off-mark); }
-  .lg-note { flex-basis: 100%; color: var(--fg-3); }
-  @media (min-width: 768px) { .lg-note { flex-basis: auto; margin-left: auto; } }
 </style>

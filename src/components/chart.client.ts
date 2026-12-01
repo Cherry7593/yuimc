@@ -65,7 +65,7 @@ export function initChart() {
     plot.hidden = !enough;
     plot.tabIndex = enough ? 0 : -1;
     if (empty) empty.hidden = enough;
-    if (emptyCount) emptyCount.textContent = s.count === 0 ? '这段时间还没有采样点' : `目前只有 ${s.count} 个采样点`;
+    if (emptyCount) emptyCount.textContent = s.count === 0 ? '暂无采样' : `仅 ${s.count} 个采样点`;
     plot.setAttribute('aria-label', `在线人数走势图（${RANGE_LABEL[r]}）。聚焦后用左右方向键逐点查看，Home / End 跳到首尾。`);
     if (!enough) return;
 

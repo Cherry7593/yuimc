@@ -86,6 +86,7 @@ test('在途探针：目标/状态/租约在写锁内复核，过期读数丢弃
     globalThis.calls=[];
     registerHooks({load(url,ctx,next) {if(!url.endsWith('/lib/protocol.ts'))return next(url,ctx);
       return {shortCircuit:true,format:'module',source:\`export const DEFAULT_JAVA_PORT=25565,DEFAULT_BEDROCK_PORT=19132;
+        export function isPublicIPv4(){throw Error('test expects a hostname');}
         export function isAllowedPort(){return true;}
         export async function probe(host){
         calls.push(host); await globalThis.gate;

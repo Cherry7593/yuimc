@@ -37,7 +37,7 @@ const AUTH_TEXT: Record<string, string> = { '': '全部', online: '正版', litt
         name="q"
         type="search"
         class="input finder-input"
-        placeholder="搜索服务器名称、地址或玩法…"
+        placeholder="搜索名称、地址或玩法"
         value={state.q}
         autocomplete="off"
         spellcheck="false"
@@ -68,11 +68,11 @@ const AUTH_TEXT: Record<string, string> = { '': '全部', online: '正版', litt
 
     <div class="toolbar-meta">
       <p class="finder-count" aria-live="polite" data-result-count>
-        共 <b class="num" data-count-shown>{shown}</b> 个服务器<span class="finder-of">（已收录 <span class="num" data-count-total>{total}</span>）</span>
+        <b class="num" data-count-shown>{shown}</b><span class="finder-of"> / <span class="num" data-count-total>{total}</span></span> 个服务器
       </p>
       <a href="/" class="finder-reset-inline" data-filter-reset hidden={!filtered}>
         <Icon name="reset" size={13} />
-        重置全部筛选
+        重置筛选
       </a>
     </div>
   </div>
@@ -83,7 +83,7 @@ const AUTH_TEXT: Record<string, string> = { '': '全部', online: '正版', litt
         <Icon name="sliders" size={15} />
         筛选
       </h2>
-      <a href="/" class="filters-reset" data-filter-reset hidden={!filtered}>重置全部筛选</a>
+      <a href="/" class="filters-reset" data-filter-reset hidden={!filtered} aria-label="重置全部筛选">重置</a>
     </div>
 
     <fieldset class="fgroup is-region">
@@ -105,7 +105,7 @@ const AUTH_TEXT: Record<string, string> = { '': '全部', online: '正版', litt
 
     <div class="filters-more" id="finder-panel" data-finder-more>
       <fieldset class="fgroup">
-        <legend class="fgroup-label">玩法标签<span class="fgroup-hint">任选其一</span></legend>
+        <legend class="fgroup-label">玩法标签</legend>
         <div class="chip-list">
           {
             TAG_CHIPS.map((c) => (
@@ -335,7 +335,6 @@ const AUTH_TEXT: Record<string, string> = { '': '全部', online: '正版', litt
   }
   fieldset.fgroup > .fgroup-label { float: left; width: 100%; margin-bottom: 0.7rem; }
   fieldset.fgroup > .fgroup-label + * { clear: both; }
-  .fgroup-hint { font-size: 0.72rem; font-weight: 500; color: var(--fg-3); }
 
   .fseg { display: flex; width: 100%; }
   .fseg > label { flex: 1; }

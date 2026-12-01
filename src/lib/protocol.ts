@@ -23,11 +23,8 @@
  *     no DNS-rebinding TOCTOU window).
  *   - Java SRV (`_minecraft._tcp.<host>`) is only consulted when the port is the
  *     default 25565; the SRV target and SRV port go through exactly the same checks.
- *   - Ports: only the standard ports are allowed by default:
- *       Java 25565/tcp, Bedrock 19132/udp.
- *     Operators may add trusted ports via env `MC_PROBE_EXTRA_PORTS`
- *     (comma separated, ranges allowed, e.g. "25566,25570-25580"). Ports < 1024 are
- *     always ignored. The list applies to both editions.
+ *   - Direct and SRV destinations use the same non-overridable port policy:
+ *     1025–65535, excluding common infrastructure and management ports.
  *   - Fixed protocols only: Java SLP handshake(next state=status) + status request +
  *     ping; Bedrock unconnected ping. Nothing caller-controlled is sent besides the
  *     validated hostname/port inside the Java handshake.
@@ -935,26 +932,11 @@ export function normalizeHost(input: unknown): NormalizedHost {
   return { kind: 'name', name };
 }
 
-/** Parses `MC_PROBE_EXTRA_PORTS` ("25566,25570-25580"). Ports < 1024 are ignored. */
-export function parseExtraPorts(spec: string | undefined): Set<number> {
-  const out = new Set<number>();
-  if (!spec) return out;
-  for (const part of spec.split(',')) {
-    const m = /^\s*(\d{1,5})(?:\s*-\s*(\d{1,5}))?\s*$/.exec(part);
-    if (!m) continue;
-    const lo = Number(m[1]);
-    const hi = m[2] === undefined ? lo : Number(m[2]);
-    if (lo > hi || hi > 65535 || hi - lo > 4096) continue;
-    for (let p = Math.max(lo, 1024); p <= hi; p++) out.add(p);
-  }
-  return out;
-}
+// Applied to every edition and every SRV destination; no host or environment exceptions.
+const BLOCKED_PORTS = new Set([1080, 1433, 1521, 2049, 2375, 2376, 3306, 3389, 5432, 5900, 6379, 9200, 9300, 11211, 27017]);
 
-export function isAllowedPort(port: number, edition: 'java' | 'bedrock'): boolean {
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
-  if (edition === 'java' && port === DEFAULT_JAVA_PORT) return true;
-  if (edition === 'bedrock' && port === DEFAULT_BEDROCK_PORT) return true;
-  return parseExtraPorts(process.env.MC_PROBE_EXTRA_PORTS).has(port);
+export function isAllowedPort(port: number, _edition?: Edition): boolean {
+  return Number.isInteger(port) && port >= 1025 && port <= 65535 && !BLOCKED_PORTS.has(port);
 }
 
 export interface SrvRecordLike {
@@ -1033,7 +1015,7 @@ export async function resolveTarget(
   if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) {
     throw new ProbeRejectedError('INVALID_INPUT');
   }
-  if (!isAllowedPort(port, edition)) throw new ProbeRejectedError('TARGET_REJECTED');
+  if (!isAllowedPort(port)) throw new ProbeRejectedError('TARGET_REJECTED');
   const handshakeHost = host.kind === 'ipv4' ? host.ip : host.name;
 
   if (edition === 'java' && host.kind === 'name' && port === DEFAULT_JAVA_PORT) {
@@ -1048,10 +1030,7 @@ export async function resolveTarget(
       if (!rec || typeof rec.name !== 'string' || rec.name === '' || rec.name === '.') {
         throw new ProtocolError('service unavailable');
       }
-      // One editor-reviewed nonstandard SRV in the public seed. This exception
-      // cannot be used to probe arbitrary hosts on the same port.
-      const knownExhibition = host.name === 'demo.sjmc.club' && rec.name.toLowerCase().replace(/\.$/, '') === 'nic.sjmc.club' && rec.port === 20211;
-      if (!knownExhibition && !isAllowedPort(rec.port, 'java')) throw new ProbeRejectedError('TARGET_REJECTED');
+      if (!isAllowedPort(rec.port)) throw new ProbeRejectedError('TARGET_REJECTED');
       const target = normalizeHost(rec.name);
       const ip = await resolvePublicIPv4(target, dns);
       return { ip, port: rec.port, handshakeHost };

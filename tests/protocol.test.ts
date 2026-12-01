@@ -19,12 +19,12 @@ import {
   encodeVarInt,
   escapeHtml,
   framePacket,
+  isAllowedPort,
   isPublicIPv4,
   javaStatusOverStream,
   jsonDepth,
   normalizeHost,
   parseChatComponent,
-  parseExtraPorts,
   parseJavaStatus,
   parseLegacyMotd,
   parseUnconnectedPong,
@@ -461,13 +461,25 @@ describe('IPv4 allowlist', () => {
       assert.throws(() => normalizeHost(h), ProbeRejectedError, h);
     }
   });
-  it('parses trusted extra ports', () => {
-    assert.deepEqual([...parseExtraPorts('25566, 25570-25572,80,22-23,abc,70000,1023-1024')].sort(), [1024, 25566, 25570, 25571, 25572]);
-    assert.equal(parseExtraPorts(undefined).size, 0);
-  });
 });
 
 describe('resolveTarget', () => {
+  it('does not allow legacy port overrides for direct, crossplay or SRV targets', async () => {
+    const saved = process.env.MC_PROBE_EXTRA_PORTS;
+    process.env.MC_PROBE_EXTRA_PORTS = '443,1024,6379';
+    try {
+      const dns = fakeDns({ srv: { '_minecraft._tcp.mc.example.com': [
+        { name: 'node.example.net', port: 6379, weight: 0, priority: 0 },
+      ] } });
+      const p = createProber(dns);
+      await assertRejected(p('mc.example.com', 1024, 'java'), 'TARGET_REJECTED');
+      await assertRejected(p('mc.example.com', 6379, 'crossplay'), 'TARGET_REJECTED');
+      await assertRejected(p('mc.example.com', 25565, 'java'), 'TARGET_REJECTED');
+    } finally {
+      if (saved === undefined) delete process.env.MC_PROBE_EXTRA_PORTS;
+      else process.env.MC_PROBE_EXTRA_PORTS = saved;
+    }
+  });
   it('pins a public A record', async () => {
     const dns = fakeDns({ a: { 'mc.example.com': ['93.184.216.34'] } });
     assert.deepEqual(await resolveTarget('mc.example.com', 25565, 'java', dns), {
@@ -479,25 +491,32 @@ describe('resolveTarget', () => {
   });
   it('follows SRV only for default Java port and validates its target', async () => {
     const dns = fakeDns({
-      srv: { '_minecraft._tcp.mc.example.com': [{ name: 'node.example.net', port: 25565, priority: 0, weight: 5 }] },
+      srv: { '_minecraft._tcp.mc.example.com': [{ name: 'node.example.net', port: 31234, priority: 0, weight: 5 }] },
       a: { 'node.example.net': ['8.8.4.4'], 'mc.example.com': ['9.9.9.9'] },
     });
-    assert.equal((await resolveTarget('mc.example.com', 25565, 'java', dns)).ip, '8.8.4.4');
+    assert.deepEqual(await resolveTarget('mc.example.com', 25565, 'java', dns), {
+      ip: '8.8.4.4', port: 31234, handshakeHost: 'mc.example.com',
+    });
+    assert.equal((await resolveTarget('mc.example.com', 25566, 'java', dns)).ip, '9.9.9.9');
     const bedrock = await resolveTarget('mc.example.com', 19132, 'bedrock', dns);
     assert.equal(bedrock.ip, '9.9.9.9');
     assert.ok(!dns.calls.slice(2).some((c) => c.startsWith('SRV')));
   });
   it('rejects SRV pointing to private IPs or untrusted ports', async () => {
+    const a = { 'internal.example.net': ['8.8.4.4'] };
     const priv = fakeDns({
-      srv: { '_minecraft._tcp.mc.example.com': [{ name: 'internal.example.net', port: 25565, priority: 0, weight: 0 }] },
-      a: { 'internal.example.net': ['10.0.0.5'] },
+      srv: { '_minecraft._tcp.mc.example.com': [{ name: 'internal.example.net', port: 31234, priority: 0, weight: 0 }] }, a,
     });
+    assert.equal((await resolveTarget('mc.example.com', 25565, 'java', priv)).ip, '8.8.4.4');
+    a['internal.example.net'].push('10.0.0.5'); // 下一轮必须重新校验，混入一个非公网地址即拒绝
     await assertRejected(resolveTarget('mc.example.com', 25565, 'java', priv), 'TARGET_REJECTED');
-    const port = fakeDns({
-      srv: { '_minecraft._tcp.mc.example.com': [{ name: 'node.example.net', port: 6379, priority: 0, weight: 0 }] },
-      a: { 'node.example.net': ['8.8.8.8'] },
-    });
-    await assertRejected(resolveTarget('mc.example.com', 25565, 'java', port), 'TARGET_REJECTED');
+    for (const blocked of [1024, 3306, 5432, 6379]) {
+      const dns = fakeDns({
+        srv: { '_minecraft._tcp.mc.example.com': [{ name: 'node.example.net', port: blocked, priority: 0, weight: 0 }] },
+      });
+      await assertRejected(resolveTarget('mc.example.com', 25565, 'java', dns), 'TARGET_REJECTED');
+      assert.deepEqual(dns.calls, ['SRV _minecraft._tcp.mc.example.com']);
+    }
     const loop = fakeDns({ srv: { '_minecraft._tcp.mc.example.com': [{ name: 'localhost', port: 25565, priority: 0, weight: 0 }] } });
     await assertRejected(resolveTarget('mc.example.com', 25565, 'java', loop), 'TARGET_REJECTED');
   });
@@ -508,22 +527,20 @@ describe('resolveTarget', () => {
   it('treats DNS failures as ordinary errors (not rejections)', async () => {
     await assert.rejects(resolveTarget('nx.example.com', 25565, 'java', fakeDns({})), (e: unknown) => !(e instanceof ProbeRejectedError));
   });
-  it('enforces the port policy and MC_PROBE_EXTRA_PORTS', async () => {
+  it('allows public high ports; rejects privileged and sensitive ports before DNS', async () => {
     const dns = fakeDns({ a: { 'mc.example.com': ['8.8.8.8'] } });
-    await assertRejected(resolveTarget('mc.example.com', 25566, 'java', dns), 'TARGET_REJECTED');
-    await assertRejected(resolveTarget('mc.example.com', 19132, 'java', dns), 'TARGET_REJECTED');
-    await assertRejected(resolveTarget('mc.example.com', 25565, 'bedrock', dns), 'TARGET_REJECTED');
-    await assertRejected(resolveTarget('mc.example.com', 0, 'java', dns), 'INVALID_INPUT');
-    const prev = process.env.MC_PROBE_EXTRA_PORTS;
-    process.env.MC_PROBE_EXTRA_PORTS = '25566,443';
-    try {
-      assert.equal((await resolveTarget('mc.example.com', 25566, 'java', dns)).port, 25566);
-      await assertRejected(resolveTarget('mc.example.com', 443, 'java', dns), 'TARGET_REJECTED');
-      await assertRejected(resolveTarget('127.0.0.1', 25566, 'java', dns), 'TARGET_REJECTED');
-    } finally {
-      if (prev === undefined) delete process.env.MC_PROBE_EXTRA_PORTS;
-      else process.env.MC_PROBE_EXTRA_PORTS = prev;
+    for (const ed of ['java', 'bedrock'] as const) {
+      for (const port of [1025, 25566, 31234, 65535]) {
+        assert.equal((await resolveTarget('mc.example.com', port, ed, dns)).port, port);
+      }
+      const lookups = dns.calls.length;
+      for (const port of [1, 22, 53, 80, 443, 1024, 1080, 1433, 1521, 2049, 2375, 2376, 3306, 3389, 5432, 5900, 6379, 9200, 9300, 11211, 27017]) {
+        await assertRejected(resolveTarget('mc.example.com', port, ed, dns), 'TARGET_REJECTED');
+      }
+      assert.equal(dns.calls.length, lookups);
+      await assertRejected(resolveTarget('127.0.0.1', 31234, ed, dns), 'TARGET_REJECTED');
     }
+    for (const invalid of [-1, 0, 65536, 31234.5, NaN, Infinity]) assert.equal(isAllowedPort(invalid), false);
   });
 });
 

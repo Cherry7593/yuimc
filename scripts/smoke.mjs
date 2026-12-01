@@ -500,6 +500,10 @@ async function main() {
       await page.goto(C.base + '/', { waitUntil: 'networkidle' });
       eq(await page.getAttribute('body', 'data-demo'), 'true', 'body[data-demo]');
       assert((await page.locator('[data-demo-banner]').count()) > 0, '应有本地演示数据徽标');
+      for (const [label, el] of [['搜索框', page.locator('[data-search]')], ['第一台服务器', visibleCards(page).first()]]) {
+        const box = await el.boundingBox();
+        assert(box && box.y >= 0 && box.y < vp.h, `${tag} ${label}应在首屏露出`);
+      }
       await noOverflow(page, `${tag} 首页`);
       await shot(page, `c-${vp.n}-home`);
       w.expectClean(`${tag} 首页`);

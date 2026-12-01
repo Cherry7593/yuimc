@@ -38,7 +38,7 @@ Modrinth 风格的 Minecraft 社区目录：**默认清爽浅色**（暖灰白�
 ## 页面布局
 
 - **顶栏**（sticky，60px，半透明模糊）：品牌标（`public/favicon.svg`，草绿圆角方块 + 脉冲线，favicon / 顶栏 / OG 图同源）+「发现服务器」「提交服务器」；右侧演示数据胶囊（仅 `DEMO_DATA_BANNER=true`）、主题切换、草绿「+ 提交服务器」。窄屏隐藏主导航与中文副名。
-- **首页**：紧凑 Hero（标题 + 一句话定位 + 统计条：已收录 / 当前总在线 / 最近探测；桌面右侧「此刻最热」前 4 名，只取实时在线读数）。下面是 `Finder.astro` 的发现布局：桌面 `17rem` 左侧 sticky 筛选栏（地区、玩法标签、游戏版本 + 常用版本快捷、端类型、验证方式、重置全部筛选）+ 右侧工具条（搜索、排序、结果计数）与单列列表；`< 1024px` 时筛选栏折叠到「筛选」按钮后，地区切换常驻可见。
+- **首页**：紧凑 Hero（标题 + 已收录 / 在线玩家 / 最近探测），直接接搜索和列表；桌面「此刻最热」与简短投稿入口移至列表后。下面是 `Finder.astro` 的发现布局：桌面 `17rem` 左侧 sticky 筛选栏（地区、玩法标签、游戏版本 + 常用版本快捷、端类型、验证方式、重置全部筛选）+ 右侧工具条（搜索、排序、结果计数）与单列列表；`< 1024px` 时筛选栏折叠到「筛选」按钮后，地区切换常驻可见。
 - **服务器卡片**（`ServerCard.astro`，容器查询 `servers`）：宽度 ≥ 680px 时三段式横排——64px 像素图标 ｜ 名称 + 精选/验服主/端类型/版本标签、彩色 MOTD（最多两行）、简介与玩法标签 ｜ 状态点 + 大号在线人数 + 延迟/7 天在线率、24H 迷你折线、地址芯片 + 复制 + 详情箭头。窄时自然堆叠。没有 MOTD 时用简介补位，不显示空占位框。整卡可点（拉伸链接），复制按钮在其之上。
 - **详情页**：面包屑与 sticky 顶栏之间留足间距；概览大卡（图标、名称、徽章、MOTD、大号地址 + 复制、官网/QQ 群/KOOK 快捷按钮、4 个指标格）→ 24H/7D 走势图 + 服主介绍 ｜ sticky「加入须知」→ 同玩法推荐与 SpecRAM 互链。
 - **提交页 / 后台**：复用同一套 `module`、表单、分段控件、徽章与通知样式；后台不再有机架编号等装饰。
@@ -51,7 +51,7 @@ Modrinth 风格的 Minecraft 社区目录：**默认清爽浅色**（暖灰白�
 
 - **运行时**：Astro `output: 'server'` + `@astrojs/node` standalone；`astro.config.mjs` 把入口换成 `src/standalone.ts`，由它在进程启动时调用 `startPoller()`，所以空闲站点也会采样（需 `ENABLE_BUILTIN_POLLER=true`）。
 - **数据**：`src/lib/db.ts` 用 `node:sqlite`，表 `servers`、`server_samples`、`probe_leases`；`probe_leases` 防止同一服务器被并发重复探测。演示库由 `application_id` 与固定文件名识别，生产环境拒绝打开。
-- **探测**：`src/lib/protocol.ts` 实现 Java/基岩协议与目标地址策略（公网 IPv4、标准端口、SRV 例外、`MC_PROBE_EXTRA_PORTS`）；`src/lib/poller.ts` 负责调度、并发上限与优雅停止。
+- **探测**：`src/lib/protocol.ts` 实现 Java/基岩协议与目标地址策略（仅公网 IPv4、直填与 SRV 共用高位端口规则并排除敏感端口，详见 README「探测目标范围」）；`src/lib/poller.ts` 负责调度、并发上限与优雅停止。
 - **安全边界**：`security.ts`/`api-guard.ts` 做同源与 JSON 校验和限流；`challenge.ts` 与 `signed-token.ts` 实现 MOTD 口令验证（签名 HttpOnly cookie 绑定用户与目标）；`auth.ts` 管后台会话。代理头只在 `TRUST_PROXY=1` 时才被信任。
 - **页面**：`index`（筛选列表）、`server/[slug]`（详情与 24h/7d 图表）、`submit`（投稿）、`admin`（审核），另有 `sitemap.xml`、`robots.txt` 与 `/api/*`。
 

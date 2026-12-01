@@ -3,7 +3,7 @@
 import { BlockList, isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
 import type { Edition, Run, Status } from './model.ts';
-import { DEFAULT_BEDROCK_PORT, DEFAULT_JAVA_PORT, isAllowedPort } from './protocol.ts';
+import { DEFAULT_BEDROCK_PORT, DEFAULT_JAVA_PORT, isAllowedPort, isPublicIPv4 } from './protocol.ts';
 
 export type FieldErrors = Record<string, string>;
 export type Validated<T> = { ok: true; value: T } | { ok: false; errors: FieldErrors };
@@ -51,20 +51,14 @@ function oneOf<T extends string>(errors: FieldErrors, key: string, raw: unknown,
 
 // ---------------------------------------------------------------- 地址 / 端口策略
 
+// 与实际探针共用端口判断，保留校验模块的既有导出。
+export { isAllowedPort as isAllowedProbePort };
+
 export const DEFAULT_PORTS: Record<Edition, number> = {
   java: DEFAULT_JAVA_PORT,
   bedrock: DEFAULT_BEDROCK_PORT,
   crossplay: DEFAULT_JAVA_PORT,
 };
-
-/**
- * 端口策略由协议模块统一控制（protocol.ts isAllowedPort：默认端口 + 运维配置的 MC_PROBE_EXTRA_PORTS）。
- * 这里只做提前校验以便给出字段级错误；probe() 内部仍会再次强制执行。
- * 互通版的 Java 端口按 java 规则检查，基岩端口由协议模块固定为默认值。
- */
-export function isAllowedProbePort(port: number, edition: Edition): boolean {
-  return isAllowedPort(port, edition === 'bedrock' ? 'bedrock' : 'java');
-}
 
 const BLOCKED_SUFFIXES = [
   'localhost', 'local', 'localdomain', 'internal', 'intranet', 'lan', 'home', 'corp', 'private',
@@ -99,12 +93,6 @@ export function splitAddress(raw: string): { host: string; port?: number } {
   return { host: s };
 }
 
-const PRIVATE = new BlockList();
-for (const [net, prefix] of [
-  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
-  ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16],
-  ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
-] as const) PRIVATE.addSubnet(net, prefix, 'ipv4');
 const GLOBAL_V6 = new BlockList();
 GLOBAL_V6.addSubnet('2000::', 3, 'ipv6');
 const SPECIAL_V6 = new BlockList();
@@ -118,7 +106,7 @@ for (const [net, prefix] of [
 /** 是否为公网可路由地址。IPv6 仅允许全球单播 2000::/3，排除内嵌 IPv4 与文档段。 */
 export function isPublicIp(ip: string): boolean {
   const kind = isIP(ip);
-  if (kind === 4) return !PRIVATE.check(ip, 'ipv4');
+  if (kind === 4) return isPublicIPv4(ip);
   if (kind === 6) return GLOBAL_V6.check(ip, 'ipv6') && !SPECIAL_V6.check(ip, 'ipv6');
   return false;
 }
@@ -153,7 +141,7 @@ export function validateTarget(raw: Record<string, unknown>, errors: FieldErrors
     port = split.port;
   }
   const finalPort = typeof port === 'number' ? port : DEFAULT_PORTS[edition];
-  if (!errors.port && !isAllowedProbePort(finalPort, edition)) errors.port = 'not_allowed';
+  if (!errors.port && !isAllowedPort(finalPort)) errors.port = 'not_allowed';
   return { address: host ?? '', port: finalPort, edition };
 }
 

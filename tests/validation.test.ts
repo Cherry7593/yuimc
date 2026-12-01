@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createSubmission, listForAdmin, MAX_PENDING_PER_IP, serverById, statusCounts, updateServer } from '../src/lib/actions.ts';
 import { db, recordSample, samples } from '../src/lib/db.ts';
 import {
-  cleanText, isAllowedProbePort, isPublicIp, normalizeHost, sanitizeIcon, sanitizeMotd,
+  cleanText, isPublicIp, normalizeHost, sanitizeIcon, sanitizeMotd,
   sanitizeReading, slugBase, splitAddress, validateAdminPatch, validateProbeInput, validateSubmission,
   validateUrl,
 } from '../src/lib/validation.ts';
@@ -24,22 +24,20 @@ test('公网地址判定：拒绝私网/回环/链路本地/保留段与内嵌 I
   ]) assert.equal(isPublicIp(ip), false, ip);
 });
 
-test('端口策略与协议模块一致：默认只放行标准端口，运维可通过 MC_PROBE_EXTRA_PORTS 扩展', () => {
-  const saved = process.env.MC_PROBE_EXTRA_PORTS;
-  try {
-    delete process.env.MC_PROBE_EXTRA_PORTS;
-    assert.equal(isAllowedProbePort(25565, 'java'), true);
-    assert.equal(isAllowedProbePort(25565, 'crossplay'), true);
-    assert.equal(isAllowedProbePort(19132, 'bedrock'), true);
-    assert.equal(isAllowedProbePort(25566, 'java'), false, '任意端口默认拒绝');
-    assert.equal(isAllowedProbePort(19132, 'java'), false);
-    for (const p of [0, 22, 80, 3306, 6379, 65536, 1.5, NaN]) assert.equal(isAllowedProbePort(p, 'java'), false, String(p));
-    process.env.MC_PROBE_EXTRA_PORTS = '25566,25570-25580,22';
-    assert.equal(isAllowedProbePort(25566, 'java'), true);
-    assert.equal(isAllowedProbePort(25575, 'bedrock'), true);
-    assert.equal(isAllowedProbePort(22, 'java'), false, '<1024 永远拒绝');
-  } finally {
-    if (saved === undefined) delete process.env.MC_PROBE_EXTRA_PORTS; else process.env.MC_PROBE_EXTRA_PORTS = saved;
+test('Java、互通和基岩校验使用相同的公网高位端口规则', () => {
+  for (const edition of ['java', 'bedrock', 'crossplay']) {
+    for (const port of [1025, 19132, 25565, 25566, 31234, 65535]) {
+      const result = validateProbeInput({ address: 'mc.example.com', port, edition });
+      assert.ok(result.ok && result.value.port === port, `${edition}:${port}`);
+    }
+    for (const port of [22, 53, 80, 443, 1024, 3306, 5432, 6379]) {
+      const result = validateProbeInput({ address: 'mc.example.com', edition, port });
+      assert.ok(!result.ok && result.errors.port === 'not_allowed', `${edition}:${port}`);
+    }
+    for (const address of ['10.0.0.1', '127.0.0.1', '169.254.1.2', '192.31.196.1', '2606:4700::1']) {
+      const result = validateProbeInput({ address, edition, port: 31234 });
+      assert.ok(!result.ok && result.errors.address === 'not_allowed', address);
+    }
   }
 });
 
@@ -56,12 +54,9 @@ test('主机名规范化与地址拆分', () => {
 test('探测输入：默认端口、地址内嵌端口、私网字面量与禁用端口', () => {
   assert.deepEqual(validateProbeInput({ address: 'mc.example.com', edition: 'bedrock' }),
     { ok: true, value: { address: 'mc.example.com', port: 19132, edition: 'bedrock', challenge: false } });
-  process.env.MC_PROBE_EXTRA_PORTS = '25570';
   const r = validateProbeInput({ address: 'mc.example.com:25570', edition: 'java', challenge: true });
   assert.ok(r.ok && r.value.port === 25570 && r.value.challenge);
   assert.equal(validateProbeInput({ address: 'mc.example.com:25570', port: 25571 }).ok, false);
-  delete process.env.MC_PROBE_EXTRA_PORTS;
-  assert.deepEqual((validateProbeInput({ address: 'mc.example.com:25570' }) as { errors: object }).errors, { port: 'not_allowed' });
   assert.deepEqual((validateProbeInput({ address: '2606:4700::1' }) as { errors: object }).errors, { address: 'not_allowed' }, '协议模块不支持 IPv6');
   assert.deepEqual((validateProbeInput({ address: '127.0.0.1' }) as { errors: object }).errors, { address: 'not_allowed' });
   assert.deepEqual((validateProbeInput({ address: 'mc.example.com', port: 22 }) as { errors: object }).errors, { port: 'not_allowed' });
@@ -85,6 +80,8 @@ test('投稿校验：清洗文本、去重标签、URL 白名单、蜜罐', () =
   assert.deepEqual(r.value.tags, ['生存', '纯净']);
   assert.equal(r.value.description, '第一行\n\n第二行');
   assert.equal(r.value.port, 25565);
+  assert.equal(validateSubmission({ ...good, address: 'play.example.com:31234' }).ok, true);
+  assert.equal(validateSubmission({ ...good, address: 'play.example.com:5432' }).ok, false);
   assert.equal(r.value.verify, false);
   assert.equal(r.value.region, 'cn');
   const bad = validateSubmission({ ...good, name: 'x', website_url: 'javascript:alert(1)', kook_url: 'https://evil.example/x', qq_group: '12ab', tags: 'a'.repeat(13), region: 'mars' });
@@ -111,7 +108,7 @@ test('管理员编辑：只接受白名单字段，地址三件套必须同时�
   assert.equal(validateAdminPatch([]).ok, false);
   const a = validateAdminPatch({ address: 'mc.example.com', port: 19132, edition: 'bedrock' });
   assert.ok(a.ok && a.value.port === 19132);
-  assert.equal(validateAdminPatch({ address: 'mc.example.com', port: 25566, edition: 'java' }).ok, false);
+  assert.equal(validateAdminPatch({ address: 'mc.example.com', port: 25566, edition: 'java' }).ok, true);
 });
 
 test('探测结果清洗：颜色白名单、长度上限、图标仅 PNG data URL、离线清空', () => {

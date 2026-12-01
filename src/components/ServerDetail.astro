@@ -4,7 +4,7 @@
  * Data is prepared by src/pages/server/[slug].astro.
  * Hooks: [data-server-detail][data-slug][data-health], button[data-copy-address] "复制服务器地址 …",
  *        [data-motd], [data-live-stats] ([data-stat-now]), a[data-website], a[data-kook],
- *        button[data-copy-qq], section[data-chart], [data-info], [data-description],
+ *        button[data-copy-qq], section[data-chart], [data-info], [data-description]（仅在服主填写介绍时渲染）,
  *        section[data-related], a[data-partner-cta],
  *        [data-badge="verified"]（服主已认证，仅 verified_owner=1）, section[data-owner-claim]（仅 verified_owner=0，见 OwnerClaim.astro）.
  */
@@ -183,7 +183,6 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
         ) : (
           <span>排队中</span>
         )}
-        <span class="dh-probe-note">· 数据来自本站探针的真实采样</span>
       </p>
     </section>
 
@@ -201,18 +200,16 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
           }}
         />
 
-        <section class="module" aria-labelledby="about-title" data-description>
-          <div class="module-head">
-            <h2 id="about-title">服主介绍</h2>
-          </div>
-          <div class="module-body">
-            {s.description?.trim() ? (
+        {s.description?.trim() && (
+          <section class="module" aria-labelledby="about-title" data-description>
+            <div class="module-head">
+              <h2 id="about-title">服主介绍</h2>
+            </div>
+            <div class="module-body">
               <RichText text={s.description} />
-            ) : (
-              <p class="muted">服主还没有填写详细介绍。{s.summary ? `一句话简介：${s.summary}` : ''}</p>
-            )}
-          </div>
-        </section>
+            </div>
+          </section>
+        )}
       </div>
 
       <aside class="detail-side" aria-label="服务器信息">
@@ -304,10 +301,6 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
               </div>
             )}
 
-            <p class="side-note">
-              <Icon name="info" size={14} />
-              在线数据来自本站探针的真实采样；服务器可由服主或玩家投稿，也可由编辑收录。
-            </p>
           </div>
         </section>
 
@@ -326,8 +319,8 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
             <Icon name="signal" size={18} />
           </span>
           <span class="specram-copy">
-            <b>准备自己开服？</b>
-            去 {specram!.name} 测算内存与配置，按人数估算 RAM、生成启动参数。
+            <b>{specram!.name}</b>
+            开服内存测算
           </span>
           <Icon name="external" size={15} class="specram-go" />
         </a>
@@ -426,7 +419,6 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
   .dh-probe { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: -0.25rem; font-size: 0.78rem; color: var(--fg-3); }
   .dh-probe .led { margin-right: 0.2rem; }
   .dh-probe time { color: var(--fg-2); font-weight: 600; }
-  .dh-probe-note { color: var(--fg-3); }
 
   /* ---------------------------------------------------------------- body: chart → join info → description */
   .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; margin-top: 1.25rem; }
@@ -467,8 +459,6 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
   .community-label { color: var(--fg-3); flex: none; font-size: 0.78rem; }
   .community code { flex: 1; min-width: 0; color: var(--fg); font-size: 0.9rem; user-select: all; }
   .community-link { display: inline-flex; align-items: center; gap: 0.3rem; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .side-note { display: flex; gap: 0.45rem; font-size: 0.75rem; color: var(--fg-3); line-height: 1.6; }
-  .side-note :global(svg) { flex: none; margin-top: 0.2rem; }
 
   .detail-after { display: flex; flex-direction: column; gap: 1.5rem; margin-top: 2.5rem; }
   .specram {
