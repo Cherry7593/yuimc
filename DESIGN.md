@@ -51,13 +51,14 @@ Modrinth 风格的 Minecraft 社区目录：**默认清爽浅色**（暖灰白�
 
 - **运行时**：Astro `output: 'server'` + `@astrojs/node` standalone；`astro.config.mjs` 把入口换成 `src/standalone.ts`，由它在进程启动时调用 `startPoller()`，所以空闲站点也会采样（需 `ENABLE_BUILTIN_POLLER=true`）。
 - **数据**：`src/lib/db.ts` 用 `node:sqlite`，表 `servers`、`server_samples`、`probe_leases`；`probe_leases` 防止同一服务器被并发重复探测。演示库由 `application_id` 与固定文件名识别，生产环境拒绝打开。
-- **探测**：`src/lib/protocol.ts` 实现 Java/基岩协议与目标地址策略（仅公网 IPv4、直填与 SRV 共用高位端口规则并排除敏感端口，详见 README「探测目标范围」）；`src/lib/poller.ts` 负责调度、并发上限与优雅停止。
+- **目录读取**：`history.ts` 按成员 ID 和页面时刻批量读取有序样本；`card-row.ts` 生成的状态和 24H 摘要供卡片、排序与迷你图共用。7 天统计仍按请求时间计算；只复用采样写入的 SQL 语句，不缓存窗口结果。详情推荐只读已上架条目的排名字段，并只给入选项取图标。
+- **探测**：默认端口与名义采样周期在纯模块 `src/lib/model.ts`；`src/lib/protocol.ts` 实现 Java/基岩协议与目标地址策略（仅公网 IPv4、直填与 SRV 共用高位端口规则并排除敏感端口，详见 README「探测目标范围」）；`src/lib/poller.ts` 负责调度、并发上限与优雅停止。
 - **安全边界**：`security.ts`/`api-guard.ts` 做同源与 JSON 校验和限流；`challenge.ts` 与 `signed-token.ts` 实现 MOTD 口令验证（签名 HttpOnly cookie 绑定用户与目标）；`auth.ts` 管后台会话。代理头只在 `TRUST_PROXY=1` 时才被信任。
 - **页面**：`index`（筛选列表）、`server/[slug]`（详情与 24h/7d 图表）、`submit`（投稿）、`admin`（审核），另有 `sitemap.xml`、`robots.txt` 与 `/api/*`。
 
 ## 筛选
 
-`src/components/filters.ts` 是纯函数：URL 状态解析、匹配、排序。**服务端首屏渲染和浏览器端 `finder.client.ts` 共用同一份逻辑**，因此无 JS 也能筛选（整个发现区是一个 GET 表单，无 JS 时显示「应用筛选」），两端结果一致。客户端通过 `form.elements` 读写控件，筛选项可以是 `<select>` 也可以是单选组。
+`src/components/filters.ts` 是纯函数：URL 状态解析、匹配、排序。玩法别名在 `src/lib/play-styles.ts`，供首页、专题、推荐与 sitemap 共用；端类型专题只匹配登记端，首页的 Java/基岩筛选还包含互通服。**服务端首屏渲染和浏览器端 `finder.client.ts` 共用同一份逻辑**，因此无 JS 也能筛选（整个发现区是一个 GET 表单，无 JS 时显示「应用筛选」），两端结果一致。客户端通过 `form.elements` 读写控件，筛选项可以是 `<select>` 也可以是单选组。
 
 URL：`/?q=&region=cn|all|global&tags=a,b&ver=&edition=&auth=&sort=&locale=`，默认值不写入 URL；`locale` 目前仅保留与匹配，没有界面。排序项：精选、在线人数、24h 峰值、稳定率、最新。
 
