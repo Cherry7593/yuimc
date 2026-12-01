@@ -8,6 +8,7 @@
  * nothing after `now` is shown, and fewer than MIN_POINTS samples render an empty state.
  */
 
+import { PROBE_INTERVAL_MS } from '../lib/model.ts';
 import { fmtDay, fmtHour, isNum } from './format.ts';
 
 export const HOUR = 3_600_000;
@@ -73,7 +74,7 @@ export function summarize(pts: Pt[]): Summary {
 }
 
 /** Nominal probe cadence (poller runs every 5 minutes). Drives gap breaks, offline band width and hover reach. */
-export const STEP = 5 * 60_000;
+export const STEP = PROBE_INTERVAL_MS;
 /** Consecutive samples further apart than this are treated as missing data (allows slow probe rounds). */
 export const GAP = 2 * STEP;
 

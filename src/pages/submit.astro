@@ -7,7 +7,7 @@ import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import { AUTH_HINT, AUTH_LABEL, EDITION_LABEL } from '../components/format.ts';
 
-const editions = ['java', 'bedrock', 'crossplay'] as const;
+import { DEFAULT_PORTS, EDITIONS as editions } from '../lib/model.ts';
 const authModes = ['online', 'littleskin', 'offline'] as const;
 const locales = [
   ['zh-CN', '简体中文'],
@@ -65,7 +65,7 @@ const locales = [
             <div class="field port">
               <label class="field-label" for="f-port">端口</label>
               <input id="f-port" name="port" class="input input-mono" inputmode="numeric" maxlength="5"
-                autocomplete="off" placeholder="25565" aria-describedby="h-address e-port" />
+                autocomplete="off" placeholder={String(DEFAULT_PORTS.java)} aria-describedby="h-address e-port" />
             </div>
           </div>
           <p class="field-hint" id="h-address">
@@ -468,11 +468,7 @@ const locales = [
   import { motdColor, motdColorLight } from '../components/motd.ts';
   import { AUTH_HINT, EDITION_LABEL, fmtDateTime } from '../components/format.ts';
 
-  type Run = { text: string; color?: string; bold?: boolean; italic?: boolean };
-  type Reading = {
-    online: boolean; playersOnline: number | null; playersMax: number | null; latencyMs: number | null;
-    version: string | null; motd: Run[]; icon: string | null;
-  };
+  import { DEFAULT_PORTS, type Edition, type ProbeReading as Reading, type Run } from '../lib/model.ts';
   type ApiResult = { status: number; data: Record<string, any> };
 
   const form = document.querySelector<HTMLFormElement>('#submit-form');
@@ -492,10 +488,9 @@ const locales = [
     let busy = false;
 
     const announce = (msg: string) => { if (live) live.textContent = msg; };
-    const DEFAULT_PORT: Record<string, string> = { java: '25565', bedrock: '19132', crossplay: '25565' };
-    const edition = () => (form.querySelector<HTMLInputElement>('input[name="edition"]:checked')?.value ?? 'java');
+    const edition = () => (form.querySelector<HTMLInputElement>('input[name="edition"]:checked')?.value ?? 'java') as Edition;
     const val = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value.trim() ?? '';
-    const targetKey = () => `${val('address').toLowerCase()}|${val('port') || DEFAULT_PORT[edition()]}|${edition()}`;
+    const targetKey = () => `${val('address').toLowerCase()}|${val('port') || DEFAULT_PORTS[edition()]}|${edition()}`;
     function targetBody(): Record<string, unknown> {
       const port = val('port');
       return { address: val('address'), edition: edition(), ...(port ? { port: Number(port) } : {}) };
@@ -642,7 +637,7 @@ const locales = [
         verifyBox.disabled = true;
       }
       const port = form.elements.namedItem('port') as HTMLInputElement;
-      port.placeholder = DEFAULT_PORT[edition()];
+      port.placeholder = String(DEFAULT_PORTS[edition()]);
     }
 
     // 粘贴 "host:port" 时自动拆分

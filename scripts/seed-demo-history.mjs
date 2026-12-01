@@ -3,6 +3,7 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { db, DEMO_APPLICATION_ID, DEMO_FILENAME, DAY, recordSample } from '../src/lib/db.ts';
+import { PROBE_INTERVAL_MS as step } from '../src/lib/model.ts';
 import { seed } from './seed.mjs';
 
 if (process.env.NODE_ENV === 'production' || process.env.DEMO_DATA_BANNER !== 'true') throw Error('仅限非生产环境，且必须设置 DEMO_DATA_BANNER=true');
@@ -18,7 +19,7 @@ try {
   const d=db();
   try {
     seed();
-    const rows = d.prepare('SELECT id FROM servers ORDER BY id').all(), step=5*60_000, end=Date.now();
+    const rows = d.prepare('SELECT id FROM servers ORDER BY id').all(), end=Date.now();
     const insert=d.prepare('INSERT INTO server_samples VALUES(?,?,?,?,?,?)');
     d.exec('BEGIN');
     // Deterministic synthetic daily rhythm; this script never opens a real database.

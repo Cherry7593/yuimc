@@ -4,12 +4,8 @@
  * whitelisted: Minecraft names or #RGB/#RRGGBB only, never passed through raw.
  */
 
-export interface Run {
-  text: string;
-  color?: string;
-  bold?: boolean;
-  italic?: boolean;
-}
+import type { Run } from '../lib/model.ts';
+export type { Run };
 
 const NAMED: Record<string, string> = {
   black: '#000000',

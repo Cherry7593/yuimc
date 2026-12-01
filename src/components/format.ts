@@ -4,6 +4,8 @@
  * server-rendered times must not depend on the host machine's timezone.
  */
 
+import { DEFAULT_PORTS } from '../lib/model.ts';
+
 export const TZ = 'Asia/Shanghai';
 export const TZ_LABEL = '北京时间';
 
@@ -43,22 +45,12 @@ const dateTimeFmt = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
   hour12: false,
 });
-const shortFmt = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: TZ,
-  month: 'numeric',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
 const hourFmt = new Intl.DateTimeFormat('zh-CN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false });
 const dayFmt = new Intl.DateTimeFormat('zh-CN', { timeZone: TZ, month: 'numeric', day: 'numeric' });
 const dateFmt = new Intl.DateTimeFormat('zh-CN', { timeZone: TZ, year: 'numeric', month: 'long', day: 'numeric' });
 
 /** 2026/12/01 19:05 */
 export const fmtDateTime = (ms: number) => dateTimeFmt.format(ms);
-/** 12/1 19:05 */
-export const fmtShort = (ms: number) => shortFmt.format(ms);
 /** 19:05 */
 export const fmtHour = (ms: number) => hourFmt.format(ms);
 /** 12/1 */
@@ -103,10 +95,10 @@ export const AUTH_HINT: Record<string, string> = {
 export const REGION_LABEL: Record<string, string> = { cn: '国服', global: '国际服' };
 
 /** Default ports are hidden from the copied address. */
-export const DEFAULT_PORT: Record<string, number> = { java: 25565, bedrock: 19132, crossplay: 25565 };
+export const DEFAULT_PORT: Readonly<Record<string, number>> = DEFAULT_PORTS;
 
 export function joinAddress(address: string, port: number | null | undefined, edition: string): string {
-  const def = DEFAULT_PORT[edition] ?? 25565;
+  const def = DEFAULT_PORT[edition] ?? DEFAULT_PORTS.java;
   if (!isNum(port) || port === def) return address;
   return `${address}:${port}`;
 }

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { db, DAY, isDemoDatabase, recordSample } from './db.ts';
-import type { Edition } from './model.ts';
+import { PROBE_INTERVAL_MS, type Edition } from './model.ts';
 
-const LIMIT = 4, INTERVAL = 5 * 60_000;
+const LIMIT = 4;
 const jobs = new Map<number, Promise<number>>();
 let batch: Promise<number> | undefined, slots = 0, draining = false;
 const waiters: Array<() => void> = [];
@@ -66,7 +66,7 @@ export function startPoller(): () => Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   async function tick() {
     try { await runOnce(); } catch (e) { console.error('[MinePulse] 轮询失败',e); }
-    if (!draining) { timer=setTimeout(tick,INTERVAL); timer.unref(); }
+    if (!draining) { timer=setTimeout(tick,PROBE_INTERVAL_MS); timer.unref(); }
   }
   const onSignal=(signal: NodeJS.Signals)=>{
     // If no other listener owns shutdown, restore Node's default signal behavior after draining.

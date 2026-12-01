@@ -8,10 +8,11 @@
  * `locale` is reserved: preserved in the URL and matched when present, no UI yet.
  */
 
+import type { Edition as ServerEdition } from '../lib/model.ts';
 import { isNum, toRatio, truthy } from './format.ts';
 
 export type Region = 'cn' | 'all' | 'global';
-export type Edition = '' | 'java' | 'bedrock' | 'crossplay';
+export type Edition = '' | ServerEdition;
 export type Auth = '' | 'online' | 'littleskin' | 'offline';
 export type SortKey = 'featured' | 'players' | 'peak' | 'uptime' | 'newest';
 

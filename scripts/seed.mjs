@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { DEFAULT_PORTS } from '../src/lib/model.ts';
 import { db } from '../src/lib/db.ts';
 
 // 编辑收录，不是服主认领。每行官网/加入指南是地址与玩法的来源；
@@ -13,7 +14,7 @@ const entries = [
   ['hypixel','Hypixel','mc.hypixel.net','global','https://hypixel.net/play/',['小游戏','空岛'],'从起床战争到 SkyBlock，多种玩法共享同一座大厅。'],
   ['wynncraft','Wynncraft','play.wynncraft.com','global','https://wynncraft.com/',['RPG'],'沿着职业、任务与地下城探索手工搭建的冒险世界。'],
   ['complex','Complex Gaming','hub.mc-complex.com','global','https://www.mc-complex.com/',['互通服','整合包','空岛'],'群组公共入口，原版分区支持互通；模组分区另有客户端与加入指南。','crossplay'],
-  ['hive','The Hive','geo.hivebedrock.network','global','https://playhive.com/',['小游戏'],'面向基岩版玩家的小游戏大厅，可从游戏内精选列表加入。','bedrock','online',19132],
+  ['hive','The Hive','geo.hivebedrock.network','global','https://playhive.com/',['小游戏'],'面向基岩版玩家的小游戏大厅，可从游戏内精选列表加入。','bedrock'],
   ['cubecraft','CubeCraft Games','play.cubecraft.net','global','https://www.cubecraft.net/',['小游戏','空岛'],'这里收录 Java 版入口，轮换游玩 SkyWars 等小游戏。'],
   ['earthmc','EarthMC','play.earthmc.net','global','https://earthmc.net/',['养老建筑','生存'],'在仿照地球地形的地图上建立城镇，与邻近玩家进行贸易。'],
 ];
@@ -25,7 +26,7 @@ export function seed() {
   let added = 0;
   d.exec('BEGIN IMMEDIATE');
   try {
-    for (const [slug,name,host,region,source,tags,summary,edition='java',auth='online',port=25565] of entries) {
+    for (const [slug,name,host,region,source,tags,summary,edition='java',auth='online',port=DEFAULT_PORTS[edition]] of entries) {
       added += Number(stmt.run(slug,name,host,port,region,region==='cn'?'zh-CN':'en',source,JSON.stringify(tags),summary,
         `${summary}\n\n编辑依据：${source}\n开放范围、客户端要求与加入流程以官方说明为准。`,edition,auth,Number(region==='cn')).changes);
     }

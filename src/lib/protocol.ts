@@ -46,30 +46,9 @@ import { performance } from 'node:perf_hooks';
 import type { Duplex } from 'node:stream';
 import { domainToASCII } from 'node:url';
 import zlib from 'node:zlib';
+import { DEFAULT_PORTS, type Edition, type Run as MotdRun, type ProbeReading as ProbeResult } from './model.ts';
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
-export type Edition = 'java' | 'bedrock' | 'crossplay';
-
-export interface MotdRun {
-  text: string;
-  color?: string;
-  bold?: boolean;
-  italic?: boolean;
-}
-
-export interface ProbeResult {
-  online: boolean;
-  playersOnline: number | null;
-  playersMax: number | null;
-  latencyMs: number | null;
-  version: string | null;
-  motd: MotdRun[];
-  icon: string | null;
-}
-
+export type { Edition, MotdRun, ProbeResult };
 export type ProbeRejectCode = 'TARGET_REJECTED' | 'INVALID_INPUT' | 'BUSY';
 
 /** Thrown for refused targets. Message is intentionally generic (no address details). */
@@ -100,8 +79,8 @@ export class ProtocolError extends Error {
 // Constants / limits
 // ---------------------------------------------------------------------------
 
-export const DEFAULT_JAVA_PORT = 25565;
-export const DEFAULT_BEDROCK_PORT = 19132;
+export const DEFAULT_JAVA_PORT = DEFAULT_PORTS.java;
+export const DEFAULT_BEDROCK_PORT = DEFAULT_PORTS.bedrock;
 
 export const LIMITS = Object.freeze({
   dnsTimeoutMs: 2500,

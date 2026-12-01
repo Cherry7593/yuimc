@@ -2,13 +2,13 @@
 // DNS 解析、SRV、公网地址固定连接等 SSRF 防护由 protocol.ts 的 probe() 内部强制执行。
 import { BlockList, isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
-import type { Edition, Run, Status } from './model.ts';
-import { DEFAULT_BEDROCK_PORT, DEFAULT_JAVA_PORT, isAllowedPort, isPublicIPv4 } from './protocol.ts';
+import { DEFAULT_PORTS, EDITIONS, type Edition, type ProbeReading, type Run, type Status } from './model.ts';
+import { isAllowedPort, isPublicIPv4 } from './protocol.ts';
 
 export type FieldErrors = Record<string, string>;
 export type Validated<T> = { ok: true; value: T } | { ok: false; errors: FieldErrors };
 
-export const EDITIONS: readonly Edition[] = ['java', 'bedrock', 'crossplay'];
+export { DEFAULT_PORTS, EDITIONS };
 export const STATUSES: readonly Status[] = ['pending', 'approved', 'rejected', 'archived'];
 export const REGIONS = ['cn', 'global'] as const;
 export const AUTH_MODES = ['online', 'littleskin', 'offline'] as const;
@@ -53,12 +53,6 @@ function oneOf<T extends string>(errors: FieldErrors, key: string, raw: unknown,
 
 // 与实际探针共用端口判断，保留校验模块的既有导出。
 export { isAllowedPort as isAllowedProbePort };
-
-export const DEFAULT_PORTS: Record<Edition, number> = {
-  java: DEFAULT_JAVA_PORT,
-  bedrock: DEFAULT_BEDROCK_PORT,
-  crossplay: DEFAULT_JAVA_PORT,
-};
 
 const BLOCKED_SUFFIXES = [
   'localhost', 'local', 'localdomain', 'internal', 'intranet', 'lan', 'home', 'corp', 'private',
@@ -414,7 +408,7 @@ function intOrNull(v: unknown, max: number): number | null {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(Math.round(v), max) : null;
 }
 
-export function sanitizeReading(r: unknown) {
+export function sanitizeReading(r: unknown): ProbeReading {
   const x = (r && typeof r === 'object' ? r : {}) as Record<string, unknown>;
   const online = x.online === true;
   return {

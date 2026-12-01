@@ -1,5 +1,11 @@
 export type Run = { text: string; color?: string; bold?: boolean; italic?: boolean };
-export type Edition = 'java' | 'bedrock' | 'crossplay';
+export const EDITIONS = ['java', 'bedrock', 'crossplay'] as const;
+export type Edition = (typeof EDITIONS)[number];
+
+const JAVA_PORT = 25565;
+export const DEFAULT_PORTS = { java: JAVA_PORT, bedrock: 19132, crossplay: JAVA_PORT } as const satisfies Record<Edition, number>;
+export const PROBE_INTERVAL_MS = 5 * 60_000;
+
 export type Status = 'approved' | 'pending' | 'rejected' | 'archived';
 export interface Server {
   id: number; slug: string; name: string; address: string; port: number; edition: Edition;
