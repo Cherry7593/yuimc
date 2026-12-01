@@ -13,11 +13,11 @@ import { motdPlain, normalizeRuns } from '../../components/motd.ts';
 import { isNum, isoTime, joinAddress, safeHttpUrl, toRatio, truthy } from '../../components/format.ts';
 
 const slug = Astro.params.slug ?? '';
-const found = slug ? getServer(slug) : undefined;
+const now = Date.now();
+const found = slug ? getServer(slug, now) : undefined;
 const server: Server | null = found && found.status === 'approved' ? found : null;
 if (!server) Astro.response.status = 404;
 
-const now = Date.now();
 const base = site.url.replace(/\/+$/, '');
 
 function view(s: Server) {

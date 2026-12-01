@@ -3,7 +3,6 @@ import Base from '../layouts/Base.astro';
 import { site } from '../config/site.ts';
 import { listServers } from '../lib/db.ts';
 import { cardRows } from '../lib/card-row.ts';
-import type { Server } from '../lib/model.ts';
 import ServerCard from '../components/ServerCard.astro';
 import Finder from '../components/Finder.astro';
 import Icon from '../components/Icon.astro';
@@ -12,7 +11,7 @@ import { isLive } from '../components/status.ts';
 import { fmtDateTime, fmtInt, isoTime, isNum, relTime } from '../components/format.ts';
 
 const now = Date.now();
-const servers: Server[] = listServers();
+const servers = listServers('approved', now);
 const state = parseState(Astro.url.searchParams);
 const catalog = versionCatalog(servers);
 

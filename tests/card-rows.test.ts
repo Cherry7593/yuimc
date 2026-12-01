@@ -16,7 +16,9 @@ test('卡片只读选中成员的一段历史；空列表 0 次，非空列表 1
     [1, now, 1, 0, 20], [1, now - DAY, 1, -3, 10], [1, now - 1, 0, 42, 80],
     [1, now - 2, 1, null, 30], [1, now + 1, 1, 1000, 30], [1, now - DAY - 1, 1, 900, 30], [3, now, 1, 999, 30],
   ] as const) insert.run(id, at, on, players, 100, ms);
-  const [one, empty] = listServers();
+  const [one, empty] = listServers('approved', now);
+  assert.equal(one.peak_24h, 42); // SQL peak includes the stored offline value; chart peaks only count online players.
+  assert.equal(listServers('approved', now + 1)[0].peak_24h, 1000);
   const stmt = Object.getPrototypeOf(insert);
   const reads = ['iterate', 'get', 'all'].map(k => t.mock.method(stmt, k));
   const count = () => reads.reduce((sum, mock) => sum + mock.mock.callCount(), 0);

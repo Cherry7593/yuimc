@@ -69,8 +69,7 @@ export function isDemoDatabase() { db(); return demo; }
 // No observations is unknown (NULL), not 100% or 0% uptime.
 const aggregates = `AVG(CASE WHEN sampled_at >= $day THEN online END)*100 AS fresh_day,
  AVG(online)*100 AS fresh_week, MAX(CASE WHEN sampled_at >= $day THEN players_online END) AS fresh_peak`;
-function selectServers(filter: string, bindings: Record<string, string | number>, order = 's.id'): Server[] {
-  const now = Date.now();
+function selectServers(filter: string, bindings: Record<string, string | number>, now: number, order = 's.id'): Server[] {
   const rows = db().prepare(`SELECT s.*, ${aggregates} FROM servers s
     LEFT JOIN server_samples p ON p.server_id=s.id AND p.sampled_at BETWEEN $week AND $now
     WHERE ${filter} GROUP BY s.id ORDER BY ${order}`).all({...bindings,day:now-DAY,week:now-7*DAY,now});
@@ -79,13 +78,13 @@ function selectServers(filter: string, bindings: Record<string, string | number>
     uptime_24h:fresh_day, uptime_7d:fresh_week, peak_24h:fresh_peak,
   } as unknown as Server));
 }
-export function listServers(status: Status = 'approved'): Server[] { return selectServers('s.status=$status',{status}); }
-export function getServer(slug: string): Server | undefined { return selectServers('s.slug=$slug',{slug})[0]; }
+export function listServers(status: Status = 'approved', now = Date.now()): Server[] { return selectServers('s.status=$status',{status},now); }
+export function getServer(slug: string, now = Date.now()): Server | undefined { return selectServers('s.slug=$slug',{slug},now)[0]; }
 export function serverById(id: number): Server | undefined {
-  return Number.isSafeInteger(id) && id > 0 ? selectServers('s.id=$id',{id})[0] : undefined;
+  return Number.isSafeInteger(id) && id > 0 ? selectServers('s.id=$id',{id},Date.now())[0] : undefined;
 }
 export function listForAdmin(status: Status | 'all'): Server[] {
-  const rows = selectServers(status === 'all' ? '1' : 's.status=$status', status === 'all' ? {} : {status}, 's.created_at DESC,s.id DESC');
+  const rows = selectServers(status === 'all' ? '1' : 's.status=$status', status === 'all' ? {} : {status}, Date.now(), 's.created_at DESC,s.id DESC');
   for (const row of rows) row.last_icon_data_url = null;
   return rows;
 }
@@ -109,17 +108,27 @@ export function recordSample(id: number, r: ProbeReading, at = Date.now(), guard
   } catch (e) { if (d.isTransaction) d.exec('ROLLBACK'); throw e; }
 }
 
+// Three fixed statements for the single database connection. Cache SQL, never readings or cutoffs.
+function prepareSampleWrites(d: DatabaseSync) {
+  return {
+    sample: d.prepare(`INSERT INTO server_samples VALUES (?,?,?,?,?,?) ON CONFLICT(server_id,sampled_at) DO UPDATE SET
+      online=excluded.online, players_online=excluded.players_online, players_max=excluded.players_max, latency_ms=excluded.latency_ms`),
+    latest: d.prepare(`UPDATE servers SET last_checked_at=?, last_online=?, last_players_online=?, last_players_max=?, last_latency_ms=?,
+      last_version=CASE WHEN $up THEN $v ELSE last_version END, last_motd_json=CASE WHEN $up THEN $motd ELSE last_motd_json END,
+      last_icon_data_url=CASE WHEN $up THEN $icon ELSE last_icon_data_url END WHERE id=? AND (last_checked_at IS NULL OR last_checked_at<=?)`),
+    windows: d.prepare(`UPDATE servers SET (uptime_24h,uptime_7d,peak_24h)=(SELECT ${aggregates} FROM server_samples
+      WHERE server_id=$id AND sampled_at BETWEEN $week AND $now) WHERE id=$id`),
+  };
+}
+let sampleWrites: ReturnType<typeof prepareSampleWrites> | undefined;
+
 /** Caller holds the SQLite write lock. */
 function writeSample(d: DatabaseSync, id: number, r: ProbeReading, at: number, now: number) {
+  const stmts = sampleWrites ??= prepareSampleWrites(d);
   const online = Number(r.online), n = r.online ? r.playersOnline : 0, max = r.online ? r.playersMax : null, ms = r.online ? r.latencyMs : null;
-  d.prepare(`INSERT INTO server_samples VALUES (?,?,?,?,?,?) ON CONFLICT(server_id,sampled_at) DO UPDATE SET
-      online=excluded.online, players_online=excluded.players_online, players_max=excluded.players_max, latency_ms=excluded.latency_ms`).run(id,at,online,n,max,ms);
-  d.prepare(`UPDATE servers SET last_checked_at=?, last_online=?, last_players_online=?, last_players_max=?, last_latency_ms=?,
-      last_version=CASE WHEN $up THEN $v ELSE last_version END, last_motd_json=CASE WHEN $up THEN $motd ELSE last_motd_json END,
-      last_icon_data_url=CASE WHEN $up THEN $icon ELSE last_icon_data_url END WHERE id=? AND (last_checked_at IS NULL OR last_checked_at<=?)`)
-      .run({up:online,v:r.version,motd:JSON.stringify(r.motd),icon:r.icon},at,online,n,max,ms,id,at);
-  d.prepare(`UPDATE servers SET (uptime_24h,uptime_7d,peak_24h)=(SELECT ${aggregates} FROM server_samples
-      WHERE server_id=$id AND sampled_at BETWEEN $week AND $now) WHERE id=$id`).run({id,day:now-DAY,week:now-7*DAY,now});
+  stmts.sample.run(id,at,online,n,max,ms);
+  stmts.latest.run({up:online,v:r.version,motd:JSON.stringify(r.motd),icon:r.icon},at,online,n,max,ms,id,at);
+  stmts.windows.run({id,day:now-DAY,week:now-7*DAY,now});
 }
 
 /** 不读历史、不取私有资料，只读取当前公开认领所需的身份和目标。 */

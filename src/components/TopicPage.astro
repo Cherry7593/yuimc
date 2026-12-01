@@ -10,7 +10,7 @@ import ServerCard from './ServerCard.astro';
 interface Props { topic?: Topic }
 const { topic } = Astro.props;
 const now = Date.now();
-const members = topic ? listServers().filter(s => matchesTopic(topic, s)) : [];
+const members = topic ? listServers('approved', now).filter(s => matchesTopic(topic, s)) : [];
 const catalog = versionCatalog(members);
 const cmp = compareFacets('featured');
 const rows = cardRows(members, catalog, now).sort((a, b) => cmp(a.facet, b.facet));

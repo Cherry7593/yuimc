@@ -34,6 +34,21 @@ test('采样原子更新、按窗口计算、乱序不倒退、默认仅列出�
   assert.equal(getServer('one')?.uptime_7d, null, '即使停采，过期样本不参与统计');
 });
 
+test('采样写入复用已编译语句，不缓存绑定、窗口或结果', t => {
+  const d = db(), at = Date.now();
+  const { lastInsertRowid } = d.prepare("INSERT INTO servers(slug,name,address) VALUES('cache','丙','cache.example')").run();
+  const id = Number(lastInsertRowid);
+  const raw = d.prepare('SELECT last_players_online,uptime_7d,peak_24h FROM servers WHERE id=?');
+  recordSample(id, result, at);
+  const prepares = t.mock.method(d, 'prepare');
+  recordSample(id, { ...result, playersOnline: 20 }, at);
+  assert.deepEqual(Object.values(raw.get(id)!), [20,100,20]);
+  t.mock.method(Date, 'now', () => at + 8*24*hour);
+  recordSample(id, { ...result, online: false }, Date.now());
+  assert.deepEqual(Object.values(raw.get(id)!), [0,0,0]);
+  assert.equal(prepares.mock.callCount(), 0);
+});
+
 test('默认种子幂等且无假点；演示库必须全新、与真实库隔离、带横幅读取', () => {
   const path = join(dir,'seed.db'), demo = join(dir,'minepulse-demo.db');
   function run(args:string[], p:string, banner='false', mode='test') {
