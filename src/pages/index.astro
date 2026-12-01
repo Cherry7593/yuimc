@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 import { site } from '../config/site.ts';
 import { listServers } from '../lib/db.ts';
-import { cardRow } from '../lib/card-row.ts';
+import { cardRows } from '../lib/card-row.ts';
 import type { Server } from '../lib/model.ts';
 import ServerCard from '../components/ServerCard.astro';
 import Finder from '../components/Finder.astro';
@@ -16,10 +16,10 @@ const servers: Server[] = listServers();
 const state = parseState(Astro.url.searchParams);
 const catalog = versionCatalog(servers);
 
-const rows = servers.map(s => cardRow(s, catalog, now));
+const rows = cardRows(servers, catalog, now);
 const cmp = compareFacets(state.sort);
 rows.sort((a, b) => cmp(a.facet, b.facet));
-const visible = rows.filter((r) => matches(r.facet, state));
+const visible = new Set(rows.filter(r => matches(r.facet, state)));
 
 // overview strip — real numbers only
 const liveRows = rows.filter((r) => isLive(r.h));
@@ -98,7 +98,7 @@ const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人�
 
   <section id="servers" class="servers" aria-labelledby="servers-title">
     <h2 id="servers-title" class="visually-hidden">服务器列表</h2>
-    <Finder state={state} versions={versions} regionCounts={regionCounts} total={rows.length} shown={visible.length}>
+    <Finder state={state} versions={versions} regionCounts={regionCounts} total={rows.length} shown={visible.size}>
       {
         rows.length === 0 ? (
           <div class="empty" data-catalog-empty>
@@ -109,10 +109,10 @@ const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人�
           <>
             <div class="server-list" data-server-grid>
               {rows.map((r, i) => (
-                <ServerCard server={r.s} points={r.pts} now={now} facet={r.facet} index={i} hidden={!matches(r.facet, state)} />
+                <ServerCard row={r} now={now} index={i} hidden={!visible.has(r)} />
               ))}
             </div>
-            <div class="empty" data-filter-empty hidden={visible.length > 0}>
+            <div class="empty" data-filter-empty hidden={visible.size > 0}>
               <h3>没有符合条件的服务器</h3>
               <a href="/" class="btn btn-sm" data-filter-empty-reset>
                 <Icon name="reset" size={14} />

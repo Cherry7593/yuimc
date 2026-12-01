@@ -4,7 +4,8 @@ import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { db, listServers, getServer, recordSample, samples } from '../src/lib/db.ts';
+import { samplePoints } from '../src/lib/history.ts';
+import { db, listServers, getServer, recordSample } from '../src/lib/db.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'minepulse-test-'));
 process.env.DB_PATH = join(dir, 'real.db');
@@ -27,7 +28,7 @@ test('采样原子更新、按窗口计算、乱序不倒退、默认仅列出�
   assert.equal(s.last_checked_at, now); assert.equal(s.last_players_online, 12);
   assert.equal(s.peak_24h, 12); assert.equal(s.uptime_24h, 50);
   assert.ok(Math.abs(s.uptime_7d! - 200 / 3) < .1);
-  assert.deepEqual(samples(1,24).map(x => Number(x.online)), [0,1]);
+  assert.deepEqual(samplePoints([1],24,now).get(1)?.map(x => Number(x.on)), [0,1]);
   assert.equal(getServer('missing'), undefined);
   d.exec(`UPDATE server_samples SET sampled_at=sampled_at-${9*24*hour}`);
   assert.equal(getServer('one')?.uptime_7d, null, '即使停采，过期样本不参与统计');

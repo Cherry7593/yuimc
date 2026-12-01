@@ -13,10 +13,6 @@ export interface Server {
   uptime_24h: number | null; uptime_7d: number | null; peak_24h: number | null;
   created_at: number; updated_at: number;
 }
-export interface Sample {
-  server_id: number; sampled_at: number; online: number;
-  players_online: number | null; players_max: number | null; latency_ms: number | null;
-}
 export interface ProbeReading {
   online: boolean; playersOnline: number | null; playersMax: number | null;
   latencyMs: number | null; version: string | null; motd: Run[]; icon: string | null;

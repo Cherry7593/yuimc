@@ -6,9 +6,8 @@
  *        a[data-server-link] (accessible name = server name), [data-status], [data-players],
  *        [data-motd], button[data-copy] "复制服务器地址 …".
  */
-import type { Facet } from './filters.ts';
-import type { Pt } from './chart.ts';
-import { health as healthOf, HEALTH_LABEL, isLive } from './status.ts';
+import type { CardRow } from '../lib/card-row.ts';
+import { HEALTH_LABEL, isLive } from './status.ts';
 import { AUTH_LABEL, EDITION_SHORT, fmtInt, fmtPct, joinAddress, relTime, toRatio, truthy, isNum } from './format.ts';
 import { normalizeRuns } from './motd.ts';
 import ServerIcon from './ServerIcon.astro';
@@ -17,43 +16,16 @@ import CopyButton from './CopyButton.astro';
 import Motd from './Motd.astro';
 import Icon from './Icon.astro';
 
-interface CardServer {
-  id: number;
-  slug: string;
-  name: string;
-  address: string;
-  port?: number | null;
-  edition: string;
-  auth_mode?: string | null;
-  version_range?: string | null;
-  last_version?: string | null;
-  summary?: string | null;
-  tags?: string[] | null;
-  featured?: unknown;
-  verified_owner?: unknown;
-  last_online?: unknown;
-  last_players_online?: number | null;
-  last_players_max?: number | null;
-  last_latency_ms?: number | null;
-  last_icon_data_url?: string | null;
-  last_checked_at?: number | null;
-  last_motd_json?: unknown;
-  uptime_7d?: number | null;
-}
-
 interface Props {
-  server: CardServer;
-  points: Pt[];
+  row: CardRow;
   now: number;
-  facet: Facet;
   index?: number;
   hidden?: boolean;
   /** heading level inside the list section */
   level?: 2 | 3;
 }
 
-const { server: s, points, now, facet, index = 0, hidden = false, level = 3 } = Astro.props;
-const h = healthOf(s, now);
+const { row: { s, pts, sum, h, facet }, now, index = 0, hidden = false, level = 3 } = Astro.props;
 const live = isLive(h);
 const featured = truthy(s.featured);
 const verified = truthy(s.verified_owner);
@@ -157,7 +129,7 @@ const uptime = toRatio(s.uptime_7d);
       </p>
     </div>
 
-    <Sparkline points={points} now={now} id={s.slug} />
+    <Sparkline points={pts} sum={sum} now={now} id={s.slug} />
 
     <div class="srv-foot">
       <code class="srv-addr" id={addrId} title={addr}>{addr}</code>

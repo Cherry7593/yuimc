@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSubmission, listForAdmin, MAX_PENDING_PER_IP, serverById, statusCounts, updateServer } from '../src/lib/actions.ts';
-import { db, recordSample, samples } from '../src/lib/db.ts';
+import { samplePoints } from '../src/lib/history.ts';
+import { db, recordSample } from '../src/lib/db.ts';
 import {
   cleanText, isPublicIp, normalizeHost, sanitizeIcon, sanitizeMotd,
   sanitizeReading, slugBase, splitAddress, validateAdminPatch, validateProbeInput, validateSubmission,
@@ -209,7 +210,7 @@ test('管理员改目标：撤销验证并清空探测/聚合/样本/租约；�
     assert.deepEqual(s.last_motd_json, []);
     const raw = db().prepare('SELECT uptime_24h,uptime_7d,peak_24h FROM servers WHERE id=?').get(id);
     assert.deepEqual({ ...raw }, { uptime_24h: null, uptime_7d: null, peak_24h: null }, '存储的聚合列也清空');
-    assert.deepEqual([count('server_samples', id), samples(id, 24).length, count('probe_leases', id)], [0, 0, 0]);
+    assert.deepEqual([count('server_samples', id), samplePoints([id], 24, Date.now()).get(id)?.length ?? 0, count('probe_leases', id)], [0, 0, 0]);
   }
 });
 

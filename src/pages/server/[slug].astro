@@ -1,11 +1,12 @@
 ---
 import Base from '../../layouts/Base.astro';
 import { site } from '../../config/site.ts';
-import { getServer, listServers, samples } from '../../lib/db.ts';
+import { getServer, listServers } from '../../lib/db.ts';
 import type { Server } from '../../lib/model.ts';
 import Icon from '../../components/Icon.astro';
 import ServerDetail from '../../components/ServerDetail.astro';
-import { HOUR, inWindow, summarize, toPoints } from '../../components/chart.ts';
+import { samplePoints } from '../../lib/history.ts';
+import { HOUR, inWindow, summarize } from '../../components/chart.ts';
 import { chipsOf } from '../../components/filters.ts';
 import { health, isLive } from '../../components/status.ts';
 import { motdPlain, normalizeRuns } from '../../components/motd.ts';
@@ -21,7 +22,7 @@ const base = site.url.replace(/\/+$/, '');
 
 function view(s: Server) {
   // same [now - range, now] window as the chart, so header stats match the plotted readings
-  const pts = inWindow(toPoints(samples(s.id, 168)), now - 168 * HOUR, now);
+  const pts = samplePoints([s.id], 168, now).get(s.id) ?? [];
   const sum24 = summarize(inWindow(pts, now - 24 * HOUR, now));
   const sum7 = summarize(pts);
   const h = health(s, now);

@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 import { site } from '../config/site.ts';
 import { listServers } from '../lib/db.ts';
-import { cardRow } from '../lib/card-row.ts';
+import { cardRows } from '../lib/card-row.ts';
 import { matchesTopic, type Topic } from '../lib/topics.ts';
 import { compareFacets, versionCatalog } from './filters.ts';
 import ServerCard from './ServerCard.astro';
@@ -13,7 +13,7 @@ const now = Date.now();
 const members = topic ? listServers().filter(s => matchesTopic(topic, s)) : [];
 const catalog = versionCatalog(members);
 const cmp = compareFacets('featured');
-const rows = members.map(s => cardRow(s, catalog, now)).sort((a, b) => cmp(a.facet, b.facet));
+const rows = cardRows(members, catalog, now).sort((a, b) => cmp(a.facet, b.facet));
 const url = topic ? `${site.url}${topic.path}` : undefined;
 const jsonLd = topic ? [
   {
@@ -38,7 +38,7 @@ const jsonLd = topic ? [
       <h1>{topic.heading}</h1>
       <p class="lede">{topic.description}</p>
       <section class="server-list" aria-label={`${topic.label}列表`} data-topic data-topic-kind={topic.kind} data-topic-slug={topic.slug}>
-        {rows.map(({ s, pts, facet }, i) => <ServerCard server={s} points={pts} facet={facet} now={now} index={i} level={2} />)}
+        {rows.map((row, i) => <ServerCard row={row} now={now} index={i} level={2} />)}
         {!rows.length && <div class="empty" data-topic-empty>
           <p>暂时还没有收录这类服务器。</p><a href="/" class="btn btn-sm">浏览服务器列表</a>
         </div>}

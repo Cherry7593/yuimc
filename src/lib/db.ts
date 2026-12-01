@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import type { ClaimPatch } from './validation.ts';
 import type { ClaimTarget } from './challenge.ts';
-import type { Edition, ProbeReading, Sample, Server, Status } from './model.ts';
+import type { Edition, ProbeReading, Server, Status } from './model.ts';
 
 export const DEMO_APPLICATION_ID = 0x4d50444d; // MPDM, survives renames and SQLite backup
 export const DEMO_FILENAME = 'minepulse-demo.db';
@@ -81,10 +81,6 @@ function selectServers(filter: string, value: string): Server[] {
 }
 export function listServers(status: Status = 'approved'): Server[] { return selectServers('s.status=$value',status); }
 export function getServer(slug: string): Server | undefined { return selectServers('s.slug=$value',slug)[0]; }
-export function samples(serverId: number, hours: number): Sample[] {
-  const now = Date.now();
-  return db().prepare('SELECT * FROM server_samples WHERE server_id=? AND sampled_at BETWEEN ? AND ? ORDER BY sampled_at').all(serverId, now-hours*3_600_000, now) as unknown as Sample[];
-}
 /** In-flight probe identity: the write is valid only if lease, target and review status still match. */
 export interface SampleGuard { token: string; address: string; port: number; edition: Edition; manual: boolean }
 /** Returns false (and writes nothing) when the guard no longer matches under the write lock. */

@@ -1,14 +1,19 @@
 import { facetOf } from '../components/filters.ts';
 import { health, isLive } from '../components/status.ts';
-import { summarize, toPoints } from '../components/chart.ts';
+import { summarize } from '../components/chart.ts';
 import type { Server } from './model.ts';
-import { samples } from './db.ts';
+import { samplePoints } from './history.ts';
 
-/** Shared SSR card data: sample window, online state and sorting must agree on every list. */
-export function cardRow(s: Server, catalog: number[], now: number) {
-  const pts = toPoints(samples(s.id, 24));
-  const sum = summarize(pts);
-  const h = health(s, now);
-  const facet = facetOf(s, { catalog, live: isLive(h), peak: sum.count ? sum.peak : null, uptime: null });
-  return { s, pts, h, facet };
+/** One history read per list; ranking, health and captions share the same snapshot. */
+export function cardRows(servers: Server[], catalog: number[], now: number) {
+  const points = samplePoints(servers.map(s => s.id), 24, now);
+  return servers.map(s => {
+    const pts = points.get(s.id) ?? [];
+    const sum = summarize(pts);
+    const h = health(s, now);
+    const facet = facetOf(s, { catalog, live: isLive(h), peak: sum.peak, uptime: null });
+    return { s, pts, sum, h, facet };
+  });
 }
+
+export type CardRow = ReturnType<typeof cardRows>[number];

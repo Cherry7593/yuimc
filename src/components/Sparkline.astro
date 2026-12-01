@@ -4,21 +4,20 @@
  * are coral ticks on the baseline, fewer than two samples renders the honest "just added" state.
  * Hooks: [data-sparkline][data-points="n"], empty state [data-sparkline-empty].
  */
-import { geometry, HOUR, inWindow, MIN_POINTS, summarize, type Pt } from './chart.ts';
+import { geometry, HOUR, MIN_POINTS, type Pt, type Summary } from './chart.ts';
 import { fmtInt, fmtPct } from './format.ts';
 
 interface Props {
   points: Pt[];
+  sum: Summary;
   now: number;
   id: string;
 }
 
-const { points, now, id } = Astro.props;
+const { points: pts, sum, now, id } = Astro.props;
 const W = 240;
 const H = 44;
 const from = now - 24 * HOUR;
-const pts = inWindow(points, from, now);
-const sum = summarize(pts);
 const enough = pts.length >= MIN_POINTS;
 const g = enough ? geometry(pts, from, now, W, H, undefined, 4) : null;
 const gid = `sp-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`;

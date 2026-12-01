@@ -8,20 +8,12 @@
  * nothing after `now` is shown, and fewer than MIN_POINTS samples render an empty state.
  */
 
-import { fmtDay, fmtHour, isNum, truthy } from './format.ts';
+import { fmtDay, fmtHour, isNum } from './format.ts';
 
 export const HOUR = 3_600_000;
 export const MIN_POINTS = 2;
 /** Beijing is UTC+8 all year (no DST), so tick alignment can use a fixed offset. */
 const TZ_OFFSET = 8 * HOUR;
-
-export interface SampleLike {
-  sampled_at: number;
-  online: unknown;
-  players_online?: number | null;
-  players_max?: number | null;
-  latency_ms?: number | null;
-}
 
 /** Compact point: t (ms), on, players, max, latency. */
 export interface Pt {
@@ -33,22 +25,6 @@ export interface Pt {
 }
 
 export type Tuple = [number, 0 | 1, number, number, number];
-
-export function toPoints(samples: SampleLike[]): Pt[] {
-  return samples
-    .filter((s) => isNum(s.sampled_at))
-    .map((s) => {
-      const on = truthy(s.online);
-      return {
-        t: s.sampled_at,
-        on,
-        p: on && isNum(s.players_online) ? Math.max(0, s.players_online) : null,
-        max: isNum(s.players_max) ? s.players_max : null,
-        ms: on && isNum(s.latency_ms) ? s.latency_ms : null,
-      };
-    })
-    .sort((a, b) => a.t - b.t);
-}
 
 /** JSON-friendly encoding (-1 = null). */
 export const pack = (pts: Pt[]): Tuple[] => pts.map((p) => [p.t, p.on ? 1 : 0, p.p ?? -1, p.max ?? -1, p.ms ?? -1]);
@@ -69,12 +45,15 @@ export interface Summary {
 }
 
 export function summarize(pts: Pt[]): Summary {
-  const on = pts.filter((p) => p.on);
+  let online = 0, latencyTotal = 0, latencyCount = 0;
   let peak: number | null = null;
   let peakAt: number | null = null;
   let sum = 0;
   let n = 0;
-  for (const p of on) {
+  for (const p of pts) {
+    if (!p.on) continue;
+    online++;
+    if (isNum(p.ms)) { latencyTotal += p.ms; latencyCount++; }
     if (!isNum(p.p)) continue;
     sum += p.p;
     n++;
@@ -83,14 +62,13 @@ export function summarize(pts: Pt[]): Summary {
       peakAt = p.t;
     }
   }
-  const ms = on.map((p) => p.ms).filter(isNum);
   return {
     count: pts.length,
     peak,
     peakAt,
     avg: n ? sum / n : null,
-    uptime: pts.length ? on.length / pts.length : null,
-    latency: ms.length ? ms.reduce((a, b) => a + b, 0) / ms.length : null,
+    uptime: pts.length ? online / pts.length : null,
+    latency: latencyCount ? latencyTotal / latencyCount : null,
   };
 }
 
