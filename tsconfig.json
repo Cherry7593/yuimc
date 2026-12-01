@@ -2,5 +2,9 @@
   "extends": "astro/tsconfigs/strict",
   "include": [".astro/types.d.ts", "**/*"],
   "exclude": ["dist", "node_modules", "test-results"],
-  "compilerOptions": { "allowImportingTsExtensions": true, "types": ["node"], "skipLibCheck": true }
+  "compilerOptions": {
+    "allowImportingTsExtensions": true, "types": ["node"], "skipLibCheck": true,
+    "noUnusedLocals": true, "noUnusedParameters": true, "noFallthroughCasesInSwitch": true,
+    "allowUnreachableCode": false, "allowUnusedLabels": false
+  }
 }

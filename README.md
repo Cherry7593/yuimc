@@ -23,6 +23,8 @@ npm run dev                 # http://127.0.0.1:4321
 | 命令 | 作用 |
 |---|---|
 | `npm run dev` | 开发服务器，自动读取 `.env` |
+| `npm run lint` | Astro 全仓静态诊断；警告也会失败，检查未使用变量、不可达代码和意外的 switch 穿透等 |
+| `npm run typecheck` | Astro + TypeScript 类型检查（含 `.astro` 模板） |
 | `npm run build` | `astro check` + 构建到 `dist/` |
 | `npm start` | 运行构建产物（`dist/server/entry.mjs`） |
 | `npm run seed` | 写入收录条目，不产生采样 |
