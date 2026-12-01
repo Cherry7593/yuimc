@@ -514,21 +514,8 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
 </style>
 
 <script>
-  type ApiResult = { status: number; data: Record<string, any> };
-
-  async function post(url: string, body: unknown): Promise<ApiResult> {
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', accept: 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify(body),
-      });
-      return { status: res.status, data: await res.json().catch(() => ({})) };
-    } catch {
-      return { status: 0, data: {} };
-    }
-  }
+  import { postJson as post, setBusy as busy, type ApiResult } from '../components/api.client.ts';
+  import { announce } from '../components/copy.client.ts';
 
   function message(r: ApiResult): string {
     const e = r.data?.error;
@@ -550,14 +537,6 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
       return `字段校验失败：${f}`;
     }
     return map[e] ?? (r.status === 0 ? '网络错误，请重试。' : `请求失败（${r.status}）。`);
-  }
-
-  const live = document.querySelector<HTMLElement>('[data-live-region]');
-  const announce = (m: string) => { if (live) live.textContent = m; };
-  function busy(btn: HTMLButtonElement | null, on: boolean) {
-    if (!btn) return;
-    btn.toggleAttribute('disabled', on);
-    btn.setAttribute('aria-busy', String(on));
   }
 
   // ------------------------------------------------ login
@@ -620,7 +599,8 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
       if (act === 'probe-all') {
         busy(btn, true);
         show('正在探测全部已上架服务器……');
-        const r = await post('/api/admin/probe', {});
+        // 全量探测在 25 秒后才会转为后台任务。
+        const r = await post('/api/admin/probe', {}, { timeoutMs: 35_000 });
         busy(btn, false);
         if (r.status === 202) return show('探测仍在后台进行，稍后刷新查看结果。');
         if (r.status !== 200) return show(message(r), 'error');

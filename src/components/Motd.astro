@@ -22,7 +22,9 @@ const list = normalizeRuns(runs);
 
 <style>
   /* the clamp lives on an inner box, so the third line can never show through the padding */
+  /* list preview: the tinted well alone frames it, so it does not outweigh the 24H curve beside it */
   .motd-compact {
+    border-color: transparent;
     padding: 0.4rem 0.7rem;
     font-size: 0.8rem;
     line-height: 1.55;

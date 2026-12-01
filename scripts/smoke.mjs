@@ -374,82 +374,23 @@ async function main() {
     eq(directory.total, 1, '重新公开'); eq(directory.servers[0].featured, 1, '同时设置精选');
   });
 
-  const claimToken = /^MP-[A-HJ-NP-Z2-9]{8}$/;
-  await step('认领 API 签发口令；不带 cookie 验证返回中文错误', async () => {
-    const issued = await post(A, '/api/claim/challenge', { slug });
-    eq(issued.status, 200, '签发状态');
-    const challenge = await issued.json();
-    eq(challenge.ok, true, '签发成功');
-    assert(claimToken.test(challenge.token), '认领口令格式不对');
-    assert(Number.isFinite(challenge.expiresAt) && challenge.expiresAt > Date.now(), '口令应有未来的到期时间');
-    assert(issued.headers.get('set-cookie'), '签发应设置挑战 cookie');
-    // Node fetch 不保留上次响应的 cookie；此请求必须在探测前被拒绝。
-    const denied = await post(A, '/api/claim/verify', { slug });
-    eq(denied.status, 422, '无 cookie 的验证状态');
-    const error = await denied.json();
-    eq(error.reason, 'challenge_missing', '拒绝原因');
-    assert(typeof error.message === 'string' && /\p{Script=Han}/u.test(error.message), '拒绝时应返回中文 message');
-  });
-
-  for (const width of [390, 1440]) {
-    await step(`${width}px 未认证详情：展开、签发、复制，浅深面板无溢出`, async () => {
-      const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, isMobile: width === 390 });
-      try {
-        await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: A.base });
-        const page = await ctx.newPage();
-        await page.goto(`${A.base}/server/${slug}`);
-        eq(await page.locator('[data-badge="verified"]').count(), 0, '未认证不显示徽章');
-        const card = page.locator('[data-owner-claim]');
-        const toggle = card.locator('[data-claim-toggle]');
-        const panel = card.locator('[data-claim-panel]');
-        assert(await toggle.isVisible() && await panel.isHidden(), '应显示入口并默认收起面板');
-        await toggle.click();
-        await panel.waitFor();
-        await panel.locator('[data-claim-action="challenge"]').click();
-        const code = panel.locator('[data-claim-token-code]').filter({ hasText: claimToken });
-        await code.waitFor();
-        const exp = panel.locator('[data-claim-exp]');
-        assert(await exp.isVisible() && /\d/.test(await exp.innerText()), '应显示有效期');
-        const token = await code.innerText();
-        await panel.locator('[data-claim-copy]').click();
-        await page.waitForFunction(async (want) => (await navigator.clipboard.readText()) === want, token);
-
-        for (const theme of ['light', 'dark']) {
-          if (theme === 'dark') await page.locator('button[data-theme-toggle]').click();
-          await page.waitForFunction((want) => document.documentElement.dataset.theme === want && !document.documentElement.classList.contains('theme-vt'), theme);
-          assert(await panel.isVisible() && await code.isVisible(), `${theme} 面板和口令应保持展开`);
-          const outside = await card.evaluate((el) => {
-            const bounds = el.getBoundingClientRect();
-            return [...el.querySelectorAll('*')].filter((child) => {
-              const r = child.getBoundingClientRect();
-              return r.width && r.height && (r.left < bounds.left - 1 || r.right > bounds.right + 1);
-            }).map((child) => child.tagName + '.' + child.getAttribute('class'));
-          });
-          assert(!outside.length, `${theme} 元素超出认领卡片：${outside.join(', ')}`);
-          await noOverflow(page, `${width}px ${theme} 认领面板`);
-          await card.screenshot({ path: join(SHOTS, `smoke-claim-${width}-${theme}.png`) });
-        }
-        // 同一页面丢失签名 cookie 后，界面不能把仍然显示的明文口令当成认证。
-        await ctx.clearCookies();
-        await panel.locator('input[name="summary"]').fill('失败后保留输入的简介');
-        await panel.locator('[data-claim-action="verify"]').click();
-        await panel.locator('[data-claim-error-text]').filter({ hasText: '请重新获取' }).waitFor();
-        assert(await code.isHidden(), '失效的展示口令应清除');
-        eq(await panel.locator('input[name="summary"]').inputValue(), '失败后保留输入的简介', '失败后不丢失资料');
-      } finally { await ctx.close(); }
-    });
-  }
-
-  await step('临时库设为已认证：详情显示徽章、不提供认领入口', async () => {
-    const r = await ctxA.request.post(A.base + '/api/admin/servers', { headers: { origin: A.base }, data: { id, patch: { verified_owner: 1 } } });
-    eq(r.status(), 200, '设置认证状态');
+  await step('未登录：两条认领 API 都拒绝，详情只提供回到本服的登录链接', async () => {
+    for (const action of ['challenge', 'verify']) {
+      const r = await post(A, `/api/claim/${action}`, { slug });
+      eq(r.status, 401, `未登录 ${action}`);
+      assert(!r.headers.has('set-cookie'), '未登录不得签发挑战 cookie');
+    }
     const page = await browser.newPage();
     try {
       await page.goto(`${A.base}/server/${slug}`);
-      await page.locator('[data-badge="verified"]').waitFor();
-      eq(await page.locator('[data-owner-claim], [data-claim-toggle]').count(), 0, '已认证无认领入口');
+      eq(await page.locator('[data-claim-form], [data-claim-action]').count(), 0, '未登录不渲染认领表单');
+      await page.locator('[data-claim-login]').click();
+      const login = new URL(page.url());
+      eq(login.pathname, '/login', '进入登录页');
+      eq(new URL(login.searchParams.get('returnTo'), A.base).pathname, `/server/${slug}`, '登录应返回当前服');
     } finally { await page.close(); }
   });
+
 
   await step('退出登录后管理接口再次 401', async () => {
     await pageA.locator('button[data-act="logout"]').click();

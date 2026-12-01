@@ -1,15 +1,15 @@
 /**
- * 账号 / 社区 / 评价管理共用的 JSON POST 与中文错误文案。
+ * 页面表单共用的 JSON POST 与中文错误文案。
  * 服务端返回 { ok:true } 或 { ok:false, error, message?, retryAfter?, fields? }；界面优先展示服务端 message。
  */
 export type ApiResult = { status: number; data: Record<string, any> };
 
-export async function postJson(url: string, body: unknown): Promise<ApiResult> {
+export async function postJson(url: string, body: unknown, { timeoutMs = 20_000, headers }: { timeoutMs?: number; headers?: Record<string, string> } = {}): Promise<ApiResult> {
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      signal: AbortSignal.timeout(20_000),
+      headers: { 'content-type': 'application/json', accept: 'application/json', ...headers },
+      signal: AbortSignal.timeout(timeoutMs),
       credentials: 'same-origin',
       body: JSON.stringify(body),
     });

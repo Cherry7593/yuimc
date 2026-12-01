@@ -162,19 +162,22 @@ const live = isLive(reading.health);
   :global(:root[data-theme='dark']) .range-btn[aria-pressed='true'] { background: var(--surface-2); }
   .range-btn:focus-visible { outline-offset: 1px; }
 
+  /* 窄屏 3 + 2 两行（6 列栅格），宽屏一行五格 */
   .chart-stats {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.6rem;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 0.5rem;
   }
-  .chart-stats > div { padding: 0.65rem 0.85rem; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line-soft); min-width: 0; }
-  .chart-stats > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .chart-stats > div { grid-column: span 2; padding: 0.55rem 0.7rem; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line-soft); min-width: 0; }
+  .chart-stats > div:nth-child(n + 4) { grid-column: span 3; }
   @media (min-width: 640px) {
-    .chart-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-    .chart-stats > div:last-child:nth-child(odd) { grid-column: auto; }
+    .chart-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.6rem; }
+    .chart-stats > div,
+    .chart-stats > div:nth-child(n + 4) { grid-column: auto; padding: 0.65rem 0.85rem; }
   }
-  .chart-stats dt { font-size: 0.72rem; font-weight: 600; color: var(--fg-3); }
-  .chart-stats dd { font-size: 1.1rem; font-weight: 700; color: var(--fg); letter-spacing: -0.02em; }
+  .chart-stats dt { font-size: 0.72rem; font-weight: 600; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chart-stats dd { font-size: 1rem; font-weight: 700; color: var(--fg); letter-spacing: -0.02em; white-space: nowrap; }
+  @media (min-width: 640px) { .chart-stats dd { font-size: 1.1rem; } }
 
   .chart-frame { position: relative; min-width: 0; }
   .chart-empty {

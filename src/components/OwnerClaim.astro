@@ -1,23 +1,28 @@
 ---
 /**
- * 服主认领小卡（仅在 verified_owner = 0 的详情页渲染）。三步：获取口令 → 可选补充资料 → 探测并完成认领。
- * 行为在 OwnerClaim.client.ts；所有判定在服务端（POST /api/claim/challenge、/api/claim/verify）。
+ * 服主认领小卡：仅在服务器尚未绑定服主账号时渲染；所有判定在服务端（/api/claim/challenge、/api/claim/verify，须登录）。
+ * - 未登录：只有登录入口 a[data-claim-login]（/login?returnTo=/server/<slug>），不输出表单、口令或操作按钮。
+ * - 已登录：三步（获取口令 → 可选补充资料 → 探测并完成认领），绑定到当前账号；rebind=旧版已认证未绑定。行为在 OwnerClaim.client.ts。
  * Hooks（E2E）:
- *   section[data-owner-claim][data-slug]（展开时带 [data-open]）
- *   button[data-claim-toggle]（aria-expanded）→ [data-claim-panel]
- *   button[data-claim-action="challenge"] · [data-claim-token]（口令区，hidden 直到拿到口令）
- *     code[data-claim-token-code] · button[data-claim-copy] · [data-claim-exp] · [data-claim-target]
- *   form[data-claim-form] 字段 name=website_url|qq_group|kook_url|summary|contact，错误槽 [data-claim-error-for=<name>]
- *   button[data-claim-action="verify"] · [data-claim-error]（role=alert）· [data-claim-success]（成功后刷新页面）
- *   [data-claim-step="token|info|verify"]（data-done / data-current）
+ *   section[data-owner-claim][data-slug]（未登录带 [data-claim-guest]；已登录带 [data-claim-account]，展开时 [data-open]）
+ *   已登录：button[data-claim-toggle]（aria-expanded）→ [data-claim-panel]
+ *     button[data-claim-action="challenge"] · [data-claim-token]（口令区，hidden 直到拿到口令）
+ *       code[data-claim-token-code] · button[data-claim-copy] · [data-claim-exp] · [data-claim-target]
+ *     form[data-claim-form] 字段 name=website_url|qq_group|kook_url|summary|contact，错误槽 [data-claim-error-for=<name>]
+ *     button[data-claim-action="verify"] · [data-claim-error]（role=alert）· [data-claim-success]（成功后刷新页面）
+ *     [data-claim-session]（登录失效 / 账号已切换，内含 a[data-claim-relogin]）
+ *     [data-claim-step="token|info|verify"]（data-done / data-current）
  */
 import Icon from './Icon.astro';
 import { loginHref } from './return-to.ts';
+import { claimAccountKey } from '../lib/claim-account.ts';
 import CopyButton from './CopyButton.astro';
 
 interface Props {
   slug: string;
-  signedIn: boolean;
+  account: { id: number; nickname: string; sessionVersion: number } | null;
+  /** 已通过旧版认证但尚未绑定账号 */
+  rebind?: boolean;
   /** 展示用地址（host[:port]） */
   address: string;
   website?: string | null;
@@ -26,26 +31,36 @@ interface Props {
   summary?: string | null;
 }
 
-const { slug, signedIn, address, website, qq, kook, summary } = Astro.props;
+const { slug, account, rebind = false, address, website, qq, kook, summary } = Astro.props;
 const keep = (v: string | null | undefined, fallback: string) => (v && v.trim() ? `留空保持：${v.trim()}` : fallback);
+const login = loginHref(Astro.url.pathname + Astro.url.search);
 ---
 
-<section id="claim" class="claim" aria-labelledby="claim-title" data-owner-claim data-slug={slug}>
+{account ? (
+<section id="claim" class="claim" aria-labelledby="claim-title" data-owner-claim data-slug={slug} data-claim-account={claimAccountKey(account)} data-login-href={login}>
   <div class="claim-intro">
     <span class="claim-mark" aria-hidden="true"><Icon name="shield" size={18} /></span>
     <div class="claim-copy">
-      <h2 id="claim-title" class="claim-title">你是这个服务器的服主？</h2>
-      <p class="claim-lede">通过 MOTD 验证服务器归属。{signedIn ? '认领后可用当前账号回复玩家评价。' : <><a class="link" href={loginHref(`/server/${slug}#claim`)}>先登录</a>再认领，可绑定账号并回复评价。</>}</p>
+      <h2 id="claim-title" class="claim-title">{rebind ? '服主账号尚未绑定' : '你是这个服务器的服主？'}</h2>
+      <p class="claim-lede">
+        {rebind ? '这台服务器曾通过旧版认证，重新完成一次 MOTD 验证即可绑定账号并回复玩家评价。' : '通过 MOTD 口令验证服务器归属，认领后可回复玩家评价。'}
+        将绑定到 <b class="claim-account">{account.nickname}</b>。
+      </p>
     </div>
   </div>
-  <button type="button" class="btn btn-sm claim-toggle" aria-expanded="false" aria-controls="claim-panel" data-claim-toggle>
-    <span class="lbl-closed">认领此服务器</span>
+  <noscript><p class="notice notice-warn">认领需要启用 JavaScript。</p></noscript>
+  <button type="button" class="btn btn-sm claim-toggle" aria-expanded="false" aria-controls="claim-panel" data-claim-toggle data-requires-js>
+    <span class="lbl-closed">{rebind ? '重新验证并绑定' : '认领此服务器'}</span>
     <span class="lbl-open">收起认领面板</span>
     <Icon name="chevron-down" size={14} class="claim-chev" />
   </button>
 
   <div class="claim-panel" id="claim-panel" data-claim-panel hidden>
-    <noscript><p class="notice notice-warn">认领需要启用 JavaScript。</p></noscript>
+    <div class="notice notice-warn claim-session" role="alert" data-claim-session hidden>
+      <Icon name="alert" size={16} />
+      <span data-claim-session-text>登录已失效，请重新登录后再认领。</span>
+      <a href={login} class="btn btn-sm" data-claim-relogin><span data-claim-relogin-label>重新登录</span></a>
+    </div>
     <form class="claim-form" novalidate data-claim-form>
       <ol class="claim-steps">
         <!-- 01 口令 -->
@@ -53,7 +68,7 @@ const keep = (v: string | null | undefined, fallback: string) => (v && v.trim() 
           <span class="cs-num num" aria-hidden="true">1</span>
           <div class="cs-body">
             <h3 class="cs-title">获取认领口令</h3>
-            <p class="cs-hint">口令 30 分钟内有效，只对 <code class="num cs-addr" data-claim-target>{address}</code> 和你当前的网络有效。</p>
+            <p class="cs-hint">请在当前账号和网络下，验证 <code class="num cs-addr" data-claim-target>{address}</code>。口令 30 分钟内有效。</p>
             <button type="button" class="btn btn-sm cs-get" data-claim-action="challenge">
               <Icon name="shield" size={14} />
               <span data-claim-challenge-label>获取认领口令</span>
@@ -137,6 +152,15 @@ const keep = (v: string | null | undefined, fallback: string) => (v && v.trim() 
     </form>
   </div>
 </section>
+) : (
+  <section id="claim" aria-label="服主认领" data-owner-claim data-claim-guest data-slug={slug}>
+    <a href={login} class="btn btn-block" data-claim-login>
+      <Icon name="shield" size={15} />
+      登录后认领此服
+      <Icon name="arrow-right" size={14} class="nudge" />
+    </a>
+  </section>
+)}
 
 <script>
   import { initOwnerClaim } from './OwnerClaim.client.ts';
@@ -170,6 +194,12 @@ const keep = (v: string | null | undefined, fallback: string) => (v && v.trim() 
   .claim-copy { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
   .claim-title { font-size: 0.92rem; font-weight: 700; color: var(--fg); line-height: 1.4; }
   .claim-lede { font-size: 0.8rem; color: var(--fg-3); line-height: 1.6; }
+  .claim-account { font-weight: 650; color: var(--fg); overflow-wrap: anywhere; }
+
+  /* 登录失效 / 其他标签页切换了账号：表单只读 */
+  .claim-session { flex-wrap: wrap; align-items: center; margin-bottom: 0.9rem; font-size: 0.82rem; }
+  .claim-session > span { flex: 1 1 12rem; min-width: 0; }
+  .claim[data-session] .claim-form { opacity: 0.55; }
 
   .claim-toggle { align-self: stretch; }
   .claim-toggle .lbl-open,

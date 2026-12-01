@@ -469,7 +469,8 @@ const locales = [
   import { AUTH_HINT, EDITION_LABEL, fmtDateTime } from '../components/format.ts';
 
   import { DEFAULT_PORTS, type Edition, type ProbeReading as Reading, type Run } from '../lib/model.ts';
-  type ApiResult = { status: number; data: Record<string, any> };
+  import { postJson as post, setBusy } from '../components/api.client.ts';
+  import { announce } from '../components/copy.client.ts';
 
   const form = document.querySelector<HTMLFormElement>('#submit-form');
   if (form) init(form);
@@ -480,14 +481,12 @@ const locales = [
     const verifyBox = $<HTMLInputElement>('[data-verify]');
     const tokenBox = $<HTMLElement>('[data-token]');
     const formError = $<HTMLElement>('[data-form-error]');
-    const live = document.querySelector<HTMLElement>('[data-live-region]');
     const steps = (name: string) => document.querySelector<HTMLElement>(`.steps [data-step="${name}"]`);
 
     let probedKey: string | null = null; // 最近一次在线探测对应的目标
     let challengeKey: string | null = null;
     let busy = false;
 
-    const announce = (msg: string) => { if (live) live.textContent = msg; };
     const edition = () => (form.querySelector<HTMLInputElement>('input[name="edition"]:checked')?.value ?? 'java') as Edition;
     const val = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value.trim() ?? '';
     const targetKey = () => `${val('address').toLowerCase()}|${val('port') || DEFAULT_PORTS[edition()]}|${edition()}`;
@@ -556,25 +555,6 @@ const locales = [
       $<HTMLElement>('[data-form-error-text]').textContent = msg;
       formError.hidden = false;
       announce(msg);
-    }
-
-    async function post(url: string, body: unknown): Promise<ApiResult> {
-      try {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', accept: 'application/json' },
-          credentials: 'same-origin',
-          body: JSON.stringify(body),
-        });
-        const data = await res.json().catch(() => ({}));
-        return { status: res.status, data };
-      } catch {
-        return { status: 0, data: {} };
-      }
-    }
-    function setBusy(btn: HTMLButtonElement, on: boolean) {
-      btn.toggleAttribute('disabled', on);
-      btn.setAttribute('aria-busy', String(on));
     }
 
     // ------------------------------------------------ preview (安全 DOM：只用 textContent + 白名单颜色)

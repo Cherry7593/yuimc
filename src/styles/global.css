@@ -468,7 +468,7 @@
     transition: border-color 160ms, color 160ms, background-color 160ms, box-shadow 200ms var(--ease-out), transform 120ms var(--ease-out);
   }
   .btn:hover { border-color: var(--line-2); background: var(--surface-2); color: var(--fg); }
-  .btn:active { transform: translateY(1px); }
+  .btn:active { transform: translateY(1px); background: var(--sunken); }
   .btn:disabled,
   .btn[aria-disabled='true'] { opacity: 0.5; cursor: default; pointer-events: none; }
   .btn svg { flex: none; }
@@ -484,7 +484,8 @@
     font-weight: 700;
     box-shadow: 0 1px 2px rgb(5 46 22 / 0.12), 0 4px 12px -4px color-mix(in srgb, var(--brand) 60%, transparent);
   }
-  .btn-primary:hover {
+  .btn-primary:hover,
+  .btn-primary:active {
     border-color: transparent;
     background: var(--brand-hover);
     color: var(--brand-ink);

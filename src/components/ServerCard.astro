@@ -156,7 +156,16 @@ const uptime = toRatio(s.uptime_7d);
   /* narrow: icon + headline on the first row, everything else full width below */
   .srv-card :global(.srv-ico) { grid-column: 1; grid-row: 1; width: 3rem; height: 3rem; align-self: center; }
   .srv-main { display: contents; }
-  .srv-headline { grid-column: 2; grid-row: 1; align-self: center; }
+  .srv-headline {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.45rem;
+    min-width: 0;
+  }
   .srv-card :global(.srv-motd),
   .srv-lead,
   .srv-info,
@@ -186,11 +195,10 @@ const uptime = toRatio(s.uptime_7d);
   }
   .srv-card:has(.srv-name a:focus-visible) { border-color: var(--brand-fg); box-shadow: 0 0 0 3px var(--ring); }
 
-  .srv-headline { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.45rem; min-width: 0; }
   .srv-name {
     margin-right: 0.2rem;
     font-size: 1.075rem;
-    font-weight: 750;
+    font-weight: 700;
     line-height: 1.35;
     letter-spacing: -0.01em;
     overflow-wrap: anywhere;

@@ -8,6 +8,7 @@ import {
   type EmailLoginDeps, type LoginMailer,
 } from '../src/lib/email-login.ts';
 import { turnstileConfig, verifyTurnstile } from '../src/lib/turnstile.ts';
+import { CLAIM_ACCOUNT_HEADER, CLAIM_ACCOUNT_RE, claimAccountKey } from '../src/lib/claim-account.ts';
 import {
   USER_COOKIE, USER_SESSION_TTL_MS, createUserSession, currentUser, handleLogout, handleNickname,
   normalizeNickname, userAuthLimiters,
@@ -72,6 +73,12 @@ async function login(email = 'player@example.com') {
   assert.ok(token);
   return token;
 }
+/** 新邮箱账号的初始 session_version 是密码学随机的大正整数，不是可预测的 1。 */
+function assertFreshVersion(v: unknown) {
+  assert.ok(typeof v === 'number' && Number.isSafeInteger(v) && v >= 2 ** 40 && v < 2 ** 47, `初始版本应随机大整数：${v}`);
+}
+const versionOf = (id?: number) => Number((id === undefined ? sql.prepare('SELECT session_version v FROM users').get()
+  : sql.prepare('SELECT session_version v FROM users WHERE id=?').get(id))!.v);
 const jar = (token?: string) => ({ get: (name: string) => (name === USER_COOKIE && token ? { value: token } : undefined) });
 
 test('邮箱规范化与验证码生成/哈希', () => {
@@ -214,7 +221,7 @@ test('验证：成功建号并签发会话，码一次性；错误次数上限�
   const users = sql.prepare('SELECT * FROM users').all() as Record<string, unknown>[];
   assert.equal(users.length, 1);
   assert.equal(users[0].email, 'player@example.com');
-  assert.equal(users[0].session_version, 1);
+  assertFreshVersion(users[0].session_version);
   assert.equal(users[0].last_login_at, clock);
   assert.ok(String(users[0].nickname).length > 0);
   assert.ok(!String(users[0].nickname).includes('player'), '默认昵称不泄露邮箱');
@@ -300,13 +307,50 @@ test('退出：同源、吊销所有会话并清除 cookie，未登录也成功'
   const d = deps();
   expectError(await run(handleLogout, 'logout', {}, { cookie: token, headers: { origin: 'https://evil.test' } }, d), 403, 'forbidden_origin');
   assert.ok(currentUser(jar(token), d), '跨源退出不生效');
+  const v0 = versionOf();
   const out = await run(handleLogout, 'logout', {}, { cookie: token }, d);
   assert.equal(out.res.status, 200);
   assert.deepEqual(out.body, { ok: true });
   assert.ok(out.setCookies.some((c) => c.startsWith(`${USER_COOKIE}=`) && /Expires=Thu, 01 Jan 1970/i.test(c)));
   assert.equal(currentUser(jar(token), d), null);
-  assert.equal(sql.prepare('SELECT session_version v FROM users').get()!.v, 2);
+  assert.equal(versionOf(), v0 + 1);
   const again = await run(handleLogout, 'logout', {}, { cookie: token }, d);
   assert.equal(again.res.status, 200);
-  assert.equal(sql.prepare('SELECT session_version v FROM users').get()!.v, 2, '失效令牌退出不再递增');
+  assert.equal(versionOf(), v0 + 1, '失效令牌退出不再递增');
+});
+
+test('会话版本：新号随机初始，老账号保持原版本；删号后复用 uid 的新号不认旧会话', async () => {
+  const d = { env: baseEnv, now: () => clock };
+  const oldToken = await login('gone@example.com');
+  const old = currentUser(jar(oldToken), d)!;
+  assertFreshVersion(versionOf(old.id));
+  // 老账号（迁移前已存在、版本 1）登录不改版本，不全站踢登录。
+  sql.prepare("INSERT INTO users(email,nickname,session_version,created_at,updated_at) VALUES ('legacy@example.com','老玩家',1,1,1)").run();
+  clock += RESEND_COOLDOWN_MS;
+  const legacy = currentUser(jar(await login('legacy@example.com')), d)!;
+  assert.equal(versionOf(legacy.id), 1);
+  assert.equal(legacy.sessionVersion, 1);
+  sql.prepare("DELETE FROM users WHERE email='legacy@example.com'").run();
+
+  sql.prepare('DELETE FROM users WHERE id=?').run(old.id);
+  clock += RESEND_COOLDOWN_MS;
+  const fresh = currentUser(jar(await login('new@example.com')), d)!;
+  assert.equal(fresh.id, old.id, '前提：SQLite 复用了被删的最大 uid');
+  assert.notEqual(versionOf(fresh.id), old.sessionVersion);
+  assert.equal(currentUser(jar(oldToken), d), null, '被删账号的旧会话不得登录到复用 uid 的新号');
+});
+
+test('currentUser 以不可枚举只读值暴露 sessionVersion；claimAccountKey 只含 uid 与版本', async () => {
+  const token = await login('key@example.com');
+  const me = currentUser(jar(token), { env: baseEnv, now: () => clock })!;
+  assert.equal(me.sessionVersion, versionOf(me.id));
+  assert.ok(!Object.keys(me).includes('sessionVersion'), '不随展开/序列化泄露');
+  assert.ok(!JSON.stringify(me).includes(String(me.sessionVersion)));
+  assert.throws(() => { (me as { sessionVersion: number }).sessionVersion = 1; }, TypeError);
+  const key = claimAccountKey(me);
+  assert.equal(key, `u${me.id}v${me.sessionVersion}`);
+  assert.match(key, CLAIM_ACCOUNT_RE);
+  assert.ok(!key.includes('key') && !key.includes('@'), '不含邮箱');
+  assert.equal(CLAIM_ACCOUNT_HEADER, 'x-claim-account');
+  for (const bad of ['u1', 'v1', 'u0v1', 'u1v0', 'u01v1', 'u1v1x', ` u1v1`]) assert.doesNotMatch(bad, CLAIM_ACCOUNT_RE, bad);
 });

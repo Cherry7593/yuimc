@@ -1,18 +1,24 @@
 /**
- * 服主认领面板行为（OwnerClaim.astro）。
+ * 服主认领面板行为（OwnerClaim.astro 已登录变体；未登录变体只有登录链接）。
  * - POST /api/claim/challenge { slug } → { ok, token, expiresAt, address, port, edition }
  * - POST /api/claim/verify { slug, ...非空可选字段 } → { ok, verified_owner: true }
- * 失败：{ ok:false, error, message?（中文）, fields? }。界面优先展示服务端 message。
- * 浏览器仅记住最近一次签发的展示口令，与唯一的签名 cookie 保持同一范围；凭据始终由服务端校验。
+ * 失败：{ ok:false, error, message?, reason?, fields? }；401 / login_required 锁定面板并引导重新登录。
+ *
+ * 口令缓存：localStorage「mp-owner-claim」= { account: "u<id>v<version>", claim?: 最近一次口令 }，
+ * 与服务端唯一的签名 cookie 同范围，凭据始终由服务端校验。页面以其他账号渲染时整条替换、未登录时删除，
+ * 因此旧账号或访客都恢复不了别人的口令；其他标签页经 storage 事件同步口令，发现账号变化则锁定并提示刷新。
  */
+import { CLAIM_ACCOUNT_HEADER, CLAIM_ACCOUNT_RE } from '../lib/claim-account.ts';
+import { apiError, postJson, setBusy, type ApiResult } from './api.client.ts';
 import { announce } from './copy.client.ts';
 import { fmtDateTime } from './format.ts';
 
-type ApiResult = { status: number; data: Record<string, any> };
-type Challenge = { token: string; expiresAt: number; address?: string; port?: number; edition?: string };
+type Claim = { slug: string; token: string; expiresAt: number; address?: string; port?: number };
+type Saved = { account: string; claim?: Claim };
 
+const KEY = 'mp-owner-claim';
 const FIELDS = ['website_url', 'qq_group', 'kook_url', 'summary', 'contact'] as const;
-const STORE = 'mp-owner-claim';
+const STEPS = ['token', 'info', 'verify'] as const;
 
 const FIELD_MSG: Record<string, string> = {
   required: '必填',
@@ -31,7 +37,6 @@ const FIELD_OVERRIDE: Record<string, string> = {
   'contact:too_long': '联系方式最多 100 个字',
 };
 const ERROR_MSG: Record<string, string> = {
-  forbidden_origin: '请求来源校验失败，请刷新页面后重试。',
   not_found: '没有找到这台服务器，可能已下架。',
   already_verified: '这台服务器已经完成服主认证。',
   busy: '探测服务繁忙，请稍后再试。',
@@ -39,133 +44,124 @@ const ERROR_MSG: Record<string, string> = {
   target_not_allowed: '该服务器地址不在可探测范围内，请联系管理员。',
   probe_timeout: '探测超时，请稍后重试。',
   server_offline: '探测时服务器没有响应，请确认服务器在线后重试。',
-  body_too_large: '内容过长，请精简后再提交。',
+};
+const VERIFY_MSG: Record<string, string> = {
+  token_not_found: '没有在 MOTD 中找到认领口令。请确认已保存并重载服务器后再试。',
+  challenge_mismatch: '认领口令与当前服务器或你的网络不匹配，请重新获取口令。',
 };
 
-function errorMessage(status: number, d: Record<string, any>): string {
-  if (typeof d?.message === 'string' && d.message.trim()) return d.message.trim();
-  if (status === 0) return '网络连接失败，请检查网络后重试。';
-  if (d?.error === 'rate_limited') return `操作太频繁，请 ${d.retryAfter ?? 60} 秒后再试。`;
-  if (d?.error === 'verification_failed') {
-    return d.reason === 'token_not_found'
-      ? '没有在 MOTD 中找到认领口令。请确认已保存并重载服务器后再试。'
-      : d.reason === 'challenge_mismatch'
-        ? '认领口令与当前服务器或你的网络不匹配，请重新获取口令。'
-        : '认领口令已过期或不存在，请先获取口令。';
-  }
-  if (status === 409) return ERROR_MSG.already_verified;
-  if (status === 404) return ERROR_MSG.not_found;
-  return ERROR_MSG[d?.error] ?? '请求失败，请稍后重试。';
+/** 服务端 message 优先；认领专属错误码，其余（含网络错误、限流）交给通用 apiError。 */
+function errorMessage(r: ApiResult): string {
+  const d = r.data;
+  if (typeof d.message === 'string' && d.message.trim()) return d.message.trim();
+  if (d.error === 'verification_failed') return VERIFY_MSG[d.reason] ?? '认领口令已过期或不存在，请先获取口令。';
+  if (r.status === 409) return ERROR_MSG.already_verified;
+  if (r.status === 404) return ERROR_MSG.not_found;
+  return ERROR_MSG[d.error] ?? apiError(r);
 }
 
-async function post(url: string, body: unknown): Promise<ApiResult> {
+const needsLogin = (r: ApiResult) => r.status === 401 || r.data.error === 'unauthorized' || r.data.error === 'login_required';
+
+// ---------------------------------------------------------------- 缓存（隐私模式 / 存储禁用时静默失效）
+/** 旧版（无 account）或损坏的记录视为没有记录。 */
+function parse(raw: string | null | undefined): Saved | null {
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify(body),
-    });
-    const data = await res.json().catch(() => ({}));
-    return { status: res.status, data: data && typeof data === 'object' ? data : {} };
-  } catch {
-    return { status: 0, data: {} };
-  }
-}
-
-function setBusy(btn: HTMLButtonElement, on: boolean) {
-  btn.disabled = on;
-  btn.setAttribute('aria-busy', String(on));
-}
-
-function readStored(slug: string, now = Date.now()): Challenge | null {
-  try {
-    const raw = localStorage.getItem(STORE);
-    if (!raw) return null;
-    const c = JSON.parse(raw) as Challenge & { slug: string };
-    if (typeof c?.token !== 'string' || !Number.isFinite(c.expiresAt) || c.expiresAt <= now) {
-      localStorage.removeItem(STORE);
-      return null;
-    }
-    return c.slug === slug ? c : null;
+    const s = raw ? JSON.parse(raw) : null;
+    return typeof s?.account === 'string' ? s : null;
   } catch {
     return null;
   }
 }
-function writeStored(slug: string, c: Challenge | null) {
+function load(): Saved | null {
   try {
-    if (c) localStorage.setItem(STORE, JSON.stringify({ ...c, slug }));
-    else if (readStored(slug)) localStorage.removeItem(STORE);
+    return parse(localStorage.getItem(KEY));
   } catch {
-    /* 隐私模式等：忽略 */
+    return null;
   }
+}
+function save(s: Saved | null) {
+  try {
+    if (s) localStorage.setItem(KEY, JSON.stringify(s));
+    else localStorage.removeItem(KEY);
+  } catch {
+    /* 忽略 */
+  }
+}
+/** 只返回属于本账号、本服且未过期的口令。 */
+function claimOf(s: Saved | null, account: string, slug: string): Claim | null {
+  const c = s?.account === account ? s.claim : undefined;
+  return c && c.slug === slug && typeof c.token === 'string' && c.expiresAt > Date.now() ? c : null;
 }
 
 export function initOwnerClaim() {
-  document.querySelectorAll<HTMLElement>('[data-owner-claim]').forEach(setup);
+  const root = document.querySelector<HTMLElement>('[data-owner-claim]');
+  if (!root) return;
+  const raw = root.dataset.claimAccount ?? '';
+  const account = CLAIM_ACCOUNT_RE.test(raw) ? raw : null;
+  // 本页身份接管缓存：旧版 / 其他账号的记录整条丢弃，未登录直接删除（其他标签页据此锁定）
+  if (load()?.account !== account) save(account ? { account } : null);
+  if (account) setup(root, account);
 }
 
-function setup(root: HTMLElement) {
-  if (root.hasAttribute('data-ready')) return;
-  root.dataset.ready = '';
+function setup(root: HTMLElement, account: string) {
   const slug = root.dataset.slug ?? '';
-  const q = <T extends Element>(sel: string) => root.querySelector<T>(sel)!;
-  const toggle = q<HTMLButtonElement>('[data-claim-toggle]');
-  const panel = q<HTMLElement>('[data-claim-panel]');
-  const form = q<HTMLFormElement>('[data-claim-form]');
-  const getBtn = q<HTMLButtonElement>('[data-claim-action="challenge"]');
-  const verifyBtn = q<HTMLButtonElement>('[data-claim-action="verify"]');
-  const tokenBox = q<HTMLElement>('[data-claim-token]');
-  const tokenCode = q<HTMLElement>('[data-claim-token-code]');
-  const copyBtn = q<HTMLButtonElement>('[data-claim-copy]');
-  const challengeError = q<HTMLElement>('[data-claim-challenge-error]');
-  const challengeLabel = q<HTMLElement>('[data-claim-challenge-label]');
-  const verifyLabel = q<HTMLElement>('[data-claim-verify-label]');
-  const errBox = q<HTMLElement>('[data-claim-error]');
-  const okBox = q<HTMLElement>('[data-claim-success]');
-  const step = (name: string) => q<HTMLElement>(`[data-claim-step="${name}"]`);
+  const options = { headers: { [CLAIM_ACCOUNT_HEADER]: account } };
+  const $ = <T extends HTMLElement = HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+  const toggle = $<HTMLButtonElement>('[data-claim-toggle]');
+  const panel = $('[data-claim-panel]');
+  const form = $<HTMLFormElement>('[data-claim-form]');
+  const getBtn = $<HTMLButtonElement>('[data-claim-action="challenge"]');
+  const verifyBtn = $<HTMLButtonElement>('[data-claim-action="verify"]');
+  const tokenBox = $('[data-claim-token]');
+  const tokenCode = $('[data-claim-token-code]');
+  const copyBtn = $<HTMLButtonElement>('[data-claim-copy]');
+  const challengeError = $('[data-claim-challenge-error]');
+  const challengeLabel = $('[data-claim-challenge-label]');
+  const verifyLabel = $('[data-claim-verify-label]');
+  const errBox = $('[data-claim-error]');
+  const relogin = $<HTMLAnchorElement>('[data-claim-relogin]');
+  const inputs = [...form.querySelectorAll<HTMLInputElement>('input')];
+  const verifyText = verifyLabel.textContent?.trim() || '立即探测并完成认领';
+  const errorSlot = (name: string) => form.querySelector<HTMLElement>(`[data-claim-error-for="${CSS.escape(name)}"]`);
+  const setReadOnly = (on: boolean) => inputs.forEach((i) => (i.readOnly = on));
   let busy = false;
   let done = false;
+  /** expired：登录失效；stale：其他标签页切换账号 / 退出。锁定后面板只读，只能重新登录或刷新。 */
+  let locked: 'expired' | 'stale' | null = null;
 
-  // ---------------------------------------------------------------- open / close
   function setOpen(open: boolean, focus = false) {
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
     root.toggleAttribute('data-open', open);
-    if (open && focus) getBtn.focus();
+    if (open && focus) (locked ? relogin : getBtn).focus();
   }
   toggle.addEventListener('click', () => setOpen(panel.hidden, true));
 
-  function setStep(current: 'token' | 'info' | 'verify') {
-    const order = ['token', 'info', 'verify'];
-    const idx = order.indexOf(current);
-    order.forEach((n, i) => {
-      const el = step(n);
+  /** 传 null 表示全部完成 */
+  function setStep(current: (typeof STEPS)[number] | null) {
+    const idx = current ? STEPS.indexOf(current) : STEPS.length;
+    STEPS.forEach((n, i) => {
+      const el = $(`[data-claim-step="${n}"]`);
       el.toggleAttribute('data-done', i < idx);
       el.toggleAttribute('data-current', i === idx);
     });
   }
 
-  // ---------------------------------------------------------------- messages
+  // ---------------------------------------------------------------- 消息
   function clearErrors() {
     form.querySelectorAll<HTMLElement>('[data-claim-error-for]').forEach((el) => {
       el.hidden = true;
       el.textContent = '';
     });
-    form.querySelectorAll('[aria-invalid="true"]').forEach((el) => el.removeAttribute('aria-invalid'));
+    inputs.forEach((i) => i.removeAttribute('aria-invalid'));
     errBox.hidden = true;
     challengeError.hidden = true;
   }
-  function showError(msg: string) {
-    q<HTMLElement>('[data-claim-error-text]').textContent = msg;
-    errBox.hidden = false;
-    announce(msg);
-  }
   function showFieldErrors(fields: unknown): boolean {
     if (!fields || typeof fields !== 'object') return false;
-    let first: HTMLElement | null = null;
+    let first: HTMLInputElement | null = null;
     for (const [k, v] of Object.entries(fields as Record<string, unknown>)) {
-      const slot = form.querySelector<HTMLElement>(`[data-claim-error-for="${CSS.escape(k)}"]`);
+      const slot = errorSlot(k);
       const input = form.elements.namedItem(k);
       if (!slot || !(input instanceof HTMLInputElement)) continue;
       const code = String(v ?? '');
@@ -182,76 +178,110 @@ function setup(root: HTMLElement) {
     const t = e.target as HTMLInputElement;
     if (t.getAttribute('aria-invalid') !== 'true') return;
     t.removeAttribute('aria-invalid');
-    const slot = form.querySelector<HTMLElement>(`[data-claim-error-for="${CSS.escape(t.name)}"]`);
+    const slot = errorSlot(t.name);
     if (slot) slot.hidden = true;
   });
 
-  // ---------------------------------------------------------------- token
-  function showToken(c: Challenge) {
-    tokenCode.textContent = c.token;
-    copyBtn.dataset.copy = c.token;
-    copyBtn.setAttribute('aria-label', `复制认领口令 ${c.token}`);
-    q<HTMLElement>('[data-claim-exp]').textContent = fmtDateTime(c.expiresAt);
-    if (c.address) {
-      const port = typeof c.port === 'number' ? `:${c.port}` : '';
-      q<HTMLElement>('[data-claim-target]').textContent = `${c.address}${port}`;
+  // ---------------------------------------------------------------- 口令
+  /** 展示口令（null 则隐藏）；验证按钮仅在有口令时可用。 */
+  function showToken(c: Claim | null) {
+    tokenBox.hidden = !c;
+    tokenCode.textContent = c?.token ?? '';
+    copyBtn.dataset.copy = c?.token ?? '';
+    copyBtn.setAttribute('aria-label', c ? `复制认领口令 ${c.token}` : '复制认领口令');
+    challengeLabel.textContent = c ? '重新获取口令' : '获取认领口令';
+    verifyBtn.disabled = !c;
+    if (c) {
+      $('[data-claim-exp]').textContent = fmtDateTime(c.expiresAt);
+      if (c.address) $('[data-claim-target]').textContent = `${c.address}${typeof c.port === 'number' ? `:${c.port}` : ''}`;
     }
-    tokenBox.hidden = false;
-    challengeLabel.textContent = '重新获取口令';
-    setStep('info');
+    setStep(c ? 'info' : 'token');
+  }
+  /** 清掉本账号在本服的缓存口令；缓存已归其他身份时不动。 */
+  function dropCache() {
+    const s = load();
+    if (s?.account === account && s.claim?.slug === slug) save({ account });
   }
 
-  function hideToken() {
-    tokenBox.hidden = true;
-    tokenCode.textContent = '';
-    copyBtn.dataset.copy = '';
+  function lock(kind: 'expired' | 'stale', focus = false) {
+    if (done) return;
+    const first = locked === null;
+    locked = kind;
+    root.dataset.session = kind;
+    if (kind === 'expired') dropCache();
+    showToken(null);
+    clearErrors();
+    getBtn.disabled = true;
     verifyBtn.disabled = true;
-    challengeLabel.textContent = '获取认领口令';
-    setStep('token');
+    setReadOnly(true);
+    const stale = kind === 'stale';
+    const msg = stale
+      ? '这个浏览器已切换账号或退出登录，请刷新页面，确认当前账号后再认领。'
+      : '登录已失效，请重新登录后再认领。新的口令会签发给登录后的账号。';
+    $('[data-claim-session-text]').textContent = msg;
+    $('[data-claim-session]').hidden = false;
+    relogin.href = stale ? location.pathname + location.search : root.dataset.loginHref || '/login';
+    $('[data-claim-relogin-label]').textContent = stale ? '刷新页面' : '重新登录';
+    if (focus) setOpen(true, true);
+    if (first || focus) announce(msg);
   }
-  window.addEventListener('storage', (event) => {
-    if (event.key !== STORE || done) return;
-    const latest = readStored(slug);
-    if (latest) showToken(latest);
-    else hideToken();
-    verifyBtn.disabled = busy || !latest;
+
+  /** 与缓存对齐：账号变了就锁定，否则跟随其他标签页签发 / 清除的口令。missingIsStale：记录被删除视为已退出登录。 */
+  function reconcile(s: Saved | null, missingIsStale: boolean) {
+    if (done || locked) return;
+    if (s ? s.account !== account : missingIsStale) return lock('stale');
+    if (!busy) showToken(claimOf(s, account, slug));
+  }
+  window.addEventListener('storage', (e) => {
+    if (e.key === KEY) reconcile(parse(e.newValue), true);
+    else if (e.key === null) reconcile(null, false); // localStorage.clear()
+  });
+  // 往返缓存恢复的页面不会重跑脚本，期间也收不到 storage 事件
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) reconcile(load(), false);
   });
 
   getBtn.addEventListener('click', async () => {
-    if (busy || done) return;
+    if (busy || done || locked) return;
     clearErrors();
     busy = true;
     setBusy(getBtn, true);
     challengeLabel.textContent = '正在获取…';
     verifyBtn.disabled = true;
-    const { status, data } = await post('/api/claim/challenge', { slug });
+    const r = await postJson('/api/claim/challenge', { slug }, options);
     setBusy(getBtn, false);
     busy = false;
-    if (status !== 200 || !data.ok || typeof data.token !== 'string') {
+    if (needsLogin(r)) return lock('expired', true);
+    if (r.data.error === 'account_changed') return lock('stale', true);
+    if (locked) return void (getBtn.disabled = true); // 请求途中身份变了：不展示这次签发的口令
+    const { data } = r;
+    if (r.status !== 200 || !data.ok || typeof data.token !== 'string') {
       challengeLabel.textContent = tokenBox.hidden ? '获取认领口令' : '重新获取口令';
       verifyBtn.disabled = tokenBox.hidden;
-      challengeError.textContent = errorMessage(status, data);
+      challengeError.textContent = errorMessage(r);
       challengeError.hidden = false;
+      announce(challengeError.textContent);
       return;
     }
-    const c: Challenge = {
+    // 写入前再核对一次缓存归属，避免把口令记到已被其他标签页换掉的账号名下
+    const owner = load();
+    if (owner && owner.account !== account) return lock('stale');
+    const c: Claim = {
+      slug,
       token: data.token,
       expiresAt: Number(data.expiresAt) || Date.now() + 30 * 60 * 1000,
       address: typeof data.address === 'string' ? data.address : undefined,
       port: typeof data.port === 'number' ? data.port : undefined,
-      edition: typeof data.edition === 'string' ? data.edition : undefined,
     };
-    writeStored(slug, c);
+    save({ account, claim: c });
     showToken(c);
-    verifyBtn.disabled = false;
     announce(`认领口令 ${c.token} 已生成，请复制后放进服务器 MOTD`);
     tokenCode.closest<HTMLElement>('.cs-well')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
 
-  // ---------------------------------------------------------------- verify
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (busy || done || tokenBox.hidden) return;
+    if (busy || done || locked || tokenBox.hidden) return;
     clearErrors();
     const body: Record<string, string> = { slug };
     for (const k of FIELDS) {
@@ -261,38 +291,41 @@ function setup(root: HTMLElement) {
     busy = true;
     setBusy(verifyBtn, true);
     verifyLabel.textContent = '正在探测并核对口令…';
-    const inputs = form.querySelectorAll<HTMLInputElement>('input');
-    inputs.forEach(i => { i.readOnly = true; });
+    setReadOnly(true);
     getBtn.disabled = true;
     setStep('verify');
     announce('正在探测服务器并核对口令…');
-    const { status, data } = await post('/api/claim/verify', body);
+    const r = await postJson('/api/claim/verify', body, options);
     busy = false;
     setBusy(verifyBtn, false);
-    getBtn.disabled = false;
-    verifyLabel.textContent = '立即探测并完成认领';
-    verifyBtn.disabled = tokenBox.hidden;
-    if (status !== 200 || data.verified_owner !== true || !data.ok) {
-      inputs.forEach(i => { i.readOnly = false; });
-      if (data.reason === 'challenge_missing' || data.reason === 'challenge_mismatch') {
-        writeStored(slug, null);
-        hideToken();
+    verifyLabel.textContent = verifyText;
+    if (needsLogin(r)) return lock('expired', true);
+    if (r.data.error === 'account_changed') return lock('stale', true);
+    const ok = r.status === 200 && r.data.ok && r.data.verified_owner === true;
+    if (locked && !ok) return void (getBtn.disabled = verifyBtn.disabled = true);
+    if (!ok) {
+      getBtn.disabled = false;
+      verifyBtn.disabled = tokenBox.hidden;
+      setReadOnly(false);
+      if (r.data.reason === 'challenge_missing' || r.data.reason === 'challenge_mismatch') {
+        dropCache();
+        showToken(null);
       }
-      const hasField = showFieldErrors(data.fields);
-      showError(errorMessage(status, data));
+      const hasField = showFieldErrors(r.data.fields);
+      const msg = errorMessage(r);
+      $('[data-claim-error-text]').textContent = msg;
+      errBox.hidden = false;
+      announce(msg);
       setStep(hasField ? 'info' : tokenBox.hidden ? 'token' : 'verify');
       if (!hasField) errBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       return;
     }
     done = true;
-    writeStored(slug, null);
-    root.querySelectorAll<HTMLElement>('[data-claim-step]').forEach((el) => {
-      el.setAttribute('data-done', '');
-      el.removeAttribute('data-current');
-    });
+    dropCache();
+    setStep(null);
     verifyBtn.disabled = true;
     getBtn.disabled = true;
-    okBox.hidden = false;
+    $('[data-claim-success]').hidden = false;
     announce('认领成功，正在刷新页面');
     // 刷新后回到页面顶部，让新点亮的「服主已认证」徽章第一眼可见
     window.setTimeout(() => {
@@ -301,13 +334,8 @@ function setup(root: HTMLElement) {
     }, 1200);
   });
 
-  // ---------------------------------------------------------------- restore (刷新后保留口令)
-  const stored = readStored(slug);
-  verifyBtn.disabled = !stored;
-  if (stored) {
-    showToken(stored);
-    setOpen(true);
-  } else if (location.hash === '#claim') {
-    setOpen(true);
-  }
+  // 刷新 / 新标签页恢复本账号在本服的口令
+  const stored = claimOf(load(), account, slug);
+  showToken(stored);
+  if (stored || location.hash === '#claim') setOpen(true);
 }

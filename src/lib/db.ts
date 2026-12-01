@@ -145,13 +145,21 @@ export function claimTarget(slug: string) {
     .get(slug) as (ClaimTarget & { verified_owner: number; owner_user_id: number | null }) | undefined;
 }
 
-/** 在同一写锁内绑定核验过的身份、目标和期限，同时更新认证、非空资料、样本。 */
-export function commitClaim(target: ClaimTarget & { verified_owner: number }, expiresAt: number, patch: ClaimPatch, reading: ProbeReading, ownerId: number | null = null): 'ok' | 'changed' | 'expired' {
+/**
+ * 在同一写锁内绑定核验过的身份、目标、期限和账号，同时更新认证、非空资料、样本。
+ * 必须绑定有效 uid+会话版本：非正整数直接抛错（调用方漏传）；账号已不存在、已吊销或删号后复用 uid 重建（版本不符）
+ * 返回 unauthorized 且不写库。
+ */
+export function commitClaim(target: ClaimTarget & { verified_owner: number }, expiresAt: number, patch: ClaimPatch, reading: ProbeReading,
+  owner: { id: number; sessionVersion: number }): 'ok' | 'changed' | 'expired' | 'unauthorized' {
+  const ownerId = owner?.id, sv = owner?.sessionVersion;
+  if (![ownerId, sv].every(n => typeof n === 'number' && Number.isSafeInteger(n) && n > 0)) throw new TypeError('认领必须绑定已登录账号');
   const d = db();
   d.exec('BEGIN IMMEDIATE');
   try {
     const now = Date.now();
     if (now >= expiresAt) { d.exec('ROLLBACK'); return 'expired'; }
+    if (!d.prepare('SELECT 1 FROM users WHERE id=? AND session_version=?').get(ownerId, sv)) { d.exec('ROLLBACK'); return 'unauthorized'; }
     const updated = d.prepare(`UPDATE servers SET verified_owner=1, owner_user_id=?, updated_at=?,
       summary=COALESCE(?,summary), description=COALESCE(?,description), website_url=COALESCE(?,website_url),
       qq_group=COALESCE(?,qq_group), kook_url=COALESCE(?,kook_url), contact=COALESCE(?,contact)

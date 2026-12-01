@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -12,7 +12,7 @@ const target = '/server/smoke-community?from=smoke';
 // 两条既有评价作为门槛对照；第三条必须由真实用户通过表单提交。
 function fixtures(db) {
   const { lastInsertRowid: server } = db.prepare(`INSERT INTO servers(slug,name,address,status)
-    VALUES ('smoke-community','草原社区','community.invalid','approved')`).run();
+    VALUES ('smoke-community','草原社区','93.184.216.34','approved')`).run();
   for (const n of [1, 2]) {
     const { lastInsertRowid: uid } = db.prepare(`INSERT INTO users(email,nickname,created_at,updated_at)
       VALUES (?,?,?,?)`).run(`fixture${n}@example.invalid`, `邻居${n}`, Date.now(), Date.now());
@@ -28,15 +28,18 @@ async function privatePage(page, url) {
   assert(cache?.includes('private') && cache.includes('no-store'), `${url} 不是私有且不缓存：${cache}`);
 }
 
-async function mutate(page, path, click) {
+async function mutate(page, path, click, status = 200) {
   const [r] = await Promise.all([page.waitForResponse(r => new URL(r.url()).pathname === path && r.request().method() === 'POST'), click()]);
-  assert.equal(r.status(), 200, `${path} 请求失败`);
+  assert.equal(r.status(), status, `${path} 状态不符`);
+  return r;
 }
 
 export async function communitySmoke({ tmp, browser, startServer, stopServer, adminPassword, shots, noOverflow }) {
   const dbPath = join(tmp, 'community.db'), outbox = join(tmp, 'outbox.json');
+  const motd = join(tmp, 'motd.txt');
+  writeFileSync(motd, '欢迎来到草原社区');
   const srv = await startServer({ db: dbPath, preload: new URL('./smoke-mail-preload.mjs', import.meta.url).href,
-    env: { ADMIN_PASSWORD: adminPassword, MAIL_FROM: 'sender@example.invalid', RESEND_API_KEY: 'smoke-not-a-key', SMOKE_OUTBOX: outbox } });
+    env: { ADMIN_PASSWORD: adminPassword, MAIL_FROM: 'sender@example.invalid', RESEND_API_KEY: 'smoke-not-a-key', SMOKE_OUTBOX: outbox, SMOKE_MOTD: motd } });
   let db;
   const contexts = [], errors = [];
   async function newPage() {
@@ -48,11 +51,25 @@ export async function communitySmoke({ tmp, browser, startServer, stopServer, ad
     p.on('pageerror', e => errors.push(e.message));
     return p;
   }
+  async function signIn(p, address) {
+    await p.fill('#login-email', address);
+    await mutate(p, '/api/account/send', () => p.click('[data-login-send]'));
+    const message = JSON.parse(readFileSync(outbox, 'utf8'));
+    unlinkSync(outbox);
+    assert.deepEqual(message.to, [address]);
+    const code = /\b\d{6}\b/.exec(message.text)?.[0];
+    assert(code, '邮件没有六位验证码');
+    await p.fill('#login-code', code);
+    await mutate(p, '/api/account/verify', () => p.click('[data-login-verify]'));
+  }
+  async function setTheme(p, theme) {
+    if (await p.locator('html').getAttribute('data-theme') !== theme) await p.locator('[data-theme-toggle]').click();
+    await p.locator(`html[data-theme="${theme}"]:not(.theme-vt)`).waitFor();
+  }
   async function portraits(p, hook, name) {
     for (const [width, theme] of [[1440, 'light'], [390, 'dark']]) {
       await p.setViewportSize({ width, height: 960 });
-      if (await p.locator('html').getAttribute('data-theme') !== theme) await p.locator('[data-theme-toggle]').click();
-      await p.locator(`html[data-theme="${theme}"]:not(.theme-vt)`).waitFor();
+      await setTheme(p, theme);
       await noOverflow(p, `${name} ${width}`);
       await p.locator(hook).screenshot({ path: join(shots, `smoke-community-${name}-${width}-${theme}.png`) });
     }
@@ -69,18 +86,20 @@ export async function communitySmoke({ tmp, browser, startServer, stopServer, ad
     assert.equal(await player.locator('[data-reviews-average], [data-reply-toggle], form[data-review-form]').count(), 0);
     assert.equal(await player.locator('[data-helpful-login]').count(), 2);
     await player.locator('[data-reviews-cold]').waitFor();
-    await player.locator('[data-like-login]').click();
-    assert.equal(new URL(player.url()).searchParams.get('returnTo'), target);
+    assert.equal(await player.locator('[data-claim-form], [data-claim-action]').count(), 0, '未登录详情不应输出认领表单或操作按钮');
+    for (const action of ['challenge', 'verify']) {
+      const r = await guest.request.post(`${srv.base}/api/claim/${action}`, { headers: { origin: srv.base }, data: { slug: 'smoke-community' } });
+      assert.equal(r.status(), 401, `未登录 ${action}`);
+    }
+    assert.equal(new URL(await player.locator('[data-like-login]').getAttribute('href'), url).searchParams.get('returnTo'), target);
+    await player.locator('[data-claim-login]').click();
+    const login = new URL(player.url());
+    assert.equal(login.pathname, '/login');
+    const claimReturn = new URL(login.searchParams.get('returnTo'), srv.base);
+    assert.equal(claimReturn.href, url);
     await privatePage(player, player.url());
     await portraits(player, '[data-login-page]', 'login');
-    await player.fill('#login-email', email);
-    await mutate(player, '/api/account/send', () => player.click('[data-login-send]'));
-    const message = JSON.parse(readFileSync(outbox, 'utf8'));
-    assert.deepEqual(message.to, [email]);
-    const code = /\b\d{6}\b/.exec(message.text)?.[0];
-    assert(code, '邮件没有六位验证码');
-    await player.fill('#login-code', code);
-    await mutate(player, '/api/account/verify', () => player.click('[data-login-verify]'));
+    await signIn(player, email);
     await player.waitForURL(url);
     await player.click('[data-account-toggle]');
     await player.click('[data-account-nickname]');
@@ -91,6 +110,23 @@ export async function communitySmoke({ tmp, browser, startServer, stopServer, ad
     await player.waitForURL(url);
     await privatePage(player, url);
     assert.equal(await player.locator('[data-account-name]').textContent(), nickname);
+
+    // 旧标签仍显示 A；同一浏览器在另一个标签登录 B、返回首页（不会挂载认领面板）。
+    const stale = await newPage();
+    await stale.context().addCookies(await player.context().cookies());
+    await privatePage(stale, url);
+    await stale.click('[data-claim-toggle]');
+    await stale.context().clearCookies();
+    const switcher = await stale.context().newPage();
+    await switcher.goto(srv.base + '/login?returnTo=/');
+    await signIn(switcher, 'other@example.invalid');
+    await switcher.waitForURL(srv.base + '/');
+    const changed = await mutate(stale, '/api/claim/challenge', () => stale.click('[data-claim-action=challenge]'), 409);
+    assert.equal((await changed.json()).error, 'account_changed');
+    await stale.locator('[data-claim-relogin]').filter({ hasText: '刷新页面' }).waitFor();
+    assert.ok(await stale.locator('[data-claim-action=verify]').isDisabled());
+    await switcher.close();
+    await stale.close();
 
     for (const [active, count] of [[true, '1'], [false, '0']]) {
       await mutate(player, '/api/community/like', () => player.click('button[data-like]'));
@@ -107,8 +143,55 @@ export async function communitySmoke({ tmp, browser, startServer, stopServer, ad
     await player.reload();
     assert.equal(await fixture.locator('[data-helpful][aria-pressed=true] [data-helpful-count]').textContent(), '1');
     assert.equal(await player.locator('[data-reply-toggle]').count(), 0);
-    assert.equal(db.prepare(`UPDATE servers SET verified_owner=1,owner_user_id=(SELECT id FROM users WHERE email=?) WHERE slug='smoke-community'`).run(email).changes, 1);
-    await player.reload();
+    await player.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: srv.base });
+    const card = player.locator('[data-owner-claim]');
+    const panel = card.locator('[data-claim-panel]');
+    const tokenCode = panel.locator('[data-claim-token-code]');
+    const summary = panel.locator('input[name=summary]');
+    const verify = () => panel.locator('[data-claim-action=verify]').click();
+    for (const width of [390, 1440]) {
+      await player.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      if (await panel.isHidden()) await card.locator('[data-claim-toggle]').click();
+      const issue = await mutate(player, '/api/claim/challenge', () => panel.locator('[data-claim-action=challenge]').click());
+      const { token, expiresAt } = await issue.json();
+      assert.match(token, /^MP-[A-HJ-NP-Z2-9]{8}$/);
+      assert.ok(expiresAt > Date.now());
+      await tokenCode.filter({ hasText: token }).waitFor();
+      assert.match(await panel.locator('[data-claim-exp]').innerText(), /\d/);
+      await panel.locator('[data-claim-copy]').click();
+      await player.waitForFunction(async want => await navigator.clipboard.readText() === want, token);
+      for (const theme of ['light', 'dark']) {
+        await setTheme(player, theme);
+        await noOverflow(player, `${width} ${theme} 认领面板`);
+        await card.screenshot({ path: join(shots, `smoke-community-claim-${width}-${theme}.png`) });
+      }
+      if (width === 390) {
+        // 只让挑战 cookie 过期，保留邮箱会话；仍显示的明文口令不是认领凭据。
+        const ctx = player.context();
+        const proof = (await ctx.cookies(`${srv.base}/api/claim/verify`)).find(c => c.name === 'mcsl_owner_claim');
+        assert.ok(proof?.httpOnly, '挑战必须由服务端签发');
+        await ctx.addCookies([{ ...proof, expires: Math.floor(Date.now() / 1000) - 1 }]);
+        await summary.fill('失效后保留简介');
+        const expired = await mutate(player, '/api/claim/verify', verify, 422);
+        assert.equal((await expired.json()).reason, 'challenge_missing');
+        await panel.locator('[data-claim-error-text]').filter({ hasText: '重新获取' }).waitFor();
+        assert.ok(await tokenCode.isHidden() && await panel.locator('[data-claim-action=verify]').isDisabled());
+        assert.equal(await summary.inputValue(), '失效后保留简介');
+      } else {
+        await summary.fill('真实认领写入简介');
+        const denied = await mutate(player, '/api/claim/verify', verify, 422);
+        assert.equal((await denied.json()).reason, 'token_not_found');
+        assert.equal(db.prepare('SELECT owner_user_id FROM servers').get().owner_user_id, null);
+        assert.equal(await summary.inputValue(), '真实认领写入简介');
+        writeFileSync(motd, `${token} 欢迎来到草原社区`);
+        await mutate(player, '/api/claim/verify', verify);
+      }
+    }
+    const owner = db.prepare('SELECT s.verified_owner,s.summary,u.email FROM servers s JOIN users u ON u.id=s.owner_user_id').get();
+    assert.deepEqual({ ...owner }, { verified_owner: 1, summary: '真实认领写入简介', email });
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM server_samples WHERE online=1 AND players_online=7').get().n, 1);
+    await player.locator('[data-badge="verified"]').first().waitFor();
+    assert.equal(await player.locator('[data-claim-form], [data-claim-login]').count(), 0);
     await fixture.locator('[data-reply-toggle]').click();
     await fixture.locator('textarea').fill(reply);
     await fixture.locator('[data-reply-form] button[type=submit]').click();
@@ -128,6 +211,18 @@ export async function communitySmoke({ tmp, browser, startServer, stopServer, ad
     }
     await publicView(true);
     await portraits(guest, '[data-reviews]', 'reviews');
+    // community-only 也交付本次构建的首页/详情，不依赖全量测试或旧截图。
+    for (const [name, path] of [['home', '/'], ['detail', target]]) {
+      await privatePage(guest, srv.base + path);
+      for (const width of [390, 1440]) {
+        await guest.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+        for (const theme of ['light', 'dark']) {
+          await setTheme(guest, theme);
+          await noOverflow(guest, `${name} ${width} ${theme}`);
+          await guest.screenshot({ path: join(shots, `smoke-community-${name}-${width}-${theme}.png`), fullPage: true });
+        }
+      }
+    }
 
     await privatePage(admin, srv.base + '/admin');
     await admin.fill('#a-pw', adminPassword);

@@ -1,7 +1,7 @@
 // 普通用户会话：签名 HttpOnly cookie（用户 id + session_version），每次读取都回库核对 session_version，
 // 退出或改版本号即让该用户所有已签发会话失效。昵称修改、退出接口也在这里。
 import type { APIContext, AstroCookies } from 'astro';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { isSecureRequest, type CookieJar } from './auth.ts';
 import { db as defaultDb } from './db.ts';
@@ -34,6 +34,8 @@ export interface CurrentUser {
   nickname: string;
   createdAt: number;
   lastLoginAt: number | null;
+  /** 内部只读值（不可枚举，不随展开/JSON 输出）：供认领绑定 UID+版本，不能单独用于授权。 */
+  readonly sessionVersion: number;
 }
 
 interface UserSessionPayload {
@@ -71,13 +73,14 @@ export function currentUser(cookies: CookieJar, deps: UserAuthDeps = {}): Curren
   if (!s) return null;
   const row = db().prepare('SELECT id,email,nickname,session_version,created_at,last_login_at FROM users WHERE id=?').get(s.uid);
   if (!row || Number(row.session_version) !== s.sv) return null;
-  return {
+  const user = {
     id: Number(row.id),
     email: String(row.email),
     nickname: String(row.nickname),
     createdAt: Number(row.created_at),
     lastLoginAt: row.last_login_at == null ? null : Number(row.last_login_at),
   };
+  return Object.defineProperty(user, 'sessionVersion', { value: s.sv, enumerable: false, writable: false }) as CurrentUser;
 }
 
 export function userCookieOptions(secure: boolean) {
@@ -97,6 +100,12 @@ function defaultNickname(email: string): string {
 }
 
 /**
+ * 新邮箱账号的初始会话版本：密码学随机的大正整数而非固定 1，
+ * 使删号后复用同一 uid 的新号不会认可旧号残留的会话或认领口令。老账号保留原版本。
+ */
+const initialSessionVersion = () => randomInt(2 ** 40, 2 ** 47);
+
+/**
  * 按已验证邮箱找到或创建用户并记录登录时间。调用方必须已持有 SQLite 写锁（BEGIN IMMEDIATE）。
  * 已有同邮箱用户但缺邮箱身份时补绑身份（邮箱已由验证码证明归属）。
  */
@@ -106,9 +115,10 @@ export function findOrCreateEmailUser(d: DatabaseSync, email: string, now: numbe
   if (!row) {
     row = d.prepare('SELECT id,session_version FROM users WHERE email=? ORDER BY id LIMIT 1').get(email);
     if (!row) {
+      const sv = initialSessionVersion();
       const { lastInsertRowid } = d.prepare(`INSERT INTO users(email,nickname,session_version,created_at,updated_at,last_login_at)
-        VALUES (?,?,1,?,?,?)`).run(email, defaultNickname(email), now, now, now);
-      row = { id: Number(lastInsertRowid), session_version: 1 };
+        VALUES (?,?,?,?,?,?)`).run(email, defaultNickname(email), sv, now, now, now);
+      row = { id: Number(lastInsertRowid), session_version: sv };
     }
     d.prepare("INSERT INTO user_identities(user_id,provider,provider_uid,created_at) VALUES (?,'email',?,?)").run(row.id, email, now);
   }
