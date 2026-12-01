@@ -173,8 +173,9 @@ export const userAuthLimiters = {
 export async function handleNickname(ctx: AccountContext, deps: UserAuthDeps = {}): Promise<Response> {
   const { db, env, now } = resolveDeps(deps);
   if (!isSameOrigin(ctx.request, env)) return forbiddenOrigin();
+  const unauthorized = () => jsonError(401, 'unauthorized', { message: '请先登录。' });
   const user = currentUser(ctx.cookies, deps);
-  if (!user) return jsonError(401, 'unauthorized', { message: '请先登录。' });
+  if (!user) return unauthorized();
   const rl = userAuthLimiters.nickname.hit(`u${user.id}`, now());
   if (!rl.ok) return tooMany(rl, '昵称修改太频繁，请稍后再试。');
   const body = await readJsonBody(ctx.request, 1024);
@@ -183,7 +184,11 @@ export async function handleNickname(ctx: AccountContext, deps: UserAuthDeps = {
   if (!nick.ok) {
     return jsonError(400, 'invalid_nickname', { message: `昵称需为 ${NICKNAME_MIN}–${NICKNAME_MAX} 个字符，只能包含文字、数字、空格和 _-·.` });
   }
-  db().prepare('UPDATE users SET nickname=?,updated_at=? WHERE id=?').run(nick.value, now(), user.id);
+  const current = currentUser(ctx.cookies, deps);
+  if (current?.id !== user.id || current.sessionVersion !== user.sessionVersion) return unauthorized();
+  const updated = db().prepare('UPDATE users SET nickname=?,updated_at=? WHERE id=? AND session_version=?')
+    .run(nick.value, now(), user.id, user.sessionVersion);
+  if (!updated.changes) return unauthorized();
   return json({ ok: true, nickname: nick.value });
 }
 

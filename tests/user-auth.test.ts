@@ -81,6 +81,25 @@ const versionOf = (id?: number) => Number((id === undefined ? sql.prepare('SELEC
   : sql.prepare('SELECT session_version v FROM users WHERE id=?').get(id))!.v);
 const jar = (token?: string) => ({ get: (name: string) => (name === USER_COOKIE && token ? { value: token } : undefined) });
 
+for (const change of ['过期', '吊销', '复用 UID'] as const) {
+  test(`昵称：读体期间${change}不写库`, async () => {
+    const cookie = await login();
+    const ctx = ctxFor('nickname', { nickname: '新的昵称' }, { cookie });
+    const pending = handleNickname(ctx, deps()); // 已完成首次认证，正在等待读体。
+    if (change === '过期') clock += USER_SESSION_TTL_MS + 1;
+    else if (change === '吊销') sql.exec('UPDATE users SET session_version=session_version+1');
+    else {
+      const { id } = currentUser(jar(cookie), deps())!;
+      sql.exec('DELETE FROM users');
+      sql.prepare("INSERT INTO users(id,email,nickname,session_version,created_at,updated_at) VALUES (?,'new@example.test','新号',2,0,0)").run(id);
+    }
+    const before = sql.prepare('SELECT nickname,updated_at FROM users').get();
+    const res = await pending;
+    expectError({ res, body: await res.json() }, 401, 'unauthorized');
+    assert.deepEqual(sql.prepare('SELECT nickname,updated_at FROM users').get(), before);
+  });
+}
+
 test('邮箱规范化与验证码生成/哈希', () => {
   assert.equal(normalizeEmail('  Player@Example.COM '), 'player@example.com');
   for (const bad of ['', 'no-at', 'a@b', 'a b@example.com', 'a@example.com\r\nBcc: x@y.z', `${'a'.repeat(65)}@example.com`, 42, null]) {

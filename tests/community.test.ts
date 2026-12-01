@@ -40,13 +40,15 @@ function review(server: number, user: number, rating: number, at: number, status
     VALUES (?,?,?,?,?,?,?)`).run(server, user, rating, `第 ${at} 条真实评价内容`, status, at, at).lastInsertRowid);
 }
 
-async function call(action: string, opts: { user?: SessionUser; fields?: Record<string, unknown>; raw?: string;
-  headers?: Record<string, string> } = {}) {
+async function call(action: string, opts: { user?: { id: number } | null; fields?: Record<string, unknown>; raw?: string;
+  headers?: Record<string, string>; onBody?: () => void; resolveUser?: () => SessionUser } = {}) {
+  const text = opts.raw ?? JSON.stringify({ slug: 'demo', ...opts.fields });
+  const body = opts.onBody ? new ReadableStream({ pull(c) { opts.onBody!(); c.enqueue(new TextEncoder().encode(text)); c.close(); } }, { highWaterMark: 0 }) : text;
   const request = new Request(`${origin}/api/community/${action}`, { method: 'POST',
     headers: { origin, 'content-type': 'application/json', ...opts.headers },
-    body: opts.raw ?? JSON.stringify({ slug: 'demo', ...opts.fields }) });
+    body, ...(opts.onBody && { duplex: 'half' }) });
   const user = 'user' in opts ? opts.user : { id: ALICE };
-  const res = await handleCommunity({ request }, action, () => user);
+  const res = await handleCommunity({ request }, action, opts.resolveUser ?? (() => user && { ...user, sessionVersion: 1 }));
   return { res, body: await res.json() };
 }
 async function expect(p: ReturnType<typeof call>, status: number, error?: string) {
@@ -72,12 +74,33 @@ test('未登录、无效身份、跨源和未知动作一律拒绝且不写库',
     await expect(call(action, { fields: okFields[action], headers: { origin: 'https://evil.test' } }), 403, 'forbidden_origin');
     await expect(call(action, { fields: okFields[action], headers: { 'sec-fetch-site': 'cross-site' } }), 403, 'forbidden_origin');
     const noOrigin = new Request(`${origin}/api/community/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    assert.equal((await handleCommunity({ request: noOrigin }, action, () => ({ id: ALICE }))).status, 403);
+    assert.equal((await handleCommunity({ request: noOrigin }, action, () => ({ id: ALICE, sessionVersion: 1 }))).status, 403);
   }
   for (const bad of ['unknown', undefined, 'LIKE', '__proto__']) {
     const request = new Request(`${origin}/api/community/x`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' });
     assert.equal((await handleCommunity({ request }, bad, () => assert.fail('未知动作不应解析身份'))).status, 404);
   }
+  assert.deepEqual(tables(), before);
+});
+
+for (const action of actions) {
+  test(`${action}：读体期间会话失效或同 UID 换成新版本，不写库`, async () => {
+    const reviewId = review(1, BOB, 4, 1);
+    const before = tables();
+    for (const next of [null, { id: OWNER, sessionVersion: 2 }]) {
+      let session: SessionUser = { id: OWNER, sessionVersion: 1 };
+      await expect(call(action, { fields: { ...okFields[action], reviewId }, resolveUser: () => session,
+        onBody: () => { session = next; } }), 401, 'login_required');
+      assert.deepEqual(tables(), before);
+    }
+  });
+}
+
+test('社区写事务不接受已换版本的同 UID 账号', async () => {
+  const before = tables();
+  await expect(call('like', { fields: okFields.like, onBody: () => {
+    sql.prepare('UPDATE users SET session_version=session_version+1 WHERE id=?').run(ALICE);
+  } }), 401, 'login_required');
   assert.deepEqual(tables(), before);
 });
 
