@@ -1,7 +1,7 @@
 // 投稿与管理员写操作（全部参数化 SQL；列名只来自白名单）。
 import { db, getServer, listServers } from './db.ts';
 import type { Edition, Server, Status } from './model.ts';
-import { matchesTopic, topics } from './topics.ts';
+import { matchingTopics } from './topics.ts';
 import { slugBase, STATUSES, type AdminPatch, type ServerFields } from './validation.ts';
 
 export const MAX_PENDING_PER_IP = 3;
@@ -164,7 +164,8 @@ export function updateServer(id: number, patch: AdminPatch, now = Date.now()): U
       // Once a member leaves, its updated_at is no longer part of that public list's MAX.
       const before = { edition: cur.edition, tags: JSON.parse(cur.tags) as string[] };
       const after = { edition: next.edition, tags: patch.tags ?? before.tags };
-      const removed = topics.filter(t => matchesTopic(t, before) && (next.status !== 'approved' || !matchesTopic(t, after))).map(t => t.path);
+      const retained = new Set(next.status === 'approved' ? matchingTopics(after) : []);
+      const removed = matchingTopics(before).filter(t => !retained.has(t)).map(t => t.path);
       if (next.status !== 'approved') removed.push('/');
       const stamp = d.prepare(`INSERT INTO directory_removals VALUES (?, ?) ON CONFLICT(path)
         DO UPDATE SET changed_at = MAX(changed_at, excluded.changed_at)`);

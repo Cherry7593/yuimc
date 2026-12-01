@@ -32,6 +32,11 @@ export const topics: readonly Topic[] = [
   ...editions.map(([slug, label, desc]) => topic('edition', slug, label, desc)),
 ];
 export const findTopic = (kind: Topic['kind'], slug: string) => topics.find(t => t.kind === kind && t.slug === slug);
-export function matchesTopic(t: Topic, s: Pick<Server, 'edition' | 'tags'>): boolean {
-  return t.kind === 'edition' ? s.edition === t.slug : chipsOf(s.tags, s.edition).includes(t.label);
+type TopicEntry = Pick<Server, 'edition' | 'tags'>;
+export function matchesTopic(t: Topic, s: TopicEntry, chips?: readonly string[]): boolean {
+  return t.kind === 'edition' ? s.edition === t.slug : (chips ?? chipsOf(s.tags, s.edition)).includes(t.label);
+}
+export function matchingTopics(s: TopicEntry): Topic[] {
+  const chips = chipsOf(s.tags, s.edition);
+  return topics.filter(t => matchesTopic(t, s, chips));
 }

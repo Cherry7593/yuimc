@@ -5,7 +5,7 @@ import { db } from '../src/lib/db.ts';
 import { updateServer } from '../src/lib/actions.ts';
 import { GET as sitemap } from '../src/pages/sitemap.xml.ts';
 import { TAG_CHIPS } from '../src/components/filters.ts';
-import { findTopic, matchesTopic, topics } from '../src/lib/topics.ts';
+import { findTopic, matchesTopic, matchingTopics, topics } from '../src/lib/topics.ts';
 
 describe('public SEO topics', () => {
   it('has one stable landing page per Finder chip and edition, including distinct crossplay URLs', () => {
@@ -23,6 +23,15 @@ describe('public SEO topics', () => {
     assert(matchesTopic(findTopic('tag', 'crossplay')!, { edition: 'crossplay', tags: [] }));
     assert(!matchesTopic(findTopic('tag', 'skyblock')!, s));
   });
+  it('reads tags once for all memberships and never for a single edition', () => {
+    let reads = 0;
+    const entry = { edition: 'java' as const, get tags() { reads++; return ['Vanilla', 'Geyser']; } };
+    assert(matchesTopic(findTopic('edition', 'java')!, entry));
+    assert.equal(reads, 0);
+    const members = matchingTopics(entry);
+    assert.deepEqual(members.map(t => t.path), ['/tag/survival', '/tag/crossplay', '/edition/java']);
+    assert.equal(reads, 1);
+  });
   it('retains real lastmod when the last server leaves a list, without publishing its detail', async () => {
     process.env.DB_PATH = ':memory:';
     const d = db();
@@ -33,6 +42,13 @@ describe('public SEO topics', () => {
       const xml = await (await sitemap({} as Parameters<typeof sitemap>[0])).text();
       assert.match(xml, /\/tag\/survival<\/loc><lastmod>2025-01-11<\/lastmod>/);
       for (const path of ['/', '/tag/redstone', '/edition/java']) assert(xml.includes(`${path}</loc><lastmod>2025-01-12</lastmod>`));
+      const insert = d.prepare(`INSERT INTO servers(slug,name,address,status,tags,updated_at) VALUES (?, '示例', ?, 'approved', '["生电"]', ?)`);
+      insert.run('z-last', 'one.example', Date.UTC(2025, 0, 13));
+      insert.run('a first', 'two.example', Date.UTC(2025, 0, 9));
+      const updatedXml = await (await sitemap({} as Parameters<typeof sitemap>[0])).text();
+      const paths = [...updatedXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => new URL(m[1]).pathname);
+      assert.deepEqual(paths, ['/', '/submit', ...topics.map(t => t.path), '/server/z-last', '/server/a%20first']);
+      for (const path of ['/', '/tag/redstone', '/edition/java']) assert(updatedXml.includes(`${path}</loc><lastmod>2025-01-13</lastmod>`));
       assert(!xml.includes('/server/solo'));
     } finally { d.close(); }
   });
