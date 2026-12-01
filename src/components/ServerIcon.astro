@@ -1,8 +1,9 @@
 ---
 /**
- * 64×64 server icon. Real favicon (data:image/png from the probe) is drawn pixel-sharp;
- * otherwise a deterministic geometric placeholder: mirrored 8×8 pixel field in a per-server
- * hue, a plate (square / diamond / notched) and the first character of the name.
+ * Server icon. Real favicon (data:image/png from the probe) is drawn pixel-sharp in a rounded
+ * frame; otherwise a deterministic soft placeholder: a pastel rounded block in a per-server hue,
+ * a faint mirrored pixel texture and the first character of the name. Colours come from CSS
+ * (hue in --h) so the placeholder follows the light / dark theme.
  */
 import { hash32 } from './format.ts';
 
@@ -18,25 +19,15 @@ const { name, slug, icon, size = 64, class: cls } = Astro.props;
 const DATA_IMG = /^data:image\/(png|webp|jpeg|gif);base64,[A-Za-z0-9+/]+=*$/;
 const src = icon && icon.length < 200_000 && DATA_IMG.test(icon) ? icon : null;
 
-const PALETTE: [string, string][] = [
-  ['#4fe0a6', '#0d1d18'], // emerald
-  ['#79c6e6', '#0c1820'], // sky
-  ['#f4bb4a', '#1d170b'], // amber
-  ['#ff8a7a', '#1f1110'], // coral
-  ['#b49cff', '#16122a'], // violet
-  ['#9bd65f', '#131c0c'], // moss
-  ['#5fd6d0', '#0b1c1c'], // teal
-  ['#f28dc0', '#1e1018'], // rose
-];
-
+// grass, sky, amber, coral, violet, teal, rose, moss
+const HUES = [145, 205, 38, 14, 262, 176, 335, 88];
 const h = hash32(slug || name);
-const [fg, bg] = PALETTE[h % PALETTE.length]!;
-const plate = (h >>> 3) % 3; // 0 square, 1 diamond, 2 notched
+const hue = HUES[h % HUES.length]!;
 const initial = (Array.from(name.trim())[0] ?? '?').toUpperCase();
 const latin = /^[\x20-\x7e]$/.test(initial);
 
-// mirrored 8×8 field (4 random columns × 8 rows), denser at the edges
-const cells: { x: number; y: number; o: number }[] = [];
+// mirrored 8×8 texture (4 random columns × 8 rows), mostly along the edges
+const cells: { x: number; y: number }[] = [];
 let seed = h || 1;
 const rnd = () => {
   seed ^= seed << 13;
@@ -46,11 +37,8 @@ const rnd = () => {
 };
 for (let y = 0; y < 8; y++) {
   for (let x = 0; x < 4; x++) {
-    const edge = x === 0 || y === 0 || y === 7 ? 0.62 : 0.42;
-    if (rnd() < edge) {
-      const o = 0.1 + rnd() * 0.22;
-      cells.push({ x, y, o }, { x: 7 - x, y, o });
-    }
+    const edge = x === 0 || y === 0 || y === 7 ? 0.55 : 0.12;
+    if (rnd() < edge) cells.push({ x, y }, { x: 7 - x, y });
   }
 }
 ---
@@ -59,23 +47,29 @@ for (let y = 0; y < 8; y++) {
   src ? (
     <img class:list={['srv-icon', 'is-real', cls]} src={src} width={size} height={size} alt="" decoding="async" loading="lazy" data-server-icon="real" />
   ) : (
-    <svg class:list={['srv-icon', 'is-generated', cls]} width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false" data-server-icon="generated">
-      <rect width="64" height="64" fill={bg} />
+    <svg
+      class:list={['srv-icon', 'is-generated', cls]}
+      style={`--h:${hue}`}
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      aria-hidden="true"
+      focusable="false"
+      data-server-icon="generated"
+    >
+      <rect class="ph-bg" width="64" height="64" rx="14" />
       {cells.map((c) => (
-        <rect x={c.x * 8} y={c.y * 8} width="8" height="8" fill={fg} fill-opacity={c.o.toFixed(2)} />
+        <rect class="ph-px" x={c.x * 8} y={c.y * 8} width="8" height="8" />
       ))}
-      {plate === 0 && <rect x="14" y="14" width="36" height="36" fill={bg} stroke={fg} stroke-opacity=".55" stroke-width="2" />}
-      {plate === 1 && <path d="M32 8 56 32 32 56 8 32Z" fill={bg} stroke={fg} stroke-opacity=".55" stroke-width="2" />}
-      {plate === 2 && <path d="M22 12h20v4h6v6h4v20h-4v6h-6v4H22v-4h-6v-6h-4V22h4v-6h6Z" fill={bg} stroke={fg} stroke-opacity=".55" stroke-width="2" />}
-      <rect x="0.5" y="0.5" width="63" height="63" fill="none" stroke="#ffffff" stroke-opacity=".06" />
+      <rect class="ph-plate" x="14" y="14" width="36" height="36" rx="9" />
       <text
+        class="ph-fg"
         x="32"
         y="33"
         text-anchor="middle"
         dominant-baseline="central"
-        fill={fg}
-        font-size={latin ? 26 : 22}
-        font-weight="700"
+        font-size={latin ? 22 : 19}
+        font-weight="750"
         style={`font-family:${latin ? 'var(--mono)' : 'var(--sans)'}`}
       >
         {initial}
@@ -88,9 +82,17 @@ for (let y = 0; y < 8; y++) {
   .srv-icon {
     display: block;
     flex: none;
-    border-radius: 8px;
-    box-shadow: 0 0 0 1px var(--ink-700), 0 8px 18px -10px rgb(0 0 0 / 0.9);
-    background: var(--ink-950);
+    border-radius: 22%;
+    box-shadow: 0 0 0 1px var(--line);
+    background: var(--sunken);
   }
   .srv-icon.is-real { image-rendering: pixelated; image-rendering: crisp-edges; image-rendering: pixelated; object-fit: cover; }
+  .ph-bg { fill: hsl(var(--h) 70% 93%); }
+  .ph-px { fill: hsl(var(--h) 55% 50%); fill-opacity: 0.1; }
+  .ph-plate { fill: hsl(var(--h) 80% 98%); stroke: hsl(var(--h) 45% 60%); stroke-opacity: 0.35; stroke-width: 1.5; }
+  .ph-fg { fill: hsl(var(--h) 55% 32%); }
+  :global(:root[data-theme='dark']) .ph-bg { fill: hsl(var(--h) 22% 19%); }
+  :global(:root[data-theme='dark']) .ph-px { fill: hsl(var(--h) 60% 65%); fill-opacity: 0.08; }
+  :global(:root[data-theme='dark']) .ph-plate { fill: hsl(var(--h) 20% 24%); stroke: hsl(var(--h) 50% 60%); stroke-opacity: 0.3; }
+  :global(:root[data-theme='dark']) .ph-fg { fill: hsl(var(--h) 70% 74%); }
 </style>

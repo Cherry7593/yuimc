@@ -30,9 +30,15 @@ try {
       }
     }
     d.exec('COMMIT');
+    // Synthetic, clearly labelled demo MOTDs on two of every three servers (the rest keep none),
+    // using light Minecraft colours so both themes' MOTD rendering can be previewed.
+    const demoMotd=(id)=>id%3===0?[]:[
+      {text:'✦ ',color:'gold'},{text:'演示 MOTD',color:id%2?'aqua':'yellow',bold:true},{text:' · ',color:'dark_gray'},{text:'本地预览数据',color:'white'},
+      {text:'\n',color:'gray'},{text:'仅用于展示彩色渲染，',color:'gray'},{text:'不是真实服务器读数',color:'green'},
+    ];
     for(const {id} of rows) {
       const last=d.prepare('SELECT * FROM server_samples WHERE server_id=? ORDER BY sampled_at DESC LIMIT 1').get(id);
-      recordSample(id,{online:Boolean(last.online),playersOnline:last.players_online,playersMax:last.players_max,latencyMs:last.latency_ms,version:null,motd:[],icon:null},end);
+      recordSample(id,{online:Boolean(last.online),playersOnline:last.players_online,playersMax:last.players_max,latencyMs:last.latency_ms,version:null,motd:last.online?demoMotd(id):[],icon:null},end);
     }
     d.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   } finally { d.close(); }

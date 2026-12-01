@@ -1,0 +1,62 @@
+/**
+ * Light / dark theme switch. The first paint is handled by the inline script in Base.astro
+ * (reads localStorage "mp-theme", default light); this module wires every [data-theme-toggle]
+ * button, persists the choice and keeps aria-pressed, the label and <meta name=theme-color> in sync.
+ */
+import { announce } from './copy.client.ts';
+
+export type Theme = 'light' | 'dark';
+export const THEME_KEY = 'mp-theme';
+const THEME_COLOR: Record<Theme, string> = { light: '#ffffff', dark: '#16181c' };
+
+export const currentTheme = (): Theme => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+
+function sync(theme: Theme) {
+  document.querySelector('meta[data-theme-color]')?.setAttribute('content', THEME_COLOR[theme]);
+  document.querySelectorAll<HTMLButtonElement>('[data-theme-toggle]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(theme === 'dark'));
+    btn.title = theme === 'dark' ? '切换到浅色模式' : '切换到深色模式';
+  });
+}
+
+export function setTheme(theme: Theme) {
+  const root = document.documentElement;
+  const apply = () => {
+    root.dataset.theme = theme;
+    sync(theme);
+  };
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    /* private mode: the choice lasts for this page only */
+  }
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+  if (!reduce && typeof doc.startViewTransition === 'function') {
+    root.classList.add('theme-vt');
+    doc
+      .startViewTransition(apply)
+      .finished.catch(() => {})
+      .finally(() => root.classList.remove('theme-vt'));
+  } else {
+    apply();
+  }
+}
+
+export function initTheme() {
+  sync(currentTheme());
+  document.addEventListener('click', (e) => {
+    const btn = (e.target as Element | null)?.closest?.('[data-theme-toggle]');
+    if (!btn) return;
+    const next: Theme = currentTheme() === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    announce(next === 'dark' ? '已切换到深色模式' : '已切换到浅色模式');
+  });
+  // another tab changed the theme
+  addEventListener('storage', (e) => {
+    if (e.key !== THEME_KEY) return;
+    const t: Theme = e.newValue === 'dark' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+    sync(t);
+  });
+}

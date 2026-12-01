@@ -20,11 +20,11 @@ const locales = [
 <Base title="提交服务器" description="把你的 Minecraft 服务器提交到目录：实时探测预览 MOTD 与在线人数，可选验证服主身份，人工审核后上架。">
   <div class="shell page">
     <header class="page-head">
-      <p class="eyebrow">Submit · 收录申请</p>
+      <p class="page-kicker"><Icon name="plus" size={13} />收录申请 · 免费 · 人工审核</p>
       <h1>提交你的服务器</h1>
       <p class="lede">
         先输入地址预览探测结果，再填写资料。无需注册账号，离线也可以提交人工审核；
-        完成服主验证的服务器会带上 <span class="badge badge-verified"><Icon name="shield" size={12} />已验证</span> 标记。
+        完成服主验证的服务器会带上 <span class="badge badge-verified"><Icon name="check-circle" size={12} />已验服主</span> 标记。
       </p>
       <ol class="steps" aria-label="提交步骤">
         <li data-step="probe"><span class="num">01</span>探测</li>
@@ -40,7 +40,7 @@ const locales = [
       </div>
     </noscript>
 
-    <form class="layout" id="submit-form" novalidate data-requires-js>
+    <form class="layout" id="submit-form" method="post" novalidate data-requires-js>
       <!-- 01 探测 -->
       <section class="module probe" aria-labelledby="m-probe">
         <div class="module-head">
@@ -289,15 +289,30 @@ const locales = [
 </Base>
 
 <style>
-  .page { padding-block: 2.5rem 1rem; }
-  .page-head { display: grid; gap: 0.75rem; margin-bottom: 2rem; }
-  .page-head h1 { font-size: clamp(1.75rem, 1.2rem + 2vw, 2.4rem); line-height: 1.25; font-weight: 700; }
+  .page { padding-block: 2rem 1rem; }
+  @media (min-width: 768px) { .page { padding-block: 2.5rem 1rem; } }
+  .page-head { display: grid; gap: 0.75rem; margin-bottom: 1.75rem; }
+  .page-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    width: fit-content;
+    min-height: 1.85rem;
+    padding: 0 0.8rem;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--brand-line);
+    background: var(--brand-soft);
+    color: var(--brand-fg);
+    font-size: 0.78rem;
+    font-weight: 650;
+  }
+  .page-head h1 { font-size: clamp(1.75rem, 1.2rem + 2vw, 2.4rem); line-height: 1.2; font-weight: 800; letter-spacing: -0.02em; }
   .page-head .badge { vertical-align: 0.1em; }
 
   .steps {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: 0.5rem;
     margin-top: 0.5rem;
     padding: 0;
     list-style: none;
@@ -306,44 +321,43 @@ const locales = [
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    min-height: 2rem;
-    padding: 0.2rem 0.75rem 0.2rem 0.3rem;
-    border-radius: 7px;
-    border: 1px solid var(--ink-750);
-    background: rgb(255 255 255 / 0.015);
-    font-size: 0.82rem;
-    color: var(--ink-400);
+    min-height: 2.25rem;
+    padding: 0.2rem 0.85rem 0.2rem 0.3rem;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--fg-3);
     transition: color 200ms, border-color 200ms, background-color 200ms;
   }
   .steps .num {
     display: inline-grid;
     place-items: center;
-    min-width: 1.6rem;
-    height: 1.4rem;
-    border-radius: 4px;
-    background: var(--ink-850);
-    font-size: 0.68rem;
-    color: var(--ink-400);
+    width: 1.65rem;
+    height: 1.65rem;
+    border-radius: 50%;
+    background: var(--chip-bg);
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--fg-3);
   }
-  .steps small { font-size: 0.7rem; color: var(--ink-500); }
-  .steps li[data-done] { color: var(--ink-200); }
-  .steps li[data-done] .num { background: color-mix(in srgb, var(--pulse) 18%, var(--ink-900)); color: var(--pulse); }
-  .steps li[data-current] {
-    color: var(--ink-100);
-    border-color: color-mix(in srgb, var(--pulse) 45%, var(--ink-700));
-    background: color-mix(in srgb, var(--pulse) 6%, transparent);
-  }
+  .steps small { font-size: 0.7rem; font-weight: 500; color: var(--fg-3); }
+  .steps li[data-done] { color: var(--fg-2); }
+  .steps li[data-done] .num { background: var(--brand-soft); color: var(--brand-fg); }
+  .steps li[data-current] { color: var(--fg); border-color: var(--brand-line); background: var(--brand-soft); }
+  .steps li[data-current] .num { background: var(--brand); color: var(--brand-ink); }
 
   .layout { display: grid; gap: 1.25rem; align-items: start; }
   .col { display: grid; gap: 1.25rem; min-width: 0; }
   @media (min-width: 1024px) {
-    .layout { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+    .layout { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.5rem; }
     .probe { position: sticky; top: calc(var(--header-h) + 1rem); }
   }
 
   fieldset.field { border: 0; margin: 0; padding: 0; min-width: 0; }
   .addr-row { display: flex; gap: 0.75rem; }
-  .addr-row .grow { flex: 1; }
+  .addr-row .grow { flex: 1; min-width: 0; }
   .addr-row .port { width: 6.5rem; flex: none; }
   .small { font-size: 0.875rem; }
 
@@ -362,20 +376,21 @@ const locales = [
     min-height: 12rem;
     padding: 1.5rem;
     border-radius: var(--r-md);
-    border: 1px dashed var(--ink-700);
+    border: 1px dashed var(--line-2);
+    background: var(--surface-2);
     text-align: center;
     font-size: 0.85rem;
-    color: var(--ink-400);
+    color: var(--fg-3);
   }
   .preview[data-state='loading'] .preview-idle p { visibility: hidden; }
   .pixel-ph {
-    width: 2.5rem;
-    height: 2.5rem;
-    border-radius: 4px;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 12px;
     background:
-      linear-gradient(90deg, var(--ink-750) 50%, var(--ink-800) 50%) 0 0 / 10px 10px,
-      var(--ink-800);
-    box-shadow: inset 0 0 0 1px var(--ink-700);
+      linear-gradient(90deg, var(--line) 50%, var(--chip-bg) 50%) 0 0 / 11px 11px,
+      var(--chip-bg);
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   @media (prefers-reduced-motion: no-preference) {
     .preview[data-state='loading'] .pixel-ph { animation: ph-pulse 900ms var(--ease-in-out) infinite alternate; }
@@ -387,8 +402,8 @@ const locales = [
     gap: 0.85rem;
     padding: 1rem;
     border-radius: var(--r-md);
-    border: 1px solid var(--ink-750);
-    background: linear-gradient(180deg, rgb(255 255 255 / 0.015), transparent), var(--ink-900);
+    border: 1px solid var(--line);
+    background: var(--surface-2);
   }
   @media (prefers-reduced-motion: no-preference) {
     .preview[data-state='live'] .preview-live { animation: pv-in 260ms var(--ease-out); }
@@ -401,20 +416,21 @@ const locales = [
     place-items: center;
     width: 64px;
     height: 64px;
-    border-radius: 8px;
+    border-radius: 14px;
     overflow: hidden;
-    background: linear-gradient(135deg, var(--ink-750), var(--ink-850));
-    box-shadow: inset 0 0 0 1px var(--ink-700);
+    background: var(--chip-bg);
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   .pv-icon img { width: 64px; height: 64px; image-rendering: pixelated; }
   .pv-title { min-width: 0; display: grid; gap: 0.15rem; }
-  .pv-status { display: flex; align-items: center; gap: 0.55rem; font-weight: 600; color: var(--ink-100); }
-  .pv-addr { font-size: 0.8rem; color: var(--ink-400); overflow-wrap: anywhere; }
-  .pv-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1rem; margin: 0; }
+  .pv-status { display: flex; align-items: center; gap: 0.55rem; font-weight: 700; color: var(--fg); }
+  .pv-addr { font-size: 0.8rem; color: var(--fg-3); overflow-wrap: anywhere; }
+  .pv-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; margin: 0; }
+  .pv-stats > div { padding: 0.6rem 0.8rem; border-radius: var(--r-md); border: 1px solid var(--line-soft); background: var(--surface); }
   .pv-stats dd { margin: 0; }
   .pv-stats .span { grid-column: 1 / -1; }
   .pv-version { font-size: 0.95rem; }
-  .pv-stale { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: var(--amber); }
+  .pv-stale { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: var(--amber-fg); }
   .preview[data-stale] .preview-live { opacity: 0.6; }
 
   /* ---------- verify */
@@ -423,10 +439,9 @@ const locales = [
   .token-well { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 0.9rem; }
   .token-code {
     font-size: clamp(1.1rem, 0.9rem + 1vw, 1.45rem);
-    font-weight: 650;
+    font-weight: 750;
     letter-spacing: 0.12em;
-    color: var(--pulse);
-    text-shadow: 0 0 18px rgb(79 224 166 / 0.35);
+    color: var(--brand-fg);
     user-select: all;
   }
 
@@ -441,13 +456,13 @@ const locales = [
     gap: 0.75rem 1.25rem;
     padding: 1rem 1.25rem;
     border-radius: var(--r-lg);
-    border: 1px solid var(--ink-700);
-    background: linear-gradient(180deg, var(--ink-850), var(--ink-900));
-    box-shadow: var(--hl-top), var(--shadow-panel);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
   }
   .submit-row .field-hint { max-width: 44ch; }
   .counter:not(:empty)::before { content: '· '; }
-  .counter[data-over] { color: var(--coral); }
+  .counter[data-over] { color: var(--danger-fg); }
 
   /* ---------- receipt */
   .receipt { max-width: 40rem; margin-inline: auto; }
@@ -462,18 +477,17 @@ const locales = [
     place-items: center;
     width: 3rem;
     height: 3rem;
-    border-radius: 10px;
-    color: var(--pulse);
-    border: 1px solid color-mix(in srgb, var(--pulse) 45%, transparent);
-    background: color-mix(in srgb, var(--pulse) 10%, var(--ink-900));
-    box-shadow: 0 0 24px -6px rgb(79 224 166 / 0.55);
+    border-radius: 50%;
+    color: var(--brand-ink);
+    background: var(--brand);
+    box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--brand) 80%, transparent);
   }
-  .rc-title { font-size: 1.1rem; font-weight: 650; color: var(--ink-100); }
-  .rc-code { font-size: 1.05rem; color: var(--pulse); letter-spacing: 0.06em; }
+  .rc-title { font-size: 1.1rem; font-weight: 750; color: var(--fg); }
+  .rc-code { font-size: 1.05rem; font-weight: 700; color: var(--brand-fg); letter-spacing: 0.06em; }
 </style>
 
 <script>
-  import { motdColor } from '../components/motd.ts';
+  import { motdColor, motdColorLight } from '../components/motd.ts';
   import { AUTH_HINT, EDITION_LABEL, fmtDateTime } from '../components/format.ts';
 
   type Run = { text: string; color?: string; bold?: boolean; italic?: boolean };
@@ -604,8 +618,12 @@ const locales = [
         if (!r || typeof r.text !== 'string') continue;
         const span = document.createElement('span');
         span.textContent = r.text;
-        const c = motdColor(r.color);
-        if (c) span.style.color = c;
+        const dark = motdColor(r.color);
+        const light = motdColorLight(r.color);
+        if (dark && light) {
+          span.style.setProperty('--mc', dark);
+          span.style.setProperty('--mcl', light);
+        }
         if (r.bold) span.classList.add('b');
         if (r.italic) span.classList.add('i');
         pre.append(span);

@@ -38,12 +38,3 @@ export const HEALTH_LABEL: Record<Health, string> = {
 
 /** Fresh and reachable: counts towards "current players". */
 export const isLive = (h: Health) => h === 'online' || h === 'slow';
-
-/** Hero terrain input: one column per server. */
-export interface VoxelServer {
-  slug: string;
-  name: string;
-  /** live player count, null when not live */
-  players: number | null;
-  health: Health;
-}

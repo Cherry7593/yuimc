@@ -1,10 +1,13 @@
 ---
 /**
- * Sticky filter toolbar. A real GET form: works without JS (submit button shown only then);
- * with JS, finder.client.ts filters live and keeps the URL in sync via replaceState.
- * Hooks: form[data-finder], input[data-search] (label 搜索服务器), [data-search-clear],
- *        radio[name=region], checkbox[name=tag], select[name=ver|edition|auth|sort],
- *        [data-finder-toggle], [data-filter-reset], [data-result-count].
+ * Discover layout: toolbar (search · sort · result count) + filter sidebar + results slot.
+ * One real GET form wraps all of it: works without JS (apply button shown only then); with JS,
+ * finder.client.ts filters live and keeps the URL in sync via replaceState.
+ * Desktop (≥1024px): sticky sidebar on the left. Smaller: the sidebar collapses behind the
+ * 「筛选」toggle, the region switch stays visible.
+ * Hooks: form[data-finder][data-ready] (set once finder.client.ts is wired), input[data-search] (label 搜索服务器), [data-search-clear],
+ *        radio[name=region|edition|auth], checkbox[name=tag], select[name=ver|sort],
+ *        [data-finder-toggle], [data-filter-reset], [data-result-count], [data-active-count].
  */
 import Icon from './Icon.astro';
 import { AUTHS, EDITIONS, REGIONS, SORTS, TAG_CHIPS, isFiltered, type FilterState } from './filters.ts';
@@ -20,36 +23,72 @@ interface Props {
 const { state, versions, regionCounts, total, shown } = Astro.props;
 const activeCount = state.tags.length + (state.ver ? 1 : 0) + (state.edition ? 1 : 0) + (state.auth ? 1 : 0);
 const filtered = isFiltered(state);
+const EDITION_TEXT: Record<string, string> = { '': '全部', java: 'Java 版', bedrock: '基岩版', crossplay: '互通服' };
+const AUTH_TEXT: Record<string, string> = { '': '全部', online: '正版', littleskin: '外置', offline: '离线' };
 ---
 
-<form class="finder" action="/" method="get" role="search" aria-label="筛选服务器" data-finder>
-  <div class="shell finder-inner">
-    <div class="finder-row">
-      <div class="finder-search">
-        <Icon name="search" size={16} class="finder-search-ic" />
-        <label for="finder-q" class="visually-hidden">搜索服务器</label>
-        <input
-          id="finder-q"
-          name="q"
-          type="search"
-          class="input finder-input"
-          placeholder="搜索名称、地址或玩法"
-          value={state.q}
-          autocomplete="off"
-          spellcheck="false"
-          enterkeyhint="search"
-          maxlength="80"
-          aria-keyshortcuts="/"
-          data-search
-        />
-        <kbd class="kbd finder-kbd" aria-hidden="true" title="按 / 聚焦搜索">/</kbd>
-        <button type="button" class="finder-clear" aria-label="清空搜索" data-search-clear hidden={!state.q}>
-          <Icon name="x" size={14} />
-        </button>
-      </div>
+<form class="discover shell" action="/" method="get" aria-label="发现服务器" data-finder>
+  <div class="toolbar" role="search" aria-label="搜索服务器">
+    <div class="finder-search">
+      <Icon name="search" size={17} class="finder-search-ic" />
+      <label for="finder-q" class="visually-hidden">搜索服务器</label>
+      <input
+        id="finder-q"
+        name="q"
+        type="search"
+        class="input finder-input"
+        placeholder="搜索服务器名称、地址或玩法…"
+        value={state.q}
+        autocomplete="off"
+        spellcheck="false"
+        enterkeyhint="search"
+        maxlength="80"
+        aria-keyshortcuts="/"
+        data-search
+      />
+      <kbd class="kbd finder-kbd" aria-hidden="true" title="按 / 聚焦搜索">/</kbd>
+      <button type="button" class="finder-clear" aria-label="清空搜索" data-search-clear hidden={!state.q}>
+        <Icon name="x" size={14} />
+      </button>
+    </div>
 
-      <fieldset class="seg finder-region" data-region-seg>
-        <legend class="visually-hidden">地区</legend>
+    <div class="toolbar-row">
+      <button type="button" class="btn finder-toggle" aria-expanded="false" aria-controls="finder-panel" data-finder-toggle data-requires-js>
+        <Icon name="sliders" size={15} />
+        <span>筛选</span>
+        <span class="finder-badge num" data-active-count hidden={!activeCount}>{activeCount}</span>
+      </button>
+      <label class="finder-sort">
+        <span class="finder-sort-label">排序</span>
+        <select name="sort" class="select" data-filter="sort">
+          {SORTS.map((o) => <option value={o.value} selected={state.sort === o.value}>{o.label}</option>)}
+        </select>
+      </label>
+    </div>
+
+    <div class="toolbar-meta">
+      <p class="finder-count" aria-live="polite" data-result-count>
+        共 <b class="num" data-count-shown>{shown}</b> 个服务器<span class="finder-of">（已收录 <span class="num" data-count-total>{total}</span>）</span>
+      </p>
+      <a href="/" class="finder-reset-inline" data-filter-reset hidden={!filtered}>
+        <Icon name="reset" size={13} />
+        重置全部筛选
+      </a>
+    </div>
+  </div>
+
+  <aside class="filters" aria-label="筛选条件">
+    <div class="filters-head">
+      <h2 class="filters-title">
+        <Icon name="sliders" size={15} />
+        筛选
+      </h2>
+      <a href="/" class="filters-reset" data-filter-reset hidden={!filtered}>重置全部筛选</a>
+    </div>
+
+    <fieldset class="fgroup is-region">
+      <legend class="fgroup-label">地区</legend>
+      <div class="seg fseg" data-region-seg>
         {
           REGIONS.map((r) => (
             <label>
@@ -61,26 +100,13 @@ const filtered = isFiltered(state);
             </label>
           ))
         }
-      </fieldset>
+      </div>
+    </fieldset>
 
-      <label class="finder-sort">
-        <span class="finder-sort-label">排序</span>
-        <select name="sort" class="select" data-filter="sort">
-          {SORTS.map((o) => <option value={o.value} selected={state.sort === o.value}>{o.label}</option>)}
-        </select>
-      </label>
-
-      <button type="button" class="btn btn-ghost finder-toggle" aria-expanded="false" aria-controls="finder-more" data-finder-toggle data-requires-js>
-        <Icon name="sliders" size={15} />
-        <span>筛选</span>
-        <span class="finder-badge num" data-active-count hidden={!activeCount}>{activeCount}</span>
-      </button>
-    </div>
-
-    <div class="finder-more" id="finder-more" data-finder-more>
-      <fieldset class="finder-chips">
-        <legend class="visually-hidden">玩法（多选，任选其一即命中）</legend>
-        <div class="finder-chip-list">
+    <div class="filters-more" id="finder-panel" data-finder-more>
+      <fieldset class="fgroup">
+        <legend class="fgroup-label">玩法标签<span class="fgroup-hint">任选其一</span></legend>
+        <div class="chip-list">
           {
             TAG_CHIPS.map((c) => (
               <label class="chip">
@@ -92,81 +118,136 @@ const filtered = isFiltered(state);
         </div>
       </fieldset>
 
-      <div class="finder-selects">
-        <label class="finder-select">
-          <span class="visually-hidden">版本</span>
-          <select name="ver" class="select" data-filter="ver">
-            <option value="">全部版本</option>
-            {versions.map((v) => <option value={v} selected={state.ver === v}>{v}</option>)}
-            {state.ver && !versions.includes(state.ver) && <option value={state.ver} selected>{state.ver}</option>}
-          </select>
-        </label>
-        <label class="finder-select">
-          <span class="visually-hidden">端类型</span>
-          <select name="edition" class="select" data-filter="edition">
-            {EDITIONS.map((o) => <option value={o.value} selected={state.edition === o.value}>{o.label}</option>)}
-          </select>
-        </label>
-        <label class="finder-select">
-          <span class="visually-hidden">验证方式</span>
-          <select name="auth" class="select" data-filter="auth">
-            {AUTHS.map((o) => <option value={o.value} selected={state.auth === o.value}>{o.label}</option>)}
-          </select>
-        </label>
+      <div class="fgroup">
+        <label class="fgroup-label" for="finder-ver">游戏版本</label>
+        <select id="finder-ver" name="ver" class="select" data-filter="ver">
+          <option value="">全部版本</option>
+          {versions.map((v) => <option value={v} selected={state.ver === v}>{v}</option>)}
+          {state.ver && !versions.includes(state.ver) && <option value={state.ver} selected>{state.ver}</option>}
+        </select>
+        {
+          versions.length > 0 && (
+            <div class="ver-quick" data-finder-js>
+              {versions.slice(0, 4).map((v) => (
+                <button type="button" class="ver-pill num" data-ver-quick={v} aria-pressed={state.ver === v ? 'true' : 'false'}>
+                  {v}
+                </button>
+              ))}
+            </div>
+          )
+        }
       </div>
-      <button type="submit" class="btn btn-sm finder-apply" data-nojs-only>应用筛选</button>
+
+      <fieldset class="fgroup">
+        <legend class="fgroup-label">端类型</legend>
+        <div class="opt-list">
+          {
+            EDITIONS.map((o) => (
+              <label class="opt">
+                <input type="radio" name="edition" value={o.value} checked={state.edition === o.value} />
+                <span>{EDITION_TEXT[o.value] ?? o.label}</span>
+              </label>
+            ))
+          }
+        </div>
+      </fieldset>
+
+      <fieldset class="fgroup">
+        <legend class="fgroup-label">验证方式</legend>
+        <div class="opt-list">
+          {
+            AUTHS.map((o) => (
+              <label class="opt">
+                <input type="radio" name="auth" value={o.value} checked={state.auth === o.value} />
+                <span>{AUTH_TEXT[o.value] ?? o.label}</span>
+              </label>
+            ))
+          }
+        </div>
+      </fieldset>
+
+      <button type="submit" class="btn btn-primary btn-block finder-apply">应用筛选</button>
     </div>
     {state.locale && <input type="hidden" name="locale" value={state.locale} data-locale />}
-  </div>
+  </aside>
 
+  <div class="results">
+    <slot />
+  </div>
 </form>
 
-<div class="shell finder-status">
-  <p class="finder-count" aria-live="polite" data-result-count>
-    显示 <b class="num" data-count-shown>{shown}</b> / <span class="num" data-count-total>{total}</span> 个服务器
-  </p>
-  <a href="/" class="btn btn-quiet btn-sm" data-filter-reset hidden={!filtered}>
-    <Icon name="reset" size={14} />
-    重置筛选
-  </a>
-</div>
+{/* The mobile 「筛选」 toggle is wired inline so it works even if the finder bundle fails to load. */}
+<script is:inline>
+  (function () {
+    var form = document.querySelector('[data-finder]');
+    var btn = form && form.querySelector('[data-finder-toggle]');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var open = !form.classList.contains('is-open');
+      form.classList.toggle('is-open', open);
+      btn.setAttribute('aria-expanded', String(open));
+    });
+  })();
+</script>
 
 <style>
-  /* full-bleed frosted bar docked under the header; must sit in a full-width parent */
-  .finder {
-    position: sticky;
-    top: var(--header-h);
-    z-index: var(--z-sticky);
-    background: rgb(7 9 12 / 0.74);
-    -webkit-backdrop-filter: blur(14px) saturate(1.4);
-    backdrop-filter: blur(14px) saturate(1.4);
-    border-block: 1px solid rgb(255 255 255 / 0.05);
+  .discover {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'bar' 'side' 'list';
+    gap: 1rem;
+    align-items: start;
   }
-  .finder-inner {
-    display: flex;
-    flex-direction: column;
-    gap: 0.6rem;
-    padding-block: 0.7rem;
+  .toolbar { grid-area: bar; display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+  .filters { grid-area: side; min-width: 0; }
+  .results { grid-area: list; min-width: 0; }
+
+  @media (min-width: 1024px) {
+    .discover {
+      grid-template-columns: 17rem minmax(0, 1fr);
+      grid-template-areas: 'side bar' 'side list';
+      grid-template-rows: auto 1fr;
+      gap: 1rem 1.5rem;
+    }
+    .filters {
+      position: sticky;
+      top: calc(var(--header-h) + 1rem);
+      max-height: calc(100dvh - var(--header-h) - 2rem);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+    .toolbar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: 'search sort' 'meta meta';
+      gap: 0.75rem 0.75rem;
+    }
+    .finder-search { grid-area: search; }
+    .toolbar-row { grid-area: sort; }
+    .toolbar-meta { grid-area: meta; }
+    .finder-toggle { display: none !important; }
   }
-  .finder-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
-  .finder-search { position: relative; flex: 1 1 18rem; min-width: 0; }
+
+  /* ---------------------------------------------------------------- toolbar */
+  .finder-search { position: relative; min-width: 0; }
   .finder-search :global(.finder-search-ic) {
     position: absolute;
-    left: 0.8rem;
+    left: 0.95rem;
     top: 50%;
     transform: translateY(-50%);
-    color: var(--ink-400);
+    color: var(--fg-3);
     pointer-events: none;
   }
-  .finder-input { padding-left: 2.4rem; padding-right: 2.6rem; }
+  .finder-input { min-height: 3rem; padding-left: 2.75rem; padding-right: 2.75rem; border-radius: var(--r-md); font-size: 0.95rem; box-shadow: var(--shadow-sm); }
   .finder-input::-webkit-search-cancel-button { -webkit-appearance: none; }
-  .finder-kbd { position: absolute; right: 0.7rem; top: 50%; transform: translateY(-50%); pointer-events: none; }
+  .finder-kbd { position: absolute; right: 0.85rem; top: 50%; transform: translateY(-50%); pointer-events: none; }
   .finder-search:focus-within .finder-kbd,
   .finder-search:has(.finder-clear:not([hidden])) .finder-kbd { display: none; }
   @media (hover: none) { .finder-kbd { display: none; } }
   .finder-clear {
     position: absolute;
-    right: 0.35rem;
+    right: 0.4rem;
     top: 50%;
     transform: translateY(-50%);
     display: grid;
@@ -174,76 +255,163 @@ const filtered = isFiltered(state);
     width: 2.25rem;
     height: 2.25rem;
     border-radius: var(--r-sm);
-    color: var(--ink-400);
+    color: var(--fg-3);
     cursor: pointer;
   }
-  .finder-clear:hover { color: var(--ink-100); background: var(--ink-800); }
-  .finder-region { flex: none; }
-  .finder-region span { min-height: 2.25rem; }
-  .finder-region small { color: var(--ink-500); font-size: 0.68rem; }
-  .finder-region input:checked + span small { color: var(--pulse); }
+  .finder-clear:hover { color: var(--fg); background: var(--bg-soft); }
+
+  .toolbar-row { display: flex; gap: 0.6rem; min-width: 0; }
   .finder-toggle { flex: none; min-height: 2.75rem; }
   .finder-badge {
     display: inline-grid;
     place-items: center;
-    min-width: 1.15rem;
-    height: 1.15rem;
-    padding: 0 0.25rem;
-    border-radius: 4px;
-    background: var(--pulse);
-    color: #04130d;
-    font-size: 0.68rem;
+    min-width: 1.2rem;
+    height: 1.2rem;
+    padding: 0 0.3rem;
+    border-radius: var(--r-pill);
+    background: var(--brand);
+    color: var(--brand-ink);
+    font-size: 0.7rem;
     font-weight: 700;
   }
-
-  .finder-more { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 1.25rem; }
-  .finder-chips { min-width: 0; flex: 1 1 30rem; }
-  .finder-chip-list { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-  .finder-selects { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; flex: 1 1 20rem; }
-  @media (min-width: 1024px) { .finder-selects { flex: 0 1 25rem; } }
-  .finder-select { display: block; min-width: 0; }
-  .finder-select .select { min-height: 2.125rem; padding-block: 0.25rem; font-size: 0.82rem; }
-  .finder-sort { position: relative; flex: 0 0 auto; display: flex; align-items: center; }
-  .finder-sort-label {
-    position: absolute;
-    left: 0.75rem;
-    font-size: 0.72rem;
-    color: var(--ink-400);
-    pointer-events: none;
-  }
-  .finder-sort .select { width: 10.5rem; min-height: 2.75rem; padding-left: 2.85rem; font-size: 0.85rem; }
-
-  /* desktop: toggle unnecessary, everything visible */
+  .finder-sort { position: relative; flex: 1 1 auto; display: flex; align-items: center; min-width: 0; }
+  .finder-sort-label { position: absolute; left: 0.85rem; font-size: 0.78rem; font-weight: 550; color: var(--fg-3); pointer-events: none; }
+  .finder-sort .select { width: 100%; min-height: 2.75rem; padding-left: 3.1rem; font-size: 0.875rem; font-weight: 550; }
   @media (min-width: 1024px) {
-    .finder-toggle { display: none !important; }
-  }
-  /* small screens with JS: advanced filters collapse behind the toggle */
-  @media (max-width: 1023px) {
-    :global(html.js) .finder:not(.is-open) .finder-more { display: none; }
-    .finder-more {
-      max-height: calc(100dvh - var(--header-h) - 9rem);
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      padding-bottom: 0.25rem;
-    }
-    .finder-search { flex: 1 1 0; }
-    .finder-region { order: 3; width: 100%; }
-    .finder-sort { order: 4; width: 100%; }
-    .finder-sort .select { width: 100%; }
-    :global(html.js) .finder:not(.is-open) .finder-sort { display: none; }
-    .finder-region > label { flex: 1; }
-    .finder-region span { justify-content: center; width: 100%; }
+    .finder-sort .select { width: 12.5rem; min-height: 3rem; box-shadow: var(--shadow-sm); }
   }
 
-  .finder-apply { flex: none; }
-  .finder-status {
+  .toolbar-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; min-height: 1.5rem; }
+  .finder-count { margin-right: auto; font-size: 0.85rem; color: var(--fg-3); }
+  .finder-count b { color: var(--fg); font-weight: 700; }
+  .finder-of { color: var(--fg-3); }
+  .finder-reset-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--brand-fg);
+    border-radius: 4px;
+  }
+  .finder-reset-inline:hover { text-decoration: underline; text-underline-offset: 3px; }
+  @media (min-width: 1024px) { .finder-reset-inline { display: none !important; } }
+
+  /* ---------------------------------------------------------------- sidebar */
+  .filters {
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+  .filters-head {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 0.5rem 0.75rem;
-    min-height: 2.75rem;
-    padding-top: 0.6rem;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-height: 3.25rem;
+    padding: 0.6rem 1.1rem;
+    border-bottom: 1px solid var(--line-soft);
   }
-  .finder-count { margin-right: auto; font-size: 0.82rem; color: var(--ink-400); }
-  .finder-count b { color: var(--ink-100); font-weight: 600; }
+  .filters-title { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.95rem; font-weight: 750; }
+  .filters-title :global(svg) { color: var(--fg-3); }
+  .filters-reset { font-size: 0.8rem; font-weight: 600; color: var(--brand-fg); border-radius: 4px; }
+  .filters-reset:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .filters-more { display: flex; flex-direction: column; }
+
+  .fgroup { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; margin: 0; padding: 1rem 1.1rem; border: 0; border-top: 1px solid var(--line-soft); }
+  .fgroup.is-region { border-top: 0; }
+  .fgroup-label {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    padding: 0;
+    margin-bottom: 0.1rem;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--fg);
+  }
+  fieldset.fgroup > .fgroup-label { float: left; width: 100%; margin-bottom: 0.7rem; }
+  fieldset.fgroup > .fgroup-label + * { clear: both; }
+  .fgroup-hint { font-size: 0.72rem; font-weight: 500; color: var(--fg-3); }
+
+  .fseg { display: flex; width: 100%; }
+  .fseg > label { flex: 1; }
+  .fseg span { justify-content: center; width: 100%; padding-inline: 0.5rem; }
+  .fseg small { font-size: 0.68rem; color: var(--fg-3); font-weight: 500; }
+  .fseg input:checked + span small { color: var(--brand-fg); }
+
+  .chip-list { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .chip-list :global(.chip span) { min-height: 2rem; padding-inline: 0.75rem; font-size: 0.8rem; }
+
+  .ver-quick { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .ver-pill {
+    min-height: 1.75rem;
+    padding: 0 0.6rem;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--fg-3);
+    cursor: pointer;
+    transition: border-color 150ms, color 150ms, background-color 150ms;
+  }
+  .ver-pill:hover { border-color: var(--line-2); color: var(--fg); }
+  .ver-pill[aria-pressed='true'] { border-color: var(--brand-line); background: var(--brand-soft); color: var(--brand-fg); }
+
+  .opt-list { display: flex; flex-direction: column; gap: 2px; }
+  .opt { position: relative; display: flex; }
+  .opt input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .opt span {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    min-height: 2.25rem;
+    padding: 0 0.6rem;
+    border-radius: var(--r-sm);
+    font-size: 0.86rem;
+    font-weight: 550;
+    color: var(--fg-2);
+    transition: background-color 150ms, color 150ms;
+  }
+  .opt span::before {
+    content: '';
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    border: 1.5px solid var(--line-2);
+    background: var(--field);
+    transition: border-color 150ms, box-shadow 150ms;
+  }
+  .opt:hover span { background: var(--bg-soft); color: var(--fg); }
+  .opt input:checked + span { color: var(--fg); background: var(--brand-soft); }
+  .opt input:checked + span::before { border-color: var(--brand-fg); box-shadow: inset 0 0 0 3px var(--field), inset 0 0 0 8px var(--brand-fg); }
+  .opt input:focus-visible + span { outline: 2px solid var(--brand-fg); outline-offset: 1px; }
+
+  .filters-more > .btn { margin: 0 1.1rem 1.1rem; width: auto; }
+  /* Controls that only work once finder.client.ts has attached (form[data-ready]). Until then —
+     or if the bundle never loads — the native GET form and its 「应用筛选」 button keep working.
+     The quick-version row keeps its space (visibility) so the sidebar does not jump. */
+  .discover:not([data-ready]) .finder-clear { display: none !important; }
+  .discover:not([data-ready]) [data-finder-js] { visibility: hidden; }
+  .discover[data-ready] .finder-apply { display: none; }
+
+  /* small screens with JS: everything but the region switch folds behind 「筛选」 */
+  @media (max-width: 1023px) {
+    .filters-head { display: none; }
+    .fgroup.is-region { padding: 0.5rem; }
+    .fgroup.is-region > .fgroup-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .fseg { border: 0; background: var(--bg-soft); }
+    :global(html.js) .discover:not(.is-open) .filters-more { display: none; }
+    .filters-more { border-top: 1px solid var(--line-soft); }
+    .filters-more .fgroup:first-child { border-top: 0; }
+    .opt-list { flex-direction: row; flex-wrap: wrap; gap: 0.35rem; }
+    .opt span { min-height: 2rem; padding: 0 0.75rem 0 0.55rem; border: 1px solid var(--line); border-radius: var(--r-pill); }
+    .opt input:checked + span { border-color: var(--brand-line); }
+  }
 </style>

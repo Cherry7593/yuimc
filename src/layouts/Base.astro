@@ -53,16 +53,27 @@ const demo = env.DEMO_DATA_BANNER === 'true';
 ---
 
 <!doctype html>
-<html lang="zh-CN" dir="ltr">
+<html lang="zh-CN" dir="ltr" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    {/* theme before first paint: stored choice or light (default); keep in sync with theme.client.ts */}
+    <script is:inline>
+      (function () {
+        var t = 'light';
+        try { if (localStorage.getItem('mp-theme') === 'dark') t = 'dark'; } catch (e) {}
+        document.documentElement.setAttribute('data-theme', t);
+      })();
+    </script>
     <style is:inline>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     {noindex ? <meta name="robots" content="noindex, nofollow" /> : <link rel="canonical" href={canonical} />}
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#07090c" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#ffffff" data-theme-color />
+    <script is:inline>
+      if (document.documentElement.getAttribute('data-theme') === 'dark') document.querySelector('meta[data-theme-color]').setAttribute('content', '#16181c');
+    </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
@@ -95,8 +106,6 @@ const demo = env.DEMO_DATA_BANNER === 'true';
   </head>
   <body data-demo={demo ? 'true' : undefined}>
     <a class="skip-link" href="#main">跳到主要内容</a>
-    <div class="backdrop-grid" aria-hidden="true"></div>
-    <div class="ambient" aria-hidden="true"></div>
     {!bare && <SiteHeader demo={demo} />}
     <main id="main" tabindex="-1" class="outline-none">
       <slot />
@@ -105,7 +114,9 @@ const demo = env.DEMO_DATA_BANNER === 'true';
     <div class="visually-hidden" role="status" aria-live="polite" data-live-region></div>
     <script>
       import { initCopy } from '../components/copy.client.ts';
+      import { initTheme } from '../components/theme.client.ts';
       initCopy();
+      initTheme();
     </script>
   </body>
 </html>

@@ -5,11 +5,11 @@ import { listServers, samples } from '../lib/db.ts';
 import type { Server } from '../lib/model.ts';
 import ServerCard from '../components/ServerCard.astro';
 import Finder from '../components/Finder.astro';
-import VoxelArt from '../components/VoxelArt.astro';
+import ServerIcon from '../components/ServerIcon.astro';
 import Icon from '../components/Icon.astro';
 import { toPoints, summarize, type Pt } from '../components/chart.ts';
 import { compareFacets, facetOf, versionCatalog, versionLabel, matches, parseState, type Facet } from '../components/filters.ts';
-import { health, isLive, type Health, type VoxelServer } from '../components/status.ts';
+import { health, isLive, type Health } from '../components/status.ts';
 import { fmtDateTime, fmtInt, isoTime, isNum, relTime } from '../components/format.ts';
 
 const now = Date.now();
@@ -43,13 +43,12 @@ const versions = [...new Set(rows.flatMap((r) => r.facet.versions))]
   .sort((a, b) => b - a)
   .map(versionLabel);
 
-const voxels: VoxelServer[] = rows.map((r) => ({
-  slug: r.s.slug,
-  name: r.s.name,
-  players: isLive(r.h) && isNum(r.s.last_players_online) ? r.s.last_players_online : null,
-  health: r.h,
-}));
-const hottest = [...voxels].filter((v) => v.players !== null).sort((a, b) => (b.players ?? 0) - (a.players ?? 0)).slice(0, 3);
+// hero leaderboard: live servers only, busiest first
+const hottest = rows
+  .filter((r) => isLive(r.h) && isNum(r.s.last_players_online))
+  .sort((a, b) => (b.s.last_players_online ?? 0) - (a.s.last_players_online ?? 0))
+  .slice(0, 4);
+const hotMax = Math.max(1, ...hottest.map((r) => r.s.last_players_online ?? 0));
 
 const base = site.url.replace(/\/+$/, '');
 const jsonLd = [
@@ -87,28 +86,18 @@ const title = `${site.name} ${site.chineseName} · Minecraft 服务器实时在�
 <Base title={title} description={site.description} jsonLd={jsonLd}>
   <section class="hero shell" aria-labelledby="hero-title">
     <div class="hero-copy">
-      <p class="eyebrow enter hero-eyebrow" style="--enter-i:0">
+      <p class="hero-eyebrow enter" style="--enter-i:0">
         <span class="led" data-health="online" aria-hidden="true"></span>
-        国服优先 · {process.env.ENABLE_BUILTIN_POLLER === 'true' ? '每 5 分钟探测' : '服务器状态观测站'}
+        国服优先 · {process.env.ENABLE_BUILTIN_POLLER === 'true' ? '每 5 分钟真实探测' : '真实探测数据'} · 零弹窗广告
       </p>
       <h1 id="hero-title" class="hero-title enter" style="--enter-i:1">
-        找服，先看<span class="hero-hl">真实的脉搏</span>。
+        找服，先看<span class="hero-hl">真实的在线人数</span>
       </h1>
-      <p class="lede enter" style="--enter-i:2">
-        收录 Minecraft Java / 基岩服务器，自动记录在线人数、延迟与稳定率，画出真实的 24 小时与 7 天走势。没有弹窗广告，没有投票横幅，只有你选服需要的信息。
+      <p class="hero-lede enter" style="--enter-i:2">
+        收录 Minecraft Java / 基岩服务器，探针自动记录在线人数、延迟和稳定率，画出真实的 24 小时与 7 天曲线——不刷票、不挂横幅，只给你选服需要的信息。
       </p>
-      <div class="hero-cta enter" style="--enter-i:3">
-        <a href="/submit" class="btn btn-primary btn-lg" data-hero-submit>
-          <Icon name="plus" size={16} />
-          提交你的服务器
-        </a>
-        <a href="#servers" class="btn btn-ghost btn-lg">
-          浏览服务器
-          <Icon name="arrow-right" size={15} class="nudge" />
-        </a>
-      </div>
 
-      <dl class="readout enter" style="--enter-i:4" data-overview>
+      <dl class="readout enter" style="--enter-i:3" data-overview>
         <div class="readout-cell">
           <dt>已收录服务器</dt>
           <dd class="num" data-overview-total>{fmtInt(rows.length)}</dd>
@@ -137,42 +126,43 @@ const title = `${site.name} ${site.chineseName} · Minecraft 服务器实时在�
       </dl>
     </div>
 
-    <div class="hero-art enter" style="--enter-i:2">
-      <VoxelArt servers={voxels} />
-      <div class="art-legend">
-        <p class="art-key">
-          <span><i data-health="online"></i>在线</span>
-          <span><i data-health="slow"></i>高延迟</span>
-          <span><i data-health="offline"></i>离线</span>
-          <span><i data-health="unknown"></i>待探测</span>
-          <span class="art-scale">柱高 = 当前在线（对数刻度）</span>
-        </p>
-        {
-          hottest.length > 0 ? (
-            <ol class="art-top" aria-label="当前最热服务器">
-              {hottest.map((v, i) => (
-                <li>
-                  <span class="art-rank num">{String(i + 1).padStart(2, '0')}</span>
-                  <a href={`/server/${encodeURIComponent(v.slug)}`} class="art-name">
-                    {v.name}
-                  </a>
-                  <span class="num art-players">{fmtInt(v.players)} 人</span>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p class="art-wait">{rows.length ? '暂无实时在线读数，探针完成一轮后地形会长高。' : '还没有收录服务器，第一批方块等你来放。'}</p>
-          )
-        }
+    <aside class="hot enter" style="--enter-i:2" aria-labelledby="hot-title" data-hot>
+      <div class="hot-head">
+        <h2 id="hot-title"><Icon name="flame" size={16} />此刻最热</h2>
+        <span class="hot-sub">按当前在线</span>
       </div>
-    </div>
+      {
+        hottest.length > 0 ? (
+          <ol class="hot-list">
+            {hottest.map((r, i) => (
+              <li class="hot-item" data-health={r.h}>
+                <span class="hot-rank num">{i + 1}</span>
+                <ServerIcon name={r.s.name} slug={r.s.slug} icon={r.s.last_icon_data_url} size={32} class="hot-ico" />
+                <span class="hot-body">
+                  <a href={`/server/${encodeURIComponent(r.s.slug)}`} class="hot-name">
+                    {r.s.name}
+                  </a>
+                  <span class="hot-bar" aria-hidden="true">
+                    <i style={`width:${Math.max(4, Math.round(((r.s.last_players_online ?? 0) / hotMax) * 100))}%`} />
+                  </span>
+                </span>
+                <span class="hot-n num">
+                  {fmtInt(r.s.last_players_online)}
+                  <small>人</small>
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p class="hot-wait">{rows.length ? '暂无实时在线读数，探针完成一轮后这里会出现最热门的服务器。' : '还没有收录服务器，第一台等你来提交。'}</p>
+        )
+      }
+    </aside>
   </section>
 
   <section id="servers" class="servers" aria-labelledby="servers-title">
     <h2 id="servers-title" class="visually-hidden">服务器列表</h2>
-    <Finder state={state} versions={versions} regionCounts={regionCounts} total={rows.length} shown={visible.length} />
-
-    <div class="shell">
+    <Finder state={state} versions={versions} regionCounts={regionCounts} total={rows.length} shown={visible.length}>
       {
         rows.length === 0 ? (
           <div class="empty" data-catalog-empty>
@@ -183,7 +173,7 @@ const title = `${site.name} ${site.chineseName} · Minecraft 服务器实时在�
           </div>
         ) : (
           <>
-            <div class="server-grid" data-server-grid>
+            <div class="server-list" data-server-grid>
               {rows.map((r, i) => (
                 <ServerCard server={r.s} points={r.pts} now={now} facet={r.facet} index={i} hidden={!matches(r.facet, state)} />
               ))}
@@ -200,16 +190,17 @@ const title = `${site.name} ${site.chineseName} · Minecraft 服务器实时在�
           </>
         )
       }
-    </div>
+    </Finder>
   </section>
 
   <section class="shell pitch" aria-labelledby="pitch-title">
     <div class="pitch-card">
-      <div>
-        <h2 id="pitch-title">你是服主？</h2>
-        <p>填入地址点一下「立即探测」，图标、彩色 MOTD、版本和在线人数自动带出。审核通过后，走势图从第一笔真实采样开始生长。</p>
+      <span class="pitch-mark" aria-hidden="true"><Icon name="plus" size={22} /></span>
+      <div class="pitch-copy">
+        <h2 id="pitch-title">你是服主？把服务器放进来</h2>
+        <p>填入地址点一下「探测状态」，图标、彩色 MOTD、版本和在线人数自动带出。审核通过后，走势图从第一笔真实采样开始生长。</p>
       </div>
-      <a href="/submit" class="btn btn-primary">
+      <a href="/submit" class="btn btn-primary btn-lg">
         提交服务器
         <Icon name="arrow-right" size={15} class="nudge" />
       </a>
@@ -225,97 +216,131 @@ const title = `${site.name} ${site.chineseName} · Minecraft 服务器实时在�
 <style>
   .hero {
     display: grid;
-    gap: 2.5rem;
+    gap: 1.5rem;
     align-items: center;
-    padding-block: 2.75rem 2.5rem;
+    padding-block: 1.5rem 1.25rem;
   }
   @media (min-width: 1024px) {
-    .hero { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 3rem; padding-block: 3rem 2.5rem; }
+    .hero { grid-template-columns: minmax(0, 1fr) 22rem; gap: 2.5rem; padding-block: 2.5rem 2rem; }
   }
-  .hero-copy { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
-  .hero-eyebrow { display: inline-flex; align-items: center; gap: 0.6rem; letter-spacing: 0.08em; }
-  .hero-title {
-    font-size: clamp(2rem, 1.35rem + 2.9vw, 3.35rem);
-    line-height: 1.15;
-    font-weight: 700;
-    letter-spacing: 0.005em;
-  }
-  .hero-hl { color: var(--pulse); text-shadow: 0 0 36px rgb(79 224 166 / 0.25); }
-  .hero-cta { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.25rem; }
-
-  .readout {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    margin-top: 0.75rem;
-    border-radius: var(--r-lg);
-    border: 1px solid var(--ink-700);
-    background: linear-gradient(180deg, var(--ink-850), var(--ink-900));
-    box-shadow: var(--hl-top), var(--shadow-panel);
-    overflow: hidden;
-  }
-  .readout-cell { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.85rem 1rem; min-width: 0; }
-  .readout-cell + .readout-cell { border-left: 1px solid var(--ink-750); }
-  .readout dt { font-size: 0.75rem; color: var(--ink-400); }
-  .readout dd {
-    display: flex;
-    flex-direction: column;
-    font-size: 1.5rem;
+  .hero-copy { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+  .hero-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: fit-content;
+    min-height: 1.85rem;
+    padding: 0 0.8rem 0 0.7rem;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--brand-line);
+    background: var(--brand-soft);
+    font-size: 0.78rem;
     font-weight: 600;
-    line-height: 1.15;
-    color: var(--ink-100);
+    color: var(--brand-fg);
+  }
+  .hero-title {
+    font-size: clamp(1.75rem, 1.3rem + 1.9vw, 2.6rem);
+    line-height: 1.2;
+    font-weight: 800;
     letter-spacing: -0.02em;
   }
-  .readout dd small { font-family: var(--sans); font-size: 0.72rem; font-weight: 400; color: var(--ink-400); letter-spacing: 0; margin-top: 0.2rem; }
-  .readout dd time { font-size: 1.05rem; line-height: 1.6; }
-  .readout-wait { font-size: 0.9rem; font-weight: 500; color: var(--ink-400); line-height: 1.6; }
+  .hero-hl { color: var(--brand-fg); }
+  .hero-lede { max-width: 60ch; font-size: 0.975rem; line-height: 1.7; color: var(--fg-3); }
+
+  .readout {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0;
+    margin-top: 0.35rem;
+  }
+  .readout-cell { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; padding-right: 1.5rem; }
+  .readout-cell + .readout-cell { padding-left: 1.5rem; border-left: 1px solid var(--line); }
+  .readout dt { font-size: 0.75rem; color: var(--fg-3); order: 2; }
+  .readout dd {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    font-size: 1.45rem;
+    font-weight: 750;
+    line-height: 1.2;
+    color: var(--fg);
+    letter-spacing: -0.03em;
+  }
+  .readout dd small { font-family: var(--sans); font-size: 0.72rem; font-weight: 550; color: var(--brand-fg); letter-spacing: 0; }
+  .readout dd time { font-size: 1.1rem; line-height: 1.55; letter-spacing: -0.01em; }
+  .readout-wait { font-size: 0.9rem; font-weight: 550; color: var(--fg-3); line-height: 1.6; letter-spacing: 0; }
   @media (max-width: 519px) {
-    .readout { grid-template-columns: 1fr 1fr; }
-    .readout-cell:last-child { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--ink-750); flex-direction: row; justify-content: space-between; align-items: baseline; }
-    .readout dd { font-size: 1.3rem; }
+    .readout { display: grid; grid-template-columns: 1fr 1fr; }
+    .readout-cell { padding-right: 0.75rem; }
+    .readout-cell + .readout-cell { padding-left: 0.75rem; }
+    .readout-cell + .readout-cell:last-child { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 0.6rem; padding-left: 0; border-left: 0; padding-top: 0.5rem; border-top: 1px solid var(--line); }
+    .readout dd { font-size: 1.25rem; }
   }
 
-  .hero-art { display: flex; flex-direction: column; align-items: center; gap: 1rem; min-width: 0; }
-  .hero-art :global(.vx) { max-width: 27rem; }
-  @media (max-width: 1023px) { .hero-art :global(.vx) { max-width: 22rem; } }
-  .art-legend { display: flex; flex-direction: column; gap: 0.75rem; width: 100%; max-width: 30rem; }
-  .art-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem 0.9rem; font-size: 0.72rem; color: var(--ink-400); }
-  .art-key span { display: inline-flex; align-items: center; gap: 0.35rem; }
-  .art-key i { width: 8px; height: 8px; border-radius: 2px; background: var(--st); }
-  .art-key i[data-health='unknown'] { background: #3a4554; }
-  .art-scale { font-family: var(--mono); font-size: 0.68rem; color: var(--ink-500); }
-  .art-top { display: grid; gap: 1px; border-radius: var(--r-md); overflow: hidden; border: 1px solid var(--ink-750); background: var(--ink-750); }
-  .art-top li { display: flex; align-items: center; gap: 0.7rem; padding: 0.5rem 0.75rem; background: var(--ink-900); font-size: 0.85rem; min-width: 0; }
-  .art-rank { font-size: 0.7rem; color: var(--ink-500); }
-  .art-top li:first-child .art-rank { color: var(--pulse); }
-  .art-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-200); transition: color 150ms; }
-  .art-name:hover { color: var(--ink-100); text-decoration: underline; text-decoration-color: var(--pulse); text-underline-offset: 3px; }
-  .art-players { color: var(--ink-100); font-size: 0.8rem; }
-  .art-wait { font-size: 0.8rem; color: var(--ink-400); text-align: center; }
-
-  .servers { scroll-margin-top: 0; }
-  .server-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 21.5rem), 1fr));
-    gap: 1rem;
-    align-items: stretch;
+  /* hero leaderboard (desktop only) */
+  .hot {
+    display: none;
+    flex-direction: column;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
   }
-  .servers :global([data-server-card]) { scroll-margin-top: 14rem; }
+  @media (min-width: 1024px) { .hot { display: flex; } }
+  .hot-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0.85rem 1rem 0.5rem; }
+  .hot-head h2 { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; font-weight: 750; }
+  .hot-head h2 :global(svg) { color: var(--amber-fg); }
+  .hot-sub { font-size: 0.72rem; color: var(--fg-3); }
+  .hot-list { display: flex; flex-direction: column; padding: 0 0.5rem 0.5rem; }
+  .hot-item { position: relative; display: flex; align-items: center; gap: 0.65rem; padding: 0.45rem 0.5rem; border-radius: var(--r-md); transition: background-color 150ms; }
+  .hot-item:hover { background: var(--bg-soft); }
+  .hot-rank { width: 1rem; font-size: 0.75rem; font-weight: 700; color: var(--fg-4); text-align: center; }
+  .hot-item:first-child .hot-rank { color: var(--amber-fg); }
+  .hot :global(.hot-ico) { width: 2rem; height: 2rem; border-radius: 9px; }
+  .hot-body { display: flex; flex-direction: column; gap: 0.3rem; flex: 1; min-width: 0; }
+  .hot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; font-weight: 650; color: var(--fg); }
+  .hot-name::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-md); }
+  .hot-bar { display: block; height: 4px; border-radius: 4px; background: var(--bg-soft); overflow: hidden; }
+  .hot-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--brand), color-mix(in srgb, var(--brand) 60%, #7dd3fc)); }
+  .hot-n { font-size: 0.9rem; font-weight: 700; color: var(--fg); white-space: nowrap; }
+  .hot-n small { font-family: var(--sans); font-size: 0.7rem; font-weight: 500; color: var(--fg-3); margin-left: 0.1rem; }
+  .hot-wait { padding: 0.5rem 1rem 1rem; font-size: 0.82rem; color: var(--fg-3); }
+
+  .servers { scroll-margin-top: var(--header-h); }
+  .server-list {
+    container: servers / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .servers :global([data-server-card]) { scroll-margin-top: calc(var(--header-h) + 1rem); }
 
   .pitch { margin-top: 3.5rem; }
   .pitch-card {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 1rem 2rem;
+    gap: 1rem 1.5rem;
     padding: 1.5rem;
     border-radius: var(--r-lg);
-    border: 1px solid var(--ink-700);
-    background:
-      radial-gradient(30rem 12rem at 100% 0%, rgb(79 224 166 / 0.07), transparent 70%),
-      linear-gradient(180deg, var(--ink-850), var(--ink-900));
-    box-shadow: var(--hl-top), var(--shadow-panel);
+    border: 1px solid var(--brand-line);
+    background: linear-gradient(120deg, var(--brand-soft), var(--surface) 70%);
+    box-shadow: var(--shadow-sm);
   }
-  .pitch-card h2 { font-size: 1.15rem; font-weight: 650; margin-bottom: 0.35rem; }
-  .pitch-card p { max-width: 62ch; font-size: 0.9rem; color: var(--ink-300); }
+  @media (min-width: 768px) { .pitch-card { padding: 1.75rem 2rem; } }
+  .pitch-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 3rem;
+    height: 3rem;
+    border-radius: var(--r-md);
+    background: var(--brand);
+    color: var(--brand-ink);
+    box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--brand) 70%, transparent);
+  }
+  .pitch-copy { flex: 1 1 22rem; min-width: 0; }
+  .pitch-card h2 { font-size: 1.15rem; font-weight: 750; margin-bottom: 0.3rem; }
+  .pitch-card p { max-width: 62ch; font-size: 0.9rem; color: var(--fg-3); }
 </style>

@@ -428,6 +428,52 @@ async function main() {
       w.expectClean(`${tag} 首页`);
     });
 
+    await step(`${tag} 浅色/深色主题：默认浅色、一键切换、刷新保持、MOTD 随主题适配`, async () => {
+      await page.goto(C.base + '/', { waitUntil: 'networkidle' });
+      const theme = () => page.getAttribute('html', 'data-theme');
+      const bodyBg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      const motdColor = () => page.evaluate(() => {
+        const el = document.querySelector('[data-server-card] [data-motd] span[style]');
+        return el ? getComputedStyle(el).color : null;
+      });
+      const settled = () => page.waitForFunction(() => !document.documentElement.classList.contains('theme-vt'));
+      eq(await theme(), 'light', '首次访问默认主题');
+      eq(await page.evaluate(() => localStorage.getItem('mp-theme')), null, '首次访问不写入偏好');
+      const tog = page.locator('button[data-theme-toggle]');
+      assert(await tog.isVisible(), '顶栏应有主题切换按钮');
+      eq(await tog.getAttribute('aria-pressed'), 'false', '浅色时 aria-pressed');
+      const lightBg = await bodyBg();
+      const lightMotd = await motdColor();
+      assert(lightMotd, '演示库卡片应渲染彩色 MOTD');
+
+      await tog.click();
+      await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+      await settled();
+      eq(await tog.getAttribute('aria-pressed'), 'true', '深色时 aria-pressed');
+      eq(await page.evaluate(() => localStorage.getItem('mp-theme')), 'dark', 'localStorage 记住深色');
+      assert((await bodyBg()) !== lightBg, `深色背景应不同于浅色：${lightBg}`);
+      assert((await motdColor()) !== lightMotd, 'MOTD 颜色应随主题切换到深色版本');
+      await noOverflow(page, `${tag} 深色首页`);
+      await shot(page, `c-${vp.n}-home-dark`);
+
+      // 首屏防闪烁：<head> 内联脚本在 DOMContentLoaded 前就已设好深色
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      eq(await theme(), 'dark', '刷新后首屏即为深色');
+      await page.goto(C.base + '/server/tsl', { waitUntil: 'networkidle' });
+      eq(await theme(), 'dark', '跨页面保持深色');
+      await noOverflow(page, `${tag} 深色详情`);
+      await shot(page, `c-${vp.n}-detail-dark`);
+      await page.goto(C.base + '/submit', { waitUntil: 'networkidle' });
+      await noOverflow(page, `${tag} 深色提交页`);
+      await shot(page, `c-${vp.n}-submit-dark`);
+
+      await page.locator('button[data-theme-toggle]').click();
+      await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+      await settled();
+      eq(await page.evaluate(() => localStorage.getItem('mp-theme')), 'light', '切回浅色并记住');
+      w.expectClean(`${tag} 主题切换`);
+    });
+
     await step(`${tag} 搜索 / 地区 / 标签筛选`, async () => {
       await page.goto(C.base + '/', { waitUntil: 'networkidle' });
       await page.locator('label:has(input[name="region"][value="all"])').click();

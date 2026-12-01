@@ -15,10 +15,9 @@ interface Props {
   points: Pt[];
   now: number;
   reading: { health: Health; players: number | null; max: number | null; latency: number | null; checkedAt: number | null };
-  index?: string;
 }
 
-const { points, now, reading, index = '01' } = Astro.props;
+const { points, now, reading } = Astro.props;
 const RANGE_KEYS: RangeKey[] = ['24h', '7d'];
 // The plotted points, the tooltip readings and the stats all come from the same raw samples in [now - range, now].
 const series = Object.fromEntries(RANGE_KEYS.map((r) => [r, seriesFor(points, r, now)])) as Record<RangeKey, Pt[]>;
@@ -39,7 +38,6 @@ const live = isLive(reading.health);
 
 <section class="module chart-mod" aria-labelledby="chart-title" data-chart data-range={initial}>
   <div class="module-head">
-    <span class="module-index">{index}</span>
     <h2 id="chart-title">在线人数走势</h2>
     <div class="range" role="group" aria-label="时间范围" data-requires-js>
       <button type="button" class="range-btn" data-range="24h" aria-pressed="true">24H</button>
@@ -139,51 +137,48 @@ const live = isLive(reading.health);
 <style>
   .range {
     display: inline-flex;
-    gap: 3px;
+    gap: 2px;
     margin-left: auto;
     padding: 3px;
-    border-radius: 8px;
-    background: var(--ink-950);
-    border: 1px solid var(--ink-750);
-    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.5);
+    border-radius: var(--r-md);
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
   }
   .range-btn {
-    min-width: 3rem;
+    min-width: 3.25rem;
     min-height: 2rem;
-    padding: 0 0.6rem;
-    border-radius: 6px;
+    padding: 0 0.7rem;
+    border-radius: 9px;
     font-family: var(--mono);
     font-size: 0.75rem;
-    letter-spacing: 0.06em;
-    color: var(--ink-400);
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    color: var(--fg-3);
     cursor: pointer;
     transition: color 160ms, background-color 160ms, box-shadow 160ms;
   }
-  .range-btn:hover { color: var(--ink-100); background: var(--ink-850); }
+  .range-btn:hover { color: var(--fg); }
   .range-btn[aria-pressed='true'] {
-    color: var(--ink-100);
-    background: linear-gradient(180deg, var(--ink-700), var(--ink-750));
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 0 0 1px var(--ink-600);
+    color: var(--brand-fg);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm), 0 0 0 1px var(--line);
   }
+  :global(:root[data-theme='dark']) .range-btn[aria-pressed='true'] { background: var(--surface-2); }
   .range-btn:focus-visible { outline-offset: 1px; }
 
   .chart-stats {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    border-radius: var(--r-md);
-    border: 1px solid var(--ink-750);
-    overflow: hidden;
-    background: var(--ink-750);
-    gap: 1px;
+    gap: 0.6rem;
   }
-  .chart-stats > div { padding: 0.6rem 0.8rem; background: var(--ink-900); min-width: 0; }
+  .chart-stats > div { padding: 0.65rem 0.85rem; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line-soft); min-width: 0; }
   .chart-stats > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
   @media (min-width: 640px) {
     .chart-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     .chart-stats > div:last-child:nth-child(odd) { grid-column: auto; }
   }
-  .chart-stats dt { font-size: 0.72rem; color: var(--ink-400); }
-  .chart-stats dd { font-size: 1.05rem; font-weight: 600; color: var(--ink-100); }
+  .chart-stats dt { font-size: 0.72rem; font-weight: 600; color: var(--fg-3); }
+  .chart-stats dd { font-size: 1.1rem; font-weight: 700; color: var(--fg); letter-spacing: -0.02em; }
 
   .chart-frame { position: relative; min-width: 0; }
   .chart-empty {
@@ -195,21 +190,19 @@ const live = isLive(reading.health);
     min-height: 15rem;
     padding: 1.5rem 1rem;
     border-radius: var(--r-md);
-    border: 1px dashed var(--ink-700);
+    border: 1px dashed var(--line-2);
     text-align: center;
-    background:
-      linear-gradient(to right, rgb(255 255 255 / 0.02) 1px, transparent 1px) 0 0 / 40px 100%,
-      transparent;
+    background: var(--surface-2);
   }
   .chart-empty-art { display: flex; align-items: flex-end; gap: 4px; height: 2.2rem; margin-bottom: 0.25rem; }
-  .chart-empty-art span { width: 8px; height: 8px; border-radius: 2px; background: var(--ink-700); }
-  .chart-empty-art span:last-child { background: var(--pulse); box-shadow: 0 0 10px rgb(79 224 166 / 0.6); }
+  .chart-empty-art span { width: 8px; height: 8px; border-radius: 2px; background: var(--line-2); }
+  .chart-empty-art span:last-child { background: var(--st-online); }
   @media (prefers-reduced-motion: no-preference) {
     .chart-empty-art span:last-child { animation: empty-blink 1.6s steps(2, jump-none) infinite; }
   }
   @keyframes empty-blink { 50% { opacity: 0.25; } }
-  .chart-empty-title { font-weight: 600; color: var(--ink-100); }
-  .chart-empty-sub { max-width: 46ch; font-size: 0.85rem; color: var(--ink-400); }
+  .chart-empty-title { font-weight: 700; color: var(--fg); }
+  .chart-empty-sub { max-width: 46ch; font-size: 0.85rem; color: var(--fg-3); }
   .chart-empty-now {
     display: inline-flex;
     flex-wrap: wrap;
@@ -217,14 +210,14 @@ const live = isLive(reading.health);
     justify-content: center;
     gap: 0.4rem;
     margin-top: 0.25rem;
-    padding: 0.4rem 0.75rem;
-    border-radius: var(--r-sm);
-    border: 1px solid var(--ink-750);
-    background: var(--ink-950);
+    padding: 0.4rem 0.8rem;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line);
+    background: var(--surface);
     font-size: 0.82rem;
-    color: var(--ink-300);
+    color: var(--fg-2);
   }
-  .chart-empty-now .num { color: var(--ink-100); }
+  .chart-empty-now .num { color: var(--fg); }
 
   .chart-legend {
     display: flex;
@@ -232,10 +225,10 @@ const live = isLive(reading.health);
     align-items: center;
     gap: 0.35rem 0.5rem;
     font-size: 0.75rem;
-    color: var(--ink-400);
+    color: var(--fg-3);
   }
-  .lg-line { width: 14px; height: 2px; border-radius: 2px; background: var(--pulse); }
-  .lg-off { width: 10px; height: 10px; margin-left: 0.6rem; border-radius: 2px; background: rgb(255 122 107 / 0.25); box-shadow: inset 0 -3px 0 var(--coral); }
-  .lg-note { flex-basis: 100%; color: var(--ink-500); }
+  .lg-line { width: 14px; height: 3px; border-radius: 2px; background: var(--chart-line); }
+  .lg-off { width: 10px; height: 10px; margin-left: 0.6rem; border-radius: 3px; background: var(--chart-off); box-shadow: inset 0 -3px 0 var(--chart-off-mark); }
+  .lg-note { flex-basis: 100%; color: var(--fg-3); }
   @media (min-width: 768px) { .lg-note { flex-basis: auto; margin-left: auto; } }
 </style>

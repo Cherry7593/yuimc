@@ -65,35 +65,35 @@ const partners = (site.partners ?? [])
   .footer-grid {
     display: grid;
     gap: 2rem;
-    padding-block: 2.5rem 1.5rem;
+    padding-block: 2.75rem 1.75rem;
   }
   @media (min-width: 768px) {
     .footer-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.7fr) minmax(0, 1fr); }
   }
-  .footer-brand { display: flex; flex-direction: column; gap: 0.75rem; align-items: flex-start; }
-  .footer-copy { max-width: 46ch; font-size: 0.875rem; color: var(--ink-400); }
-  .footer-promise { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-size: 0.8rem; color: var(--ink-300); }
+  .footer-brand { display: flex; flex-direction: column; gap: 0.8rem; align-items: flex-start; }
+  .footer-copy { max-width: 46ch; font-size: 0.875rem; color: var(--fg-3); }
+  .footer-promise { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-size: 0.8rem; color: var(--fg-2); }
   .footer-promise li { display: inline-flex; align-items: center; gap: 0.35rem; }
-  .footer-promise svg { color: var(--pulse); }
-  .footer-col { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; font-size: 0.875rem; }
+  .footer-promise svg { color: var(--brand-fg); }
+  .footer-col { display: flex; flex-direction: column; gap: 0.55rem; align-items: flex-start; font-size: 0.875rem; }
   .footer-col h2 { margin-bottom: 0.2rem; }
-  .footer-col .link { min-height: 1.75rem; display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+  .footer-col .link { min-height: 1.75rem; display: inline-flex; align-items: center; overflow-wrap: anywhere; text-decoration: none; color: var(--fg-3); }
+  .footer-col .link:hover { color: var(--brand-fg); }
   .partner {
     display: inline-flex;
     align-items: center;
     gap: 0.6rem;
-    padding: 0.6rem 0.8rem;
+    padding: 0.7rem 0.9rem;
     border-radius: var(--r-md);
-    border: 1px solid var(--ink-700);
-    background: linear-gradient(180deg, var(--ink-850), var(--ink-900));
-    box-shadow: var(--hl-top);
-    color: var(--ink-300);
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--fg-2);
     font-size: 0.85rem;
-    transition: border-color 160ms, color 160ms;
+    transition: border-color 160ms, background-color 160ms, box-shadow 200ms;
   }
-  .partner b { color: var(--pulse); font-weight: 600; }
-  .partner svg { flex: none; color: var(--ink-400); transition: transform 200ms var(--ease-out); }
-  .partner:hover { border-color: var(--ink-500); color: var(--ink-100); }
+  .partner b { color: var(--brand-fg); font-weight: 700; }
+  .partner svg { flex: none; color: var(--fg-3); transition: transform 200ms var(--ease-out); }
+  .partner:hover { border-color: var(--brand-line); background: var(--brand-soft); }
   .partner:hover svg { transform: translate(2px, -2px); }
   .footer-base {
     display: flex;
@@ -101,8 +101,8 @@ const partners = (site.partners ?? [])
     justify-content: space-between;
     gap: 0.4rem 1.5rem;
     padding-block: 1.1rem 2rem;
-    border-top: 1px solid var(--ink-750);
+    border-top: 1px solid var(--line-soft);
     font-size: 0.75rem;
-    color: var(--ink-400);
+    color: var(--fg-3);
   }
 </style>

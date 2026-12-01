@@ -1,4 +1,8 @@
 ---
+/**
+ * Sticky top bar. Hooks: [data-site-header], [data-demo-banner], button[data-theme-toggle]
+ * (aria-pressed = dark), a[data-nav-submit].
+ */
 import { site } from '../config/site.ts';
 import Logo from './Logo.astro';
 import Icon from './Icon.astro';
@@ -8,23 +12,50 @@ interface Props {
 }
 const { demo = false } = Astro.props;
 const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
-const current = (href: string) => (href === '/' ? path === '/' || path.startsWith('/server') : path.startsWith(href)) ? 'page' : undefined;
+const current = (href: string) => ((href === '/' ? path === '/' || path.startsWith('/server') : path.startsWith(href)) ? 'page' : undefined);
 ---
 
 <header class="site-header" data-site-header>
   <div class="shell header-row">
     <a href="/" class="brand" aria-label={`${site.name} ${site.chineseName} 首页`}>
-      <Logo size={28} />
+      <Logo size={30} />
       <span class="brand-name">{site.name}</span>
       <span class="brand-cn">{site.chineseName}</span>
     </a>
-    {demo && <span class="badge badge-demo" data-demo-banner title="当前页面读取的是本地演示数据库，曲线不是真实采样">本地演示数据</span>}
     <nav class="site-nav" aria-label="主导航">
-      <a href="/" class="nav-link is-secondary" aria-current={current('/')}>发现服务器</a>
-      <a href="/submit" class="btn btn-primary btn-sm" aria-current={current('/submit')} data-nav-submit>
-        <Icon name="plus" size={14} />
-        <span>提交服务器</span>
+      <a href="/" class="nav-link" aria-current={current('/')}>
+        <Icon name="search" size={15} />
+        发现服务器
       </a>
+      <a href="/submit" class="nav-link" aria-current={current('/submit')}>提交服务器</a>
     </nav>
+    <div class="header-actions">
+      {
+        demo && (
+          <span class="demo-pill" data-demo-banner title="当前页面读取的是本地演示数据库，曲线不是真实采样">
+            <span class="demo-long">本地演示数据</span>
+            <span class="demo-short">演示</span>
+          </span>
+        )
+      }
+      <button type="button" class="btn btn-ghost btn-icon theme-toggle" aria-label="深色模式" aria-pressed="false" title="切换到深色模式" data-theme-toggle>
+        <Icon name="moon" size={17} class="ic-moon" />
+        <Icon name="sun" size={17} class="ic-sun" />
+      </button>
+      <a href="/submit" class="btn btn-primary header-submit" data-nav-submit>
+        <Icon name="plus" size={15} />
+        <span class="submit-long">提交服务器</span>
+        <span class="submit-short">提交</span>
+      </a>
+    </div>
   </div>
 </header>
+
+<style>
+  .theme-toggle { --btn-h: 2.5rem; border-radius: var(--r-pill); color: var(--fg-3); }
+  .theme-toggle:hover { color: var(--fg); }
+  .header-submit { border-radius: var(--r-pill); padding-inline: 1.05rem; }
+  @media (max-width: 479px) {
+    .header-submit { padding-inline: 0.8rem; }
+  }
+</style>

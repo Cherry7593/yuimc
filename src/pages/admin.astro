@@ -9,7 +9,7 @@ import { adminConfigured, isAdmin } from '../lib/auth.ts';
 import { listForAdmin, parseStatusFilter, statusCounts, type AdminStatusFilter } from '../lib/actions.ts';
 import { LOCALES } from '../lib/validation.ts';
 import type { Server, Status } from '../lib/model.ts';
-import { motdColor, normalizeRuns } from '../components/motd.ts';
+import { motdVars, normalizeRuns } from '../components/motd.ts';
 import { AUTH_LABEL, EDITION_LABEL, EDITION_SHORT, REGION_LABEL, fmtDateTime, fmtInt, relTime, safeHttpUrl } from '../components/format.ts';
 import { HEALTH_LABEL, health } from '../components/status.ts';
 
@@ -47,7 +47,7 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
   {!configured && (
     <div class="gate">
       <section class="module gate-card" aria-labelledby="g-off">
-        <div class="module-head"><span class="module-index">ADM</span><h1 id="g-off" class="module-title">管理后台未启用</h1></div>
+        <div class="module-head"><span class="gate-mark" aria-hidden="true"><Icon name="shield" size={16} /></span><h1 id="g-off" class="module-title">管理后台未启用</h1></div>
         <div class="module-body">
           <div class="notice notice-warn">
             <Icon name="alert" size={16} />
@@ -61,8 +61,8 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
 
   {configured && !authed && (
     <div class="gate">
-      <form class="module gate-card" data-login novalidate aria-labelledby="g-login">
-        <div class="module-head"><span class="module-index">ADM</span><h1 id="g-login" class="module-title">管理员登录</h1></div>
+      <form class="module gate-card" method="post" data-login novalidate aria-labelledby="g-login">
+        <div class="module-head"><span class="gate-mark" aria-hidden="true"><Icon name="shield" size={16} /></span><h1 id="g-login" class="module-title">管理员登录</h1></div>
         <div class="module-body">
           <div class="field">
             <label class="field-label" for="a-pw">管理员口令</label>
@@ -81,7 +81,7 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
     <div class="shell page" data-admin>
       <header class="page-head">
         <div>
-          <p class="eyebrow">Admin · 控制台</p>
+          <p class="eyebrow">MinePulse 控制台</p>
           <h1>收录管理</h1>
         </div>
         <div class="head-actions">
@@ -107,7 +107,7 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
         </div>
       ) : (
         <ol class="list">
-          {servers.map((s, i) => {
+          {servers.map((s) => {
             const h = health(s, now);
             const runs = normalizeRuns(s.last_motd_json);
             const web = safeHttpUrl(s.website_url);
@@ -115,7 +115,6 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
             return (
               <li class="srv" data-id={s.id} data-health={h} id={`s-${s.id}`}>
                 <header class="srv-head">
-                  <span class="unit num" aria-hidden="true">U{String(i + 1).padStart(2, '0')}</span>
                   <span class="led" title={HEALTH_LABEL[h]}></span>
                   <div class="srv-title">
                     <h2>{s.name}</h2>
@@ -124,7 +123,7 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
                   <div class="srv-badges">
                     <span class={`badge ${STATUS_BADGE[s.status]}`}>{STATUS_LABEL[s.status]}</span>
                     {s.featured ? <span class="badge badge-featured"><Icon name="star" size={12} />精选</span> : null}
-                    {s.verified_owner ? <span class="badge badge-verified"><Icon name="shield" size={12} />已验证</span> : null}
+                    {s.verified_owner ? <span class="badge badge-verified"><Icon name="check-circle" size={12} />已验证</span> : null}
                   </div>
                 </header>
 
@@ -145,8 +144,8 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
                     <pre class="motd">{runs.length === 0
                       ? <span class="motd-empty">（暂无 MOTD）</span>
                       : runs.map((r) => {
-                          const c = motdColor(r.color);
-                          return <span class={[r.bold && 'b', r.italic && 'i'].filter(Boolean).join(' ') || undefined} style={c ? `color:${c}` : undefined}>{r.text}</span>;
+                          const v = motdVars(r.color);
+                          return <span class={[r.bold && 'b', r.italic && 'i'].filter(Boolean).join(' ') || undefined} style={v ?? undefined}>{r.text}</span>;
                         })}</pre>
                   </div>
                   <dl class="facts">
@@ -198,7 +197,7 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
 
                 <details class="edit">
                   <summary><Icon name="sliders" size={14} />编辑资料与审核备注</summary>
-                  <form class="edit-form" data-edit novalidate>
+                  <form class="edit-form" method="post" data-edit novalidate>
                     <div class="form-grid cols-2">
                       <div class="field"><label class="field-label" for={`n-${s.id}`}>名称</label><input id={`n-${s.id}`} class="input" name="name" value={s.name} maxlength="40" /></div>
                       <div class="field"><label class="field-label" for={`g-${s.id}`}>Slug</label><input id={`g-${s.id}`} class="input input-mono" name="slug" value={s.slug} maxlength="48" spellcheck="false" /></div>
@@ -258,23 +257,31 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
 
 <style>
   .gate { display: grid; place-items: center; min-height: 80dvh; padding: 2rem 1rem; }
-  .gate-card { width: min(100%, 26rem); }
-  .gate-card code { color: var(--ink-100); }
+  .gate-card { width: min(100%, 26rem); box-shadow: var(--shadow-md); }
+  .gate-card code { color: var(--fg); }
+  .gate-mark {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--r-sm);
+    background: var(--brand-soft);
+    color: var(--brand-fg);
+  }
 
   .page { padding-block: 2rem 1rem; display: grid; gap: 1.25rem; }
   .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; }
-  .page-head h1 { font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem); font-weight: 700; line-height: 1.25; }
+  .page-head h1 { font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem); font-weight: 800; line-height: 1.25; letter-spacing: -0.02em; }
   .head-actions { display: flex; gap: 0.5rem; }
 
   .tabs {
     display: flex;
-    gap: 3px;
+    gap: 2px;
     padding: 3px;
     overflow-x: auto;
     border-radius: var(--r-md);
-    border: 1px solid var(--ink-750);
-    background: var(--ink-950);
-    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.5);
+    border: 1px solid var(--line);
+    background: var(--bg-soft);
     scrollbar-width: none;
     width: fit-content;
     max-width: 100%;
@@ -284,142 +291,122 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
     align-items: center;
     gap: 0.5rem;
     min-height: 2.25rem;
-    padding: 0.25rem 0.8rem;
-    border-radius: 7px;
+    padding: 0.25rem 0.85rem;
+    border-radius: 9px;
     font-size: 0.85rem;
-    color: var(--ink-300);
+    font-weight: 600;
+    color: var(--fg-3);
     white-space: nowrap;
     transition: background-color 160ms, color 160ms;
   }
-  .tab:hover { background: var(--ink-850); color: var(--ink-100); }
-  .tab[aria-current='page'] {
-    color: var(--ink-100);
-    background: linear-gradient(180deg, var(--ink-700), var(--ink-750));
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 0 0 1px var(--ink-600);
-  }
+  .tab:hover { color: var(--fg); }
+  .tab[aria-current='page'] { color: var(--fg); background: var(--surface); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
+  :global(:root[data-theme='dark']) .tab[aria-current='page'] { background: var(--surface-2); }
   .tab-n {
     min-width: 1.4rem;
-    padding: 0 0.3rem;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--pulse) 14%, var(--ink-900));
-    color: var(--pulse);
+    padding: 0 0.35rem;
+    border-radius: var(--r-pill);
+    background: var(--brand-soft);
+    color: var(--brand-fg);
     font-size: 0.7rem;
+    font-weight: 700;
     text-align: center;
   }
-  .tab-n[data-zero] { background: var(--ink-850); color: var(--ink-500); }
+  .tab-n[data-zero] { background: var(--chip-bg); color: var(--fg-3); }
 
   .list { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
   .srv {
     position: relative;
     border-radius: var(--r-lg);
-    border: 1px solid var(--ink-700);
-    background:
-      linear-gradient(90deg, color-mix(in srgb, var(--st) 7%, transparent), transparent 14rem),
-      linear-gradient(180deg, var(--ink-850), var(--ink-900));
-    box-shadow: var(--hl-top), var(--shadow-panel);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
     overflow: hidden;
-  }
-  /* rack ear: status rail on the left edge */
-  .srv::before {
-    content: '';
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 3px;
-    background: var(--st);
-    opacity: 0.75;
   }
   .srv-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem 0.75rem;
-    padding: 0.85rem 1rem 0.85rem 1.15rem;
-    border-bottom: 1px solid var(--ink-750);
-  }
-  .unit {
-    font-size: 0.66rem;
-    letter-spacing: 0.06em;
-    color: var(--ink-500);
-    padding: 0.1rem 0.3rem;
-    border: 1px solid var(--ink-750);
-    border-radius: 4px;
-    background: var(--ink-950);
+    padding: 0.9rem 1.15rem;
+    border-bottom: 1px solid var(--line-soft);
   }
   .srv-title { min-width: 0; flex: 1; }
-  .srv-title h2 { font-size: 1rem; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+  .srv-title h2 { font-size: 1.02rem; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
   .srv-title p { font-size: 0.75rem; }
   .srv-badges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 
-  .srv-body { display: grid; gap: 1rem 1.5rem; padding: 1rem 1rem 1rem 1.15rem; }
+  .srv-body { display: grid; gap: 1rem 1.5rem; padding: 1.1rem 1.15rem; }
   @media (min-width: 960px) { .srv-body { grid-template-columns: minmax(0, 1fr) 20rem; } }
   .srv-main { display: grid; gap: 0.6rem; min-width: 0; align-content: start; }
-  .addr { font-size: 0.95rem; color: var(--ink-100); overflow-wrap: anywhere; }
+  .addr { font-size: 0.95rem; font-weight: 650; color: var(--fg); overflow-wrap: anywhere; }
   .meta { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-  .summary { color: var(--ink-200); font-size: 0.9rem; }
-  .desc summary { cursor: pointer; font-size: 0.8rem; color: var(--ink-400); width: fit-content; }
-  .desc summary:hover { color: var(--ink-200); }
-  .desc p { margin-top: 0.4rem; white-space: pre-wrap; font-size: 0.85rem; color: var(--ink-300); }
+  .summary { color: var(--fg-2); font-size: 0.9rem; }
+  .desc summary { cursor: pointer; font-size: 0.8rem; font-weight: 600; color: var(--fg-3); width: fit-content; }
+  .desc summary:hover { color: var(--brand-fg); }
+  .desc p { margin-top: 0.4rem; white-space: pre-wrap; font-size: 0.85rem; color: var(--fg-2); }
 
-  .facts { display: grid; margin: 0; border-top: 1px solid var(--ink-750); align-content: start; }
-  @media (min-width: 960px) { .facts { border-top: 0; border-left: 1px solid var(--ink-750); padding-left: 1.25rem; } }
+  .facts { display: grid; margin: 0; border-top: 1px solid var(--line-soft); align-content: start; }
+  @media (min-width: 960px) { .facts { border-top: 0; border-left: 1px solid var(--line-soft); padding-left: 1.25rem; } }
   .facts > div {
     display: grid;
     grid-template-columns: 3rem 1fr;
     gap: 0.75rem;
     padding: 0.4rem 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--ink-750) 60%, transparent);
+    border-bottom: 1px solid var(--line-soft);
     font-size: 0.82rem;
   }
   .facts > div:last-child { border-bottom: 0; }
-  .facts dt { color: var(--ink-400); }
-  .facts dd { margin: 0; min-width: 0; color: var(--ink-200); overflow-wrap: anywhere; }
-  .h-label { color: var(--st); font-weight: 600; }
+  .facts dt { color: var(--fg-3); }
+  .facts dd { margin: 0; min-width: 0; color: var(--fg-2); overflow-wrap: anywhere; }
+  .h-label { color: var(--fg); font-weight: 650; }
   .links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 
   .note {
     display: flex;
     gap: 0.5rem;
-    margin: 0 1rem 1rem 1.15rem;
-    padding: 0.6rem 0.75rem;
+    margin: 0 1.15rem 1rem;
+    padding: 0.65rem 0.8rem;
     border-radius: var(--r-md);
-    border: 1px dashed color-mix(in srgb, var(--amber) 35%, var(--ink-700));
-    background: color-mix(in srgb, var(--amber) 5%, transparent);
+    border: 1px solid var(--amber-line);
+    background: var(--amber-soft);
     font-size: 0.85rem;
-    color: var(--ink-200);
+    color: var(--fg-2);
     white-space: pre-wrap;
   }
-  .note :global(svg) { flex: none; margin-top: 0.25rem; color: var(--amber); }
-  .note b { margin-right: 0.5rem; color: var(--amber); font-weight: 600; }
+  .note :global(svg) { flex: none; margin-top: 0.25rem; color: var(--amber-fg); }
+  .note b { margin-right: 0.5rem; color: var(--amber-fg); font-weight: 700; }
 
   .srv-actions {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     gap: 0.5rem;
-    padding: 0.75rem 1rem 0.75rem 1.15rem;
-    border-top: 1px solid var(--ink-750);
-    background: rgb(0 0 0 / 0.15);
+    padding: 0.75rem 1.15rem;
+    border-top: 1px solid var(--line-soft);
+    background: var(--surface-2);
   }
   .grp { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-  .btn[aria-pressed='true'] { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 40%, var(--ink-700)); }
+  .btn[aria-pressed='true'] { color: var(--amber-fg); border-color: var(--amber-line); background: var(--amber-soft); }
 
-  .edit { border-top: 1px solid var(--ink-750); }
+  .edit { border-top: 1px solid var(--line-soft); }
   .edit summary {
     display: flex;
     align-items: center;
     gap: 0.45rem;
     min-height: 2.75rem;
-    padding: 0 1rem 0 1.15rem;
+    padding: 0 1.15rem;
     cursor: pointer;
     font-size: 0.85rem;
-    color: var(--ink-300);
+    font-weight: 600;
+    color: var(--fg-3);
     list-style: none;
     transition: color 150ms, background-color 150ms;
   }
   .edit summary::-webkit-details-marker { display: none; }
-  .edit summary:hover { color: var(--ink-100); background: rgb(255 255 255 / 0.015); }
-  .edit[open] summary { color: var(--ink-100); border-bottom: 1px solid var(--ink-750); }
-  .edit-form { display: grid; gap: 1rem; padding: 1rem 1rem 1.15rem 1.15rem; }
+  .edit summary:hover { color: var(--fg); background: var(--surface-2); }
+  .edit[open] summary { color: var(--fg); border-bottom: 1px solid var(--line-soft); }
+  .edit-form { display: grid; gap: 1rem; padding: 1.1rem 1.15rem 1.25rem; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
   .note-input { min-height: 4.5rem; }
   .edit-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
@@ -427,7 +414,7 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
   @media (prefers-reduced-motion: no-preference) {
     .srv[data-flash-ok] { animation: row-ok 900ms var(--ease-out); }
   }
-  @keyframes row-ok { from { box-shadow: var(--hl-top), 0 0 0 2px color-mix(in srgb, var(--pulse) 55%, transparent); } }
+  @keyframes row-ok { from { box-shadow: var(--shadow-sm), 0 0 0 3px var(--ring); } }
 </style>
 
 <script>

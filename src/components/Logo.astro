@@ -6,4 +6,8 @@ interface Props {
 const { size = 28 } = Astro.props;
 ---
 
-<img src="/favicon.svg" width={size} height={size} alt="" decoding="async" class="block flex-none" />
+<img src="/favicon.svg" width={size} height={size} alt="" decoding="async" class="logo-mark" />
+
+<style>
+  .logo-mark { display: block; flex: none; border-radius: 25%; box-shadow: 0 1px 2px rgb(5 46 22 / 0.18), 0 4px 10px -4px rgb(22 163 74 / 0.45); }
+</style>

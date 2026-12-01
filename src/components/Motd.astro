@@ -1,17 +1,38 @@
 ---
 /**
- * Coloured MOTD. Text is escaped by Astro; colours pass the motdColor() whitelist only.
- * Hook: [data-motd]. Empty → muted placeholder.
+ * Coloured MOTD. Text is escaped by Astro; colours pass the motd.ts whitelist only and arrive as
+ * `--mc` / `--mcl` custom properties (dark / light well). Hook: [data-motd].
+ * Empty → renders nothing, unless `placeholder` is given.
+ * `compact`: list-card preview, collapses padding spaces and clamps to two lines.
  */
-import { motdColor, normalizeRuns } from './motd.ts';
+import { motdVars, normalizeRuns } from './motd.ts';
 
 interface Props {
   runs: unknown;
   class?: string;
+  compact?: boolean;
+  placeholder?: string;
 }
-const { runs, class: cls } = Astro.props;
+const { runs, class: cls, compact = false, placeholder } = Astro.props;
 const list = normalizeRuns(runs);
 ---
 
 {/* single line on purpose: .motd is white-space: pre-wrap, so template whitespace would render */}
-<p class:list={['motd', cls]} data-motd>{list.length ? list.map((r) => { const color = motdColor(r.color); return <span class:list={[{ b: r.bold, i: r.italic }]} style={color ? `color:${color}` : undefined}>{r.text}</span>; }) : <span class="motd-empty">暂无 MOTD 读数</span>}</p>
+{list.length > 0 ? <p class:list={['motd', { 'motd-compact': compact }, cls]} data-motd>{compact ? <span class="motd-clip">{list.map((r) => <span class:list={[{ b: r.bold, i: r.italic }]} style={motdVars(r.color) ?? undefined}>{r.text}</span>)}</span> : list.map((r) => <span class:list={[{ b: r.bold, i: r.italic }]} style={motdVars(r.color) ?? undefined}>{r.text}</span>)}</p> : placeholder ? <p class:list={['motd', cls]} data-motd><span class="motd-empty">{placeholder}</span></p> : null}
+
+<style>
+  /* the clamp lives on an inner box, so the third line can never show through the padding */
+  .motd-compact {
+    padding: 0.4rem 0.7rem;
+    font-size: 0.8rem;
+    line-height: 1.55;
+    white-space: pre-line;
+    border-radius: var(--r-sm);
+  }
+  .motd-clip {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+</style>
