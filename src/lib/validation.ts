@@ -171,6 +171,7 @@ export interface SubmissionInput extends ServerFields {
 }
 
 export function validateUrl(raw: unknown, hosts?: readonly string[]): string | null {
+  if (raw != null && typeof raw !== 'string') return null;
   const s = cleanText(raw);
   if (!s) return '';
   if (s.length > 200) return null;
@@ -215,14 +216,19 @@ export function validateTags(raw: unknown, errors: FieldErrors): string[] {
   return out.slice(0, 8);
 }
 
+function contactField(key: 'website_url' | 'kook_url' | 'qq_group', raw: unknown, errors: FieldErrors): string {
+  if (key === 'qq_group') {
+    const qq = cleanText(raw);
+    if ((raw != null && typeof raw !== 'string') || (qq && !/^[1-9]\d{4,11}$/.test(qq))) errors[key] = 'invalid';
+    return qq;
+  }
+  const url = validateUrl(raw, key === 'kook_url' ? KOOK_HOSTS : undefined);
+  if (url === null) errors[key] = 'invalid';
+  return url ?? '';
+}
+
 function serverFields(raw: Record<string, unknown>, errors: FieldErrors): ServerFields {
   const target = validateTarget(raw, errors);
-  const website = validateUrl(raw.website_url);
-  if (website === null) errors.website_url = 'invalid';
-  const kook = validateUrl(raw.kook_url, KOOK_HOSTS);
-  if (kook === null) errors.kook_url = 'invalid';
-  const qq = cleanText(raw.qq_group);
-  if (qq && !/^[1-9]\d{4,11}$/.test(qq)) errors.qq_group = 'invalid';
   return {
     name: textField(errors, 'name', raw.name, { min: 2, max: 40 }),
     ...target,
@@ -233,9 +239,9 @@ function serverFields(raw: Record<string, unknown>, errors: FieldErrors): Server
     tags: validateTags(raw.tags, errors),
     summary: textField(errors, 'summary', raw.summary, { min: 4, max: 80 }),
     description: textField(errors, 'description', raw.description, { max: 2000, multiline: true }),
-    website_url: website ?? '',
-    qq_group: qq,
-    kook_url: kook ?? '',
+    website_url: contactField('website_url', raw.website_url, errors),
+    qq_group: contactField('qq_group', raw.qq_group, errors),
+    kook_url: contactField('kook_url', raw.kook_url, errors),
     contact: textField(errors, 'contact', raw.contact, { max: 100 }),
   };
 }
@@ -296,20 +302,8 @@ export function validateAdminPatch(raw: unknown): Validated<AdminPatch> {
   if (has('description')) out.description = textField(errors, 'description', r.description, { max: 2000, multiline: true });
   if (has('contact')) out.contact = textField(errors, 'contact', r.contact, { max: 100 });
   if (has('review_note')) out.review_note = textField(errors, 'review_note', r.review_note, { max: 1000, multiline: true });
-  if (has('website_url')) {
-    const v = validateUrl(r.website_url);
-    if (v === null) errors.website_url = 'invalid';
-    out.website_url = v ?? '';
-  }
-  if (has('kook_url')) {
-    const v = validateUrl(r.kook_url, KOOK_HOSTS);
-    if (v === null) errors.kook_url = 'invalid';
-    out.kook_url = v ?? '';
-  }
-  if (has('qq_group')) {
-    const v = cleanText(r.qq_group);
-    if (v && !/^[1-9]\d{4,11}$/.test(v)) errors.qq_group = 'invalid';
-    out.qq_group = v;
+  for (const k of ['website_url', 'kook_url', 'qq_group'] as const) {
+    if (has(k)) out[k] = contactField(k, r[k], errors);
   }
   for (const k of ['featured', 'verified_owner'] as const) {
     if (!has(k)) continue;

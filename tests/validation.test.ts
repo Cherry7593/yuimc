@@ -96,6 +96,19 @@ test('投稿校验：清洗文本、去重标签、URL 白名单、蜜罐', () =
   assert.equal(cleanText('a\u0000b\u200bc'), 'abc');
 });
 
+test('联系资料只接受字符串，错误类型不是清空指令', () => {
+  for (const key of ['website_url', 'kook_url', 'qq_group']) {
+    for (const value of [false, 123456, [], {}]) {
+      const expected = { ok: false, errors: { [key]: 'invalid' } };
+      assert.deepEqual(validateSubmission({ ...good, [key]: value }), expected);
+      assert.deepEqual(validateAdminPatch({ [key]: value }), expected);
+    }
+    for (const blank of ['', '   ', null]) {
+      assert.deepEqual(validateAdminPatch({ [key]: blank }), { ok: true, value: { [key]: '' } });
+    }
+  }
+});
+
 test('管理员编辑：只接受白名单字段，地址三件套必须同时提交', () => {
   assert.deepEqual(validateAdminPatch({ status: 'approved', featured: true, review_note: ' ok ' }),
     { ok: true, value: { status: 'approved', featured: 1, review_note: 'ok' } });
