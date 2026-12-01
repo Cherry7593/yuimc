@@ -1,0 +1,55 @@
+---
+import { site } from '../config/site.ts';
+import { badgeEmbed } from '../lib/badge-embed.ts';
+import CopyButton from './CopyButton.astro';
+
+interface Props { slug: string; name: string }
+const { slug, name } = Astro.props;
+const embed = badgeEmbed(site.url, slug, 'pill', 'light');
+const formats = [['markdown', 'Markdown'], ['html', 'HTML'], ['bbcode', 'BBCode']] as const;
+---
+<section class="module" aria-labelledby="badge-title" data-status-badge data-slug={slug} data-base={site.url}>
+  <div class="module-head"><h2 id="badge-title">状态徽章</h2></div>
+  <div class="module-body">
+    <div class="options" data-requires-js>
+      <fieldset><legend>样式</legend><div class="seg">
+        <label><input type="radio" name="badge-style" value="pill" checked /><span>紧凑徽章</span></label>
+        <label><input type="radio" name="badge-style" value="card" /><span>信息卡</span></label>
+      </div></fieldset>
+      <fieldset><legend>配色</legend><div class="seg">
+        <label><input type="radio" name="badge-theme" value="light" checked /><span>浅色</span></label>
+        <label><input type="radio" name="badge-theme" value="dark" /><span>深色</span></label>
+      </div></fieldset>
+    </div>
+    <div class="preview well" data-status-badge-preview>
+      <img src={embed.image} alt={`${name} 的状态徽章`} decoding="async" loading="lazy" data-status-badge-img />
+      <span role="status">暂时无法加载预览</span>
+    </div>
+    <div class="actions" aria-label="复制嵌入代码" data-requires-js>
+      <span>复制代码</span>
+      {formats.map(([key, label]) => <CopyButton what={`${label} 徽章代码`} text={embed[key]} label={label} size="sm"
+        target={`badge-code-${key}`} data-status-badge-copy={key} />)}
+    </div>
+    <details>
+      <summary>查看嵌入代码</summary>
+      {formats.map(([key, label]) => <div class="snippet"><strong>{label}</strong><code id={`badge-code-${key}`} data-status-badge-code={key}>{embed[key]}</code></div>)}
+    </details>
+  </div>
+</section>
+<script>
+  import { initStatusBadge } from './StatusBadge.client.ts';
+  initStatusBadge();
+</script>
+<style>
+  .options, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+  .options legend, .actions > span, summary { color: var(--fg-3); font-size: 0.875rem; }
+  .options legend { margin-bottom: 0.25rem; }
+  .preview { display: grid; place-items: center; min-height: 4rem; padding: 1rem; }
+  .preview img { max-width: 100%; height: auto; }
+  .preview span, .preview[data-state='error'] img { display: none; }
+  .preview[data-state='error'] span { display: block; color: var(--fg-3); }
+  .actions { gap: 0.5rem; }
+  summary { cursor: pointer; width: fit-content; }
+  .snippet { display: grid; margin-top: 0.75rem; gap: 0.25rem; font-size: 0.8rem; }
+  .snippet code { overflow-wrap: anywhere; user-select: all; }
+</style>

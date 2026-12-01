@@ -54,6 +54,8 @@ DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run dev
 
 ### 公开目录 API
 
+`GET /badge/<slug>.svg` 提供已上架服务器的外链状态图。`style=pill|card`，`theme=light|dark`，默认紧凑浅色；未知或未上架条目返回 404 SVG。徽章读取最近一次探测（不触发新探测），缓存 60 秒。详情页可复制链接回本服的 Markdown、HTML 或 BBCode；外站是否展示 SVG 及刷新频率取决于该站的图片策略。
+
 `GET /api/servers?page=1&limit=24` 返回 `{ok, page, limit, total, servers}`，只含已上架的公开字段。默认与首页、专题及相关推荐一样，只列出最近 20 分钟内探测在线的服务器（含高延迟；精选不例外）。`include_offline=1` 可查询所有已上架条目，包括离线、待探测和读数过期的服务器。它们的详情直链与历史不变，探针继续轮询，恢复后下次加载列表即可看到。首页地区只可选国服（默认）和国际服；独立 API 的 `region` 仍支持 `cn`（默认）、`global` 和 `all`；可选 `locale`，每页最多 100 条。最近一次读数的时间是 Unix 毫秒，`null` 代表未知。在线率是时间窗内「在线采样数 / 实际采样数」，不是运行保障；漏采既不补零也不计作离线。
 
 ### 探测目标范围

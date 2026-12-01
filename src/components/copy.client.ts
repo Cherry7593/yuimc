@@ -44,6 +44,8 @@ export function announce(message: string) {
 }
 
 function selectText(el: Element) {
+  const details = el.closest('details');
+  if (details) details.open = true;
   const range = document.createRange();
   range.selectNodeContents(el);
   const sel = window.getSelection();

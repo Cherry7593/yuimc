@@ -471,6 +471,20 @@ async function main() {
   const topicDates = new Map();
   const slugs = ['tsl', 'kedama', 'nyaacat', 'mua', 'sjmc-hub', 'sjmc-exhibition', 'hypixel', 'wynncraft', 'complex', 'hive', 'cubecraft', 'earthmc'];
 
+  await step('SSR 状态徽章：默认 200、缺失 404，均返回 SVG', async () => {
+    for (const [slug, status] of [['tsl', 200], ['not-exist', 404]]) {
+      const path = `/badge/${slug}.svg`;
+      const r = await get(B, path);
+      eq(r.status, status, path);
+      eq(r.headers.get('content-type')?.split(';')[0], 'image/svg+xml', `${path} MIME`);
+      const svg = await page.evaluate(text => {
+        const root = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+        return root.localName === 'svg' && root.namespaceURI === 'http://www.w3.org/2000/svg' && !root.querySelector('parsererror');
+      }, await r.text());
+      assert(svg, `${path} 应返回有效 SVG，而非 HTML 错误页`);
+    }
+  });
+
   await step('刚 seed 未探测：默认目录为空，显式包含离线才列出收录', async () => {
     for (const [query, total] of [['', 0], ['&include_offline=1', 12]]) {
       const j = await (await get(B, '/api/servers?region=all' + query)).json();
@@ -820,6 +834,56 @@ async function main() {
       eq(await page.evaluate(() => navigator.clipboard.readText()), want, '剪贴板内容');
       await noOverflow(page, `${tag} 详情复制后`);
       w.expectClean(`${tag} 详情`);
+    });
+
+    await step(`${tag} 状态徽章：预览、样式、三种嵌入代码及区块截图`, async () => {
+      const link = `${C.base}/server/tsl`;
+      await page.goto(link);
+      const section = page.locator('section[data-status-badge]');
+      const img = section.locator('img[data-status-badge-img]');
+      await img.scrollIntoViewIfNeeded(); // 触发真实的懒加载
+      const preview = async (style, theme) => {
+        const expected = `${C.base}/badge/tsl.svg?style=${style}&theme=${theme}`;
+        const loaded = await img.evaluate(async el => {
+          await el.decode();
+          return el.naturalWidth > 0 && el.naturalHeight > 0 ? el.currentSrc : '';
+        });
+        eq(loaded, expected, `${tag} ${style}/${theme} 已解码的预览`);
+        assert(await img.isVisible(), `${tag} 预览图片应可见`);
+        return expected;
+      };
+      await preview('pill', 'light');
+      await section.locator('label:has(input[name="badge-style"][value="card"])').click();
+      await preview('card', 'light');
+      await section.locator('label:has(input[name="badge-theme"][value="dark"])').click();
+      const image = await preview('card', 'dark');
+      await noOverflow(page, `${tag} 状态徽章`);
+      assert(await section.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `${tag} 徽章区块内部横向溢出`);
+      mkdirSync(SHOTS, { recursive: true });
+      await section.screenshot({ path: join(SHOTS, `smoke-c-${vp.n}-status-badge.png`) });
+
+      for (const format of ['markdown', 'html', 'bbcode']) {
+        await page.evaluate(() => navigator.clipboard.writeText(''));
+        await section.locator(`button[data-status-badge-copy="${format}"]`).click();
+        await page.waitForFunction(async () => (await navigator.clipboard.readText()) !== '', null, { timeout: 5000 });
+        const text = await page.evaluate(() => navigator.clipboard.readText());
+        if (format === 'html') {
+          const [href, src] = await page.evaluate(html => {
+            const fragment = document.createElement('template');
+            fragment.innerHTML = html;
+            const anchor = fragment.content.querySelector('a');
+            return [anchor?.getAttribute('href'), anchor?.querySelector('img')?.getAttribute('src')];
+          }, text);
+          eq(href, link, 'HTML 详情链接');
+          eq(src, image, 'HTML 图片地址解码后应保留两个参数');
+        } else if (format === 'markdown') {
+          const match = /^\[!\[[^\]]*\]\(([^)]+)\)\]\(([^)]+)\)$/.exec(text);
+          eq(match?.[1], image, 'Markdown 图片'); eq(match?.[2], link, 'Markdown 详情链接');
+        } else {
+          eq(text, `[url=${link}][img]${image}[/img][/url]`, 'BBCode 剪贴板');
+        }
+      }
+      w.expectClean(`${tag} 状态徽章`);
     });
 
     await step(`${tag} 提交页 / 后台登录 / 后台列表无溢出`, async () => {

@@ -6,7 +6,8 @@
  *        [data-motd], [data-live-stats] ([data-stat-now]), a[data-website], a[data-kook],
  *        button[data-copy-qq], section[data-chart], [data-info], [data-description]（仅在服主填写介绍时渲染）,
  *        section[data-related], a[data-partner-cta],
- *        [data-badge="verified"]（服主已认证，仅 verified_owner=1）, section[data-owner-claim]（仅 verified_owner=0，见 OwnerClaim.astro）.
+ *        [data-badge="verified"]（服主已认证，仅 verified_owner=1）, section[data-owner-claim]（仅 verified_owner=0，见 OwnerClaim.astro）,
+ *        section[data-status-badge]（嵌入徽章预览与代码，见 StatusBadge.astro）.
  */
 import Base from '../layouts/Base.astro';
 import type { Server } from '../lib/model.ts';
@@ -22,6 +23,7 @@ import RichText from './RichText.astro';
 import RelatedServers from './RelatedServers.astro';
 import Icon from './Icon.astro';
 import OwnerClaim from './OwnerClaim.astro';
+import StatusBadge from './StatusBadge.astro';
 import { HEALTH_LABEL } from './status.ts';
 import {
   AUTH_HINT,
@@ -212,6 +214,8 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
             </div>
           </section>
         )}
+
+        <StatusBadge slug={s.slug} name={s.name} />
       </div>
 
       <aside class="detail-side" aria-label="服务器信息">
@@ -428,6 +432,7 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
   .detail-main > :global([data-chart]) { order: 1; }
   .detail-side { order: 2; min-width: 0; }
   .detail-main > :global([data-description]) { order: 3; }
+  .detail-main > :global([data-status-badge]) { order: 4; }
   @media (min-width: 1024px) {
     .detail-grid { grid-template-columns: minmax(0, 1fr) 21rem; align-items: start; gap: 1.5rem; margin-top: 1.5rem; }
     .detail-main { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
