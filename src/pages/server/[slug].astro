@@ -1,13 +1,13 @@
 ---
 import Base from '../../layouts/Base.astro';
 import { site } from '../../config/site.ts';
-import { getServer, listServers } from '../../lib/db.ts';
+import { getServer } from '../../lib/db.ts';
 import type { Server } from '../../lib/model.ts';
 import Icon from '../../components/Icon.astro';
 import ServerDetail from '../../components/ServerDetail.astro';
 import { samplePoints } from '../../lib/history.ts';
 import { HOUR, inWindow, summarize } from '../../components/chart.ts';
-import { chipsOf } from '../../components/filters.ts';
+import { relatedServers } from '../../lib/recommendations.ts';
 import { health, isLive } from '../../components/status.ts';
 import { motdPlain, normalizeRuns } from '../../components/motd.ts';
 import { isNum, isoTime, joinAddress, safeHttpUrl, toRatio, truthy } from '../../components/format.ts';
@@ -40,20 +40,7 @@ function view(s: Server) {
   const motdRuns = normalizeRuns(s.last_motd_json);
   const bedrockPort = s.edition !== 'java' && isNum(s.port) ? s.port : null;
 
-  // same play-style recommendations (shared chips/tags), fallback: other busy servers
-  const myChips = chipsOf(tags, s.edition);
-  const others = listServers().filter((o: Server) => o.slug !== s.slug);
-  const scored = others
-    .map((o: Server) => {
-      const oTags = Array.isArray(o.tags) ? o.tags : [];
-      const shared = [...new Set([...chipsOf(oTags, o.edition).filter((c) => myChips.includes(c)), ...oTags.filter((t) => tags.includes(t))])];
-      const players = isLive(health(o, now)) && isNum(o.last_players_online) ? o.last_players_online : -1;
-      return { o, shared, players };
-    })
-    .sort((a, b) => b.shared.length - a.shared.length || b.players - a.players);
-  const sameStyle = scored.filter((x) => x.shared.length > 0).slice(0, 3);
-  const relatedRows = (sameStyle.length ? sameStyle : scored.slice(0, 3)).map((x) => ({ ...x.o, shared: x.shared }));
-  const relatedTitle = sameStyle.length ? '同玩法推荐' : '其他服务器';
+  const { relatedRows, relatedTitle } = relatedServers(s, now);
 
   const blurb = (s.summary?.trim() || motdPlain(motdRuns)).slice(0, 90).trimEnd();
   const intro = blurb ? `${blurb}${/[。！？.!?…]$/u.test(blurb) ? '' : '。'}` : '';

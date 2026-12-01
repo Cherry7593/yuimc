@@ -1,23 +1,17 @@
 // 投稿与管理员写操作（全部参数化 SQL；列名只来自白名单）。
-import { db, getServer, listServers } from './db.ts';
+import { db, serverById } from './db.ts';
 import type { Edition, Server, Status } from './model.ts';
 import { matchingTopics } from './topics.ts';
 import { slugBase, STATUSES, type AdminPatch, type ServerFields } from './validation.ts';
 
 export const MAX_PENDING_PER_IP = 3;
 
-export function serverById(id: number): Server | undefined {
-  if (!Number.isSafeInteger(id) || id <= 0) return undefined;
-  const row = db().prepare('SELECT slug FROM servers WHERE id=?').get(id) as { slug?: unknown } | undefined;
-  return row ? getServer(String(row.slug)) : undefined;
-}
-
-export function uniqueSlug(base: string, excludeId?: number): string {
-  const stmt = db().prepare('SELECT 1 FROM servers WHERE slug=? AND id IS NOT ?');
+function uniqueSlug(base: string): string {
+  const stmt = db().prepare('SELECT 1 FROM servers WHERE slug=?');
   const root = base.slice(0, 44).replace(/-+$/, '') || 'server';
   for (let i = 1; i < 1000; i++) {
     const s = i === 1 ? root : `${root}-${i}`;
-    if (!stmt.get(s, excludeId ?? null)) return s;
+    if (!stmt.get(s)) return s;
   }
   return `${root}-${Date.now().toString(36)}`;
 }
@@ -75,15 +69,6 @@ export type AdminStatusFilter = Status | 'all';
 
 export function parseStatusFilter(v: string | null | undefined): AdminStatusFilter {
   return v === 'all' || (STATUSES as readonly string[]).includes(v ?? '') ? (v as AdminStatusFilter) : 'pending';
-}
-
-/** 管理员列表：去掉大体积图标，按创建时间倒序。 */
-export function listForAdmin(filter: AdminStatusFilter): Server[] {
-  const statuses = filter === 'all' ? STATUSES : [filter];
-  return statuses
-    .flatMap((s) => listServers(s))
-    .map((s) => ({ ...s, last_icon_data_url: null }))
-    .sort((a, b) => b.created_at - a.created_at || b.id - a.id);
 }
 
 export function statusCounts(): Record<Status, number> {

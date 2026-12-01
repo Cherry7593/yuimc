@@ -1,7 +1,8 @@
 // GET  /api/admin/servers?status=pending|approved|rejected|archived|all —— 列表 + 各状态计数
 // POST /api/admin/servers {id, patch:{...}} —— 编辑 / 备注 / 上架 / 归档 / 拒绝 / 精选 / 验证标记
 import type { APIRoute } from 'astro';
-import { listForAdmin, parseStatusFilter, statusCounts, updateServer } from '../../../lib/actions.ts';
+import { listForAdmin } from '../../../lib/db.ts';
+import { parseStatusFilter, statusCounts, updateServer } from '../../../lib/actions.ts';
 import { guardAdmin } from '../../../lib/api-guard.ts';
 import { json, jsonError, readJsonBody } from '../../../lib/security.ts';
 import { validateAdminPatch } from '../../../lib/validation.ts';

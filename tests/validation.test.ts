@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createSubmission, listForAdmin, MAX_PENDING_PER_IP, serverById, statusCounts, updateServer } from '../src/lib/actions.ts';
+import { createSubmission, MAX_PENDING_PER_IP, statusCounts, updateServer } from '../src/lib/actions.ts';
 import { samplePoints } from '../src/lib/history.ts';
-import { db, recordSample } from '../src/lib/db.ts';
+import { db, listForAdmin, recordSample, serverById } from '../src/lib/db.ts';
 import {
   cleanText, isPublicIp, normalizeHost, sanitizeIcon, sanitizeMotd,
   sanitizeReading, slugBase, splitAddress, validateAdminPatch, validateProbeInput, validateSubmission,

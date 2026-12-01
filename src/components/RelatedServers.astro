@@ -7,19 +7,7 @@ import Icon from './Icon.astro';
 import { health, HEALTH_LABEL, isLive } from './status.ts';
 import { fmtInt, EDITION_SHORT } from './format.ts';
 
-interface RelatedServer {
-  slug: string;
-  name: string;
-  edition: string;
-  summary?: string | null;
-  last_icon_data_url?: string | null;
-  last_online?: unknown;
-  last_players_online?: number | null;
-  last_players_max?: number | null;
-  last_latency_ms?: number | null;
-  last_checked_at?: number | null;
-  shared: string[];
-}
+import type { RelatedServer } from '../lib/recommendations.ts';
 
 interface Props {
   items: RelatedServer[];

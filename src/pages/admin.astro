@@ -6,7 +6,8 @@
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import { adminConfigured, isAdmin } from '../lib/auth.ts';
-import { listForAdmin, parseStatusFilter, statusCounts, type AdminStatusFilter } from '../lib/actions.ts';
+import { listForAdmin } from '../lib/db.ts';
+import { parseStatusFilter, statusCounts, type AdminStatusFilter } from '../lib/actions.ts';
 import { LOCALES } from '../lib/validation.ts';
 import type { Server, Status } from '../lib/model.ts';
 import { motdVars, normalizeRuns } from '../components/motd.ts';

@@ -1,6 +1,6 @@
 // POST /api/admin/probe {id?} —— 探测单服（含待审）或全量（已上架）。全量最多等待一段时间，超时返回 202 后台继续。
 import type { APIRoute } from 'astro';
-import { serverById } from '../../../lib/actions.ts';
+import { db, serverById } from '../../../lib/db.ts';
 import { guardAdmin } from '../../../lib/api-guard.ts';
 import { runOnce } from '../../../lib/poller.ts';
 import { json, jsonError, limiters, rateLimited, readJsonBody } from '../../../lib/security.ts';
@@ -40,7 +40,7 @@ export const POST: APIRoute = async (ctx) => {
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return jsonError(400, 'invalid_input', { fields: { id: 'invalid' } });
   const rl = limiters.adminProbe.hit('admin');
   if (!rl.ok) return rateLimited(rl);
-  if (!serverById(id)) return jsonError(404, 'not_found');
+  if (!db().prepare('SELECT 1 FROM servers WHERE id=?').get(id)) return jsonError(404, 'not_found');
   let written: number;
   try {
     written = await runOnce(id);

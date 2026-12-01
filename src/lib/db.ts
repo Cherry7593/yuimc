@@ -69,18 +69,26 @@ export function isDemoDatabase() { db(); return demo; }
 // No observations is unknown (NULL), not 100% or 0% uptime.
 const aggregates = `AVG(CASE WHEN sampled_at >= $day THEN online END)*100 AS fresh_day,
  AVG(online)*100 AS fresh_week, MAX(CASE WHEN sampled_at >= $day THEN players_online END) AS fresh_peak`;
-function selectServers(filter: string, value: string): Server[] {
+function selectServers(filter: string, bindings: Record<string, string | number>, order = 's.id'): Server[] {
   const now = Date.now();
   const rows = db().prepare(`SELECT s.*, ${aggregates} FROM servers s
     LEFT JOIN server_samples p ON p.server_id=s.id AND p.sampled_at BETWEEN $week AND $now
-    WHERE ${filter} GROUP BY s.id ORDER BY s.id`).all({value,day:now-DAY,week:now-7*DAY,now});
+    WHERE ${filter} GROUP BY s.id ORDER BY ${order}`).all({...bindings,day:now-DAY,week:now-7*DAY,now});
   return rows.map(({ fresh_day, fresh_week, fresh_peak, ...s }) => ({...s,
     tags: JSON.parse(String(s.tags)), last_motd_json: JSON.parse(String(s.last_motd_json)),
     uptime_24h:fresh_day, uptime_7d:fresh_week, peak_24h:fresh_peak,
   } as unknown as Server));
 }
-export function listServers(status: Status = 'approved'): Server[] { return selectServers('s.status=$value',status); }
-export function getServer(slug: string): Server | undefined { return selectServers('s.slug=$value',slug)[0]; }
+export function listServers(status: Status = 'approved'): Server[] { return selectServers('s.status=$status',{status}); }
+export function getServer(slug: string): Server | undefined { return selectServers('s.slug=$slug',{slug})[0]; }
+export function serverById(id: number): Server | undefined {
+  return Number.isSafeInteger(id) && id > 0 ? selectServers('s.id=$id',{id})[0] : undefined;
+}
+export function listForAdmin(status: Status | 'all'): Server[] {
+  const rows = selectServers(status === 'all' ? '1' : 's.status=$status', status === 'all' ? {} : {status}, 's.created_at DESC,s.id DESC');
+  for (const row of rows) row.last_icon_data_url = null;
+  return rows;
+}
 /** In-flight probe identity: the write is valid only if lease, target and review status still match. */
 export interface SampleGuard { token: string; address: string; port: number; edition: Edition; manual: boolean }
 /** Returns false (and writes nothing) when the guard no longer matches under the write lock. */

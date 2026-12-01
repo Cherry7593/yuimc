@@ -10,6 +10,7 @@
  */
 import Base from '../layouts/Base.astro';
 import type { Server } from '../lib/model.ts';
+import type { RelatedServer } from '../lib/recommendations.ts';
 import type { Pt } from './chart.ts';
 import type { Health } from './status.ts';
 import type { Run } from './motd.ts';
@@ -59,7 +60,7 @@ interface Props {
   qq: string | null;
   motdRuns: Run[];
   bedrockPort: number | null;
-  relatedRows: (Server & { shared: string[] })[];
+  relatedRows: RelatedServer[];
   relatedTitle: string;
   metaDesc: string;
   jsonLd: Record<string, unknown>[];
