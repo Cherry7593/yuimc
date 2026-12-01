@@ -54,8 +54,9 @@ function view(s: Server) {
   const relatedRows = (sameStyle.length ? sameStyle : scored.slice(0, 3)).map((x) => ({ ...x.o, shared: x.shared }));
   const relatedTitle = sameStyle.length ? '同玩法推荐' : '其他服务器';
 
-  const description = (s.summary?.trim() || motdPlain(motdRuns) || `${s.name} Minecraft 服务器`).slice(0, 90);
-  const metaDesc = `${s.name}（${addr}）${description}。实时在线人数、24 小时 / 7 天走势、版本与加入方式。`;
+  const blurb = (s.summary?.trim() || motdPlain(motdRuns)).slice(0, 90).trimEnd();
+  const intro = blurb ? `${blurb}${/[。！？.!?…]$/u.test(blurb) ? '' : '。'}` : '';
+  const metaDesc = `${s.name} 的 Minecraft 服务器 IP 地址：${addr}。${intro}查看在线人数、近期走势和加入方式。`;
   const pageUrl = `${base}/server/${encodeURIComponent(s.slug)}`;
   const jsonLd = [
     {

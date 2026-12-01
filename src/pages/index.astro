@@ -1,14 +1,14 @@
 ---
 import Base from '../layouts/Base.astro';
 import { site } from '../config/site.ts';
-import { listServers, samples } from '../lib/db.ts';
+import { listServers } from '../lib/db.ts';
+import { cardRow } from '../lib/card-row.ts';
 import type { Server } from '../lib/model.ts';
 import ServerCard from '../components/ServerCard.astro';
 import Finder from '../components/Finder.astro';
 import Icon from '../components/Icon.astro';
-import { toPoints, summarize, type Pt } from '../components/chart.ts';
-import { compareFacets, facetOf, versionCatalog, versionLabel, matches, parseState, type Facet } from '../components/filters.ts';
-import { health, isLive, type Health } from '../components/status.ts';
+import { compareFacets, versionCatalog, versionLabel, matches, parseState, stateToQuery } from '../components/filters.ts';
+import { isLive } from '../components/status.ts';
 import { fmtDateTime, fmtInt, isoTime, isNum, relTime } from '../components/format.ts';
 
 const now = Date.now();
@@ -16,19 +16,7 @@ const servers: Server[] = listServers();
 const state = parseState(Astro.url.searchParams);
 const catalog = versionCatalog(servers);
 
-interface Row {
-  s: Server;
-  pts: Pt[];
-  h: Health;
-  facet: Facet;
-}
-const rows: Row[] = servers.map((s) => {
-  const pts = toPoints(samples(s.id, 24));
-  const sum = summarize(pts);
-  const h = health(s, now);
-  const facet = facetOf(s, { catalog, live: isLive(h), peak: sum.count ? sum.peak : null, uptime: null });
-  return { s, pts, h, facet };
-});
+const rows = servers.map(s => cardRow(s, catalog, now));
 const cmp = compareFacets(state.sort);
 rows.sort((a, b) => cmp(a.facet, b.facet));
 const visible = rows.filter((r) => matches(r.facet, state));
@@ -74,10 +62,10 @@ const jsonLd = [
   },
 ];
 
-const title = `${site.name} ${site.chineseName} · Minecraft 服务器实时在线监测与收录`;
+const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人数 · ${site.name}`;
 ---
 
-<Base title={title} description={site.description} jsonLd={jsonLd}>
+<Base title={title} description={site.description} jsonLd={jsonLd} canonicalPath="/" noindex={stateToQuery(state) ? 'follow' : false}>
   <section class="hero shell" aria-labelledby="hero-title">
     <h1 id="hero-title" class="hero-title enter" style="--enter-i:0">发现 Minecraft 服务器</h1>
     <dl class="readout enter" style="--enter-i:1" data-overview>

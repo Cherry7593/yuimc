@@ -1,6 +1,7 @@
 // 投稿与管理员写操作（全部参数化 SQL；列名只来自白名单）。
 import { db, getServer, listServers } from './db.ts';
-import type { Server, Status } from './model.ts';
+import type { Edition, Server, Status } from './model.ts';
+import { matchesTopic, topics } from './topics.ts';
 import { slugBase, STATUSES, type AdminPatch, type ServerFields } from './validation.ts';
 
 export const MAX_PENDING_PER_IP = 3;
@@ -126,8 +127,8 @@ export function updateServer(id: number, patch: AdminPatch, now = Date.now()): U
   if (!Number.isSafeInteger(id) || id <= 0) return { ok: false, error: 'not_found' };
   d.exec('BEGIN IMMEDIATE');
   try {
-    const cur = d.prepare('SELECT address,port,edition,status FROM servers WHERE id=?').get(id) as
-      | { address: string; port: number; edition: string; status: Status }
+    const cur = d.prepare('SELECT address,port,edition,status,tags FROM servers WHERE id=?').get(id) as
+      | { address: string; port: number; edition: Edition; status: Status; tags: string }
       | undefined;
     const fail = (error: 'not_found' | 'slug_taken' | 'duplicate'): UpdateResult => {
       d.exec('ROLLBACK');
@@ -158,6 +159,16 @@ export function updateServer(id: number, patch: AdminPatch, now = Date.now()): U
       sets.push(...RESET_TARGET_SETS);
       d.prepare('DELETE FROM server_samples WHERE server_id=?').run(id);
       d.prepare('DELETE FROM probe_leases WHERE server_id=?').run(id);
+    }
+    if (cur.status === 'approved' && (next.status !== cur.status || patch.tags || next.edition !== cur.edition)) {
+      // Once a member leaves, its updated_at is no longer part of that public list's MAX.
+      const before = { edition: cur.edition, tags: JSON.parse(cur.tags) as string[] };
+      const after = { edition: next.edition, tags: patch.tags ?? before.tags };
+      const removed = topics.filter(t => matchesTopic(t, before) && (next.status !== 'approved' || !matchesTopic(t, after))).map(t => t.path);
+      if (next.status !== 'approved') removed.push('/');
+      const stamp = d.prepare(`INSERT INTO directory_removals VALUES (?, ?) ON CONFLICT(path)
+        DO UPDATE SET changed_at = MAX(changed_at, excluded.changed_at)`);
+      for (const path of removed) stamp.run(path, now);
     }
     sets.push('updated_at=?');
     values.push(now, id);

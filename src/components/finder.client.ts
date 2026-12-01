@@ -87,7 +87,14 @@ export function initFinder() {
       badge.hidden = active === 0;
       badge.textContent = String(active);
     }
-    const url = `${location.pathname}${stateToQuery(s)}${location.hash}`;
+    const query = stateToQuery(s);
+    const robots = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    if (query && !robots) {
+      const tag = document.createElement('meta');
+      tag.name = 'robots'; tag.content = 'noindex, follow';
+      document.head.append(tag);
+    } else if (!query) robots?.remove();
+    const url = `${location.pathname}${query}${location.hash}`;
     if (url !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, '', url);
   };
 

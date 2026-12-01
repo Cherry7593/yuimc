@@ -1,0 +1,9 @@
+---
+import TopicPage from '../../components/TopicPage.astro';
+import { findTopic } from '../../lib/topics.ts';
+
+const topic = findTopic('edition', Astro.params.edition ?? '');
+if (!topic) Astro.response.status = 404;
+---
+
+<TopicPage topic={topic} />

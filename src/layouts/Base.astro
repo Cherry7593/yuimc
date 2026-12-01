@@ -12,7 +12,8 @@ import SiteFooter from '../components/SiteFooter.astro';
 interface Props {
   title: string;
   description?: string;
-  noindex?: boolean;
+  noindex?: boolean | 'follow';
+  keywords?: string[];
   /** Structured data blocks; each is serialised with <, >, & and line separators escaped. */
   jsonLd?: Record<string, unknown>[];
   ogType?: 'website' | 'article';
@@ -24,7 +25,7 @@ interface Props {
   bare?: boolean;
 }
 
-const { title, description = site.description, noindex = false, jsonLd = [], ogType = 'website', ogImage, canonicalPath, bare = false } = Astro.props;
+const { title, description = site.description, noindex = false, keywords, jsonLd = [], ogType = 'website', ogImage, canonicalPath, bare = false } = Astro.props;
 
 const base = site.url.endsWith('/') ? site.url : `${site.url}/`;
 const abs = (p: string) => {
@@ -68,7 +69,9 @@ const demo = env.DEMO_DATA_BANNER === 'true';
     <style is:inline>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
-    {noindex ? <meta name="robots" content="noindex, nofollow" /> : <link rel="canonical" href={canonical} />}
+    {keywords?.length && <meta name="keywords" content={keywords.join('，')} />}
+    {noindex && <meta name="robots" content={noindex === 'follow' ? 'noindex, follow' : 'noindex, nofollow'} />}
+    {noindex !== true && <link rel="canonical" href={canonical} />}
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#ffffff" data-theme-color />
     <script is:inline>

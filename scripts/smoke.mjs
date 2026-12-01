@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { DatabaseSync } from 'node:sqlite';
 import { chromium } from 'playwright-core';
 
 const run = promisify(execFile);
@@ -240,8 +241,9 @@ async function main() {
 
   await step('管理员未登录页 + UI 登录', async () => {
     const r = await get(A, '/admin');
-    eq(r.status, 200, '/admin'); assert(/noindex/.test(r.headers.get('x-robots-tag') ?? ''), '/admin 应带 x-robots-tag noindex');
+    eq(r.status, 200, '/admin'); eq(r.headers.get('x-robots-tag'), 'noindex, nofollow', '/admin 响应头');
     await pageA.goto(A.base + '/admin');
+    eq(await pageA.locator('meta[name="robots"]').getAttribute('content'), 'noindex, nofollow', '/admin robots');
     await pageA.waitForSelector('form[data-login]');
     await shot(pageA, 'a3-admin-login');
     await pageA.fill('#a-pw', SECRET);
@@ -440,7 +442,22 @@ async function main() {
   phase('B 种子库·页面/SEO');
   const dbB = join(tmp, 'b', 'minepulse.db');
   await run(process.execPath, ['scripts/seed.mjs'], { cwd: ROOT, env: cleanEnv({ NODE_ENV: 'test', DB_PATH: dbB }) });
+  // seed 默认在同一事务生成时间。仅在启动服务前错开临时库日期，让“今天”或全站最大值不能蒙混过关。
+  const fixture = new DatabaseSync(dbB);
+  let approved;
+  try {
+    fixture.prepare('UPDATE servers SET updated_at = ? + id * 86400000').run(Date.UTC(2024, 0, 1, 12, 34, 56, 789));
+    approved = fixture.prepare("SELECT slug, name, updated_at, featured FROM servers WHERE status='approved'").all()
+      .sort((a, b) => b.featured - a.featured || a.name.localeCompare(b.name, 'zh-CN'));
+  } finally { fixture.close(); }
   const B = await startServer({ db: dbB }); // 不设口令：验证后台禁用
+  const seo = await browser.newContext({ javaScriptEnabled: false, reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+  const page = await seo.newPage();
+  page.setDefaultTimeout(5_000);
+  const canonical = async (path) => eq(await page.locator('link[rel="canonical"]').getAttribute('href'), B.base + path, `${path} canonical`);
+  const topics = ['/tag/survival', '/tag/redstone', '/tag/rpg', '/tag/crossplay', '/tag/modpack', '/tag/skyblock', '/tag/minigames', '/tag/building', '/edition/java', '/edition/bedrock', '/edition/crossplay'];
+  const sameList = (actual, expected, label) => eq(JSON.stringify(actual), JSON.stringify(expected), label);
+  const topicDates = new Map();
   const slugs = ['tsl', 'kedama', 'nyaacat', 'mua', 'sjmc-hub', 'sjmc-exhibition', 'hypixel', 'wynncraft', 'complex', 'hive', 'cubecraft', 'earthmc'];
 
   await step('首页 / 提交页 200 且有 SEO 元信息', async () => {
@@ -453,22 +470,90 @@ async function main() {
       assert(!/name="robots" content="noindex/.test(h), `${p} 不应 noindex`);
     }
   });
-  await step('全部 12 个详情页 200，含 JSON-LD / canonical', async () => {
+  await step('首页筛选：仅非默认状态 noindex, follow，统一 canonical /', async () => {
+    for (const query of ['', '?region=cn&sort=featured', '?q=TSL', '?tag=RPG', '?tags=RPG', '?sort=players']) {
+      const response = await page.goto(B.base + '/' + query);
+      eq(response.status(), 200, `首页 ${query}`);
+      await canonical('/');
+      const robots = await page.locator('meta[name="robots"]').evaluateAll(els => els.map(el => el.content));
+      const header = response.headers()['x-robots-tag'] ?? '';
+      if (!query || query.startsWith('?region=cn')) {
+        assert(!/\b(noindex|none)\b/i.test([...robots, header].join(',')), `默认首页不可索引：${query}`);
+      } else {
+        sameList(robots, ['noindex, follow'], `${query} robots`);
+        assert(!/\b(nofollow|none)\b/i.test(header), `${query} 响应头禁止跟踪`);
+      }
+    }
+  });
+  await step('全部 12 个详情页 200，含 JSON-LD / canonical / keywords，无双句号', async () => {
     for (const s of slugs) {
-      const r = await get(B, `/server/${s}`); eq(r.status, 200, `/server/${s}`);
-      const h = await r.text();
-      assert(h.includes('application/ld+json'), `${s} 缺 JSON-LD`);
-      assert(h.includes(`rel="canonical" href="${B.base}/server/${s}"`), `${s} 缺 canonical`);
+      const response = await page.goto(`${B.base}/server/${s}`);
+      eq(response.status(), 200, `/server/${s}`);
+      await canonical(`/server/${s}`);
+      assert(await page.locator('script[type="application/ld+json"]').count(), `${s} 缺 JSON-LD`);
+      assert((await page.locator('meta[name="keywords"]').getAttribute('content'))?.trim(), `${s} 缺 keywords`);
+      const description = await page.locator('meta[name="description"]').getAttribute('content');
+      assert(description?.trim() && !description.includes('。。'), `${s} description：${description}`);
     }
     eq((await get(B, '/server/nope')).status, 404, '未知 slug');
   });
+  await step('首页页脚 11 个专题；未知玩法和版本均为 404', async () => {
+    await page.goto(B.base + '/');
+    const links = await page.locator('footer a[href^="/tag/"], footer a[href^="/edition/"]').evaluateAll(els => els.map(el => el.pathname));
+    sameList(links.sort(), [...topics].sort(), '页脚专题链接');
+    for (const kind of ['tag', 'edition']) eq((await get(B, `/${kind}/not-a-topic`)).status, 404, `未知 ${kind}`);
+  });
+  for (const path of topics) {
+    await step(`${path} 状态、canonical、结构化数据与卡片顺序`, async () => {
+      eq((await page.goto(B.base + path)).status(), 200, path);
+      await canonical(path);
+      const cards = await page.locator('[data-topic] [data-server-card]').evaluateAll(els => els.map(el => el.dataset.slug));
+      const members = approved.filter(row => cards.includes(row.slug));
+      assert(members.length, `${path} 种子分类不应为空`);
+      sameList(cards, members.map(s => s.slug), '卡片应按精选优先、名称排序');
+      if (path === '/tag/skyblock') sameList(cards, ['complex', 'cubecraft', 'hypixel'], '空岛成员');
+      topicDates.set(path, Math.max(...members.map(s => s.updated_at)));
+      const ld = await page.locator('script[type="application/ld+json"]').evaluateAll(els => els.map(el => JSON.parse(el.textContent)));
+      const crumbs = ld.find(x => x['@type'] === 'BreadcrumbList')?.itemListElement;
+      sameList(crumbs?.map(x => [x['@type'], x.position, x.item]), [['ListItem', 1, B.base + '/'], ['ListItem', 2, B.base + path]], '面包屑层级与地址');
+      const list = ld.find(x => x['@type'] === 'ItemList');
+      eq(list?.url, B.base + path, 'ItemList url');
+      eq(list.numberOfItems, members.length, 'ItemList 数量');
+      sameList(list.itemListElement.map(x => [x['@type'], x.position, x.name, x.url]), members.map((s, i) => ['ListItem', i + 1, s.name, `${B.base}/server/${s.slug}`]), 'ItemList 应与卡片逐项一致');
+    });
+  }
+  for (const width of [390, 1440]) {
+    await step(`${width}px 专题页无溢出`, async () => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      for (const path of ['/tag/survival', '/edition/java']) {
+        await page.goto(B.base + path);
+        await noOverflow(page, `${width}px ${path}`);
+        await shot(page, `topic-${path.split('/').pop()}-${width}`);
+      }
+    });
+  }
   await step('/api/servers 12 条且无敏感字段；sitemap / robots', async () => {
     const j = await (await get(B, '/api/servers?region=all&limit=100')).json();
     eq(j.total, 12, 'total'); eq(j.servers.length, 12, 'servers');
     assert(!JSON.stringify(j).match(/ip_hash|contact|review_note/), 'API 不应暴露内部字段');
     eq((await (await get(B, '/api/servers')).json()).total, 6, '默认 region=cn');
-    const sm = await (await get(B, '/sitemap.xml')).text();
-    for (const s of ['', '/submit', ...slugs.map((x) => `/server/${x}`)]) assert(sm.includes(`<loc>${B.base}${s}</loc>`) || (s === '' && sm.includes(`<loc>${B.base}/</loc>`)), `sitemap 缺 ${s || '/'}`);
+    const sitemap = await get(B, '/sitemap.xml');
+    eq(sitemap.status, 200, 'sitemap');
+    const urls = await page.evaluate(xml => {
+      const doc = new DOMParser().parseFromString(xml, 'application/xml');
+      if (doc.querySelector('parsererror')) throw new Error('sitemap XML 无效');
+      return [...doc.querySelectorAll('urlset > url')].map(el => [el.querySelector('loc')?.textContent, el.querySelector('lastmod')?.textContent]);
+    }, await sitemap.text());
+    const expected = new Map([['/', Math.max(...approved.map(s => s.updated_at))], ['/submit', null],
+      ...topics.map(path => [path, topicDates.get(path)]), ...approved.map(s => [`/server/${s.slug}`, s.updated_at])]);
+    sameList(urls.map(([loc]) => loc).sort(), [...expected.keys()].map(path => B.base + path).sort(), 'sitemap 全量地址（含重复检查）');
+    for (const [loc, lastmod] of urls) {
+      const path = new URL(loc).pathname;
+      if (path === '/submit') continue;
+      const ms = expected.get(path);
+      assert(Number.isFinite(ms), `${path} 缺少期望日期`);
+      eq(lastmod, new Date(ms).toISOString().slice(0, 10), `${path} lastmod`);
+    }
     const rb = await (await get(B, '/robots.txt')).text();
     assert(rb.includes('Disallow: /admin') && rb.includes(`Sitemap: ${B.base}/sitemap.xml`), 'robots.txt');
   });
@@ -477,6 +562,7 @@ async function main() {
     assert((await r.text()).includes('管理后台未启用'), '应提示未启用');
     eq((await post(B, '/api/admin/login', { password: SECRET })).status, 503, '登录');
   });
+  await seo.close();
   await stopServer(B);
 
   // ============================================================== C. 演示历史库：390 / 1440 UI
@@ -559,6 +645,7 @@ async function main() {
       await page.goto(C.base + '/', { waitUntil: 'networkidle' });
       await page.locator('label:has(input[name="region"][value="all"])').click();
       eq(await visibleCards(page).count(), 12, '全部地区卡片数');
+      eq(await page.locator('meta[name="robots"]').getAttribute('content'), 'noindex, follow', '客户端筛选后 robots');
       await page.fill('#finder-q', 'hypixel');
       await page.waitForFunction(() => document.querySelectorAll('[data-server-card]:not([hidden])').length === 1);
       eq(await visibleCards(page).first().getAttribute('data-slug'), 'hypixel', '搜索结果');
@@ -574,6 +661,7 @@ async function main() {
       eq(await visibleCards(page).count(), 6, '国际服数量');
       await page.locator('label:has(input[name="region"][value="cn"])').click();
       eq(await visibleCards(page).count(), 6, '国服数量');
+      eq(await page.locator('meta[name="robots"]').count(), 0, '恢复默认筛选后 robots');
       await page.locator('label:has(input[name="region"][value="all"])').click();
       const tog = page.locator('[data-finder-toggle]');
       if ((await tog.isVisible()) && (await tog.getAttribute('aria-expanded')) !== 'true') await tog.click(); // 桌面端筛选常驻，无需展开

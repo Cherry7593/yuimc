@@ -3,11 +3,14 @@ import { site } from '../config/site.ts';
 import Logo from './Logo.astro';
 import Icon from './Icon.astro';
 import { safeHttpUrl } from './format.ts';
+import { topics } from '../lib/topics.ts';
 
 const year = new Date().getFullYear();
 const partners = (site.partners ?? [])
   .map((p) => ({ name: p.name, url: safeHttpUrl(p.url) }))
   .filter((p): p is { name: string; url: string } => Boolean(p.url));
+
+const here = Astro.url.pathname.replace(/\/+$/, '');
 ---
 
 <footer class="site-footer" data-site-footer>
@@ -31,6 +34,12 @@ const partners = (site.partners ?? [])
       }
     </nav>
   </div>
+  <nav class="shell footer-topics" aria-labelledby="footer-topics" data-footer-topics>
+    <h2 id="footer-topics">热门分类</h2>
+    <ul class="footer-links">
+      {topics.map(t => <li><a class="footer-link" href={t.path} aria-current={t.path === here ? 'page' : undefined} data-topic-link>{t.label}</a></li>)}
+    </ul>
+  </nav>
   <div class="shell footer-base">
     <p>© {year} {site.name}</p>
     <p>非 Minecraft 官方产品，与 Mojang / Microsoft 无关。</p>
@@ -58,6 +67,15 @@ const partners = (site.partners ?? [])
   }
   .footer-link:hover { color: var(--brand-fg); }
   .footer-link :global(svg) { color: var(--fg-4); }
+  .footer-link[aria-current='page'] { color: var(--fg); font-weight: 650; }
+  .footer-topics {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 1.25rem;
+    padding-block: 0 1rem;
+  }
+  .footer-topics h2 { font-size: 0.85rem; font-weight: 650; color: var(--fg-2); }
   .footer-base {
     display: flex;
     flex-wrap: wrap;

@@ -44,6 +44,8 @@ DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run dev
 
 变量清单与注释以 [.env.example](.env.example) 为准，下面只列要点。
 
+- 首页和已上架详情可收录；非默认筛选指向首页 canonical，标记 `noindex, follow`。页脚「热门分类」链接到 8 个玩法专题和 3 个端类型专题，标签匹配与首页筛选一致。
+- `/sitemap.xml` 收录首页、投稿、专题和已上架详情。详情日期取 `updated_at`（UTC）；列表取成员最近编辑或移出日期，不因爬取或常规探测而刷新。
 - 默认站点名与域名来自 `src/config/site.ts`；`SITE_URL` 在**运行时**覆盖域名（canonical、sitemap 等），改域名无需重新构建。
 - `ADMIN_PASSWORD` 留空则无法登录后台；`SESSION_SECRET` 建议 `openssl rand -hex 32`，不配则会话只在本次进程有效。
 - `DB_PATH` 默认 `data/minepulse.db`；`data/*.db*` 与 `.env*` 已被 git 忽略。

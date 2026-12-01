@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS servers (
  updated_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec')*1000 AS INTEGER))
 );
 CREATE INDEX IF NOT EXISTS servers_status ON servers(status,id);
+-- Retain a list's last change even after its last member leaves (at most one row per public list).
+CREATE TABLE IF NOT EXISTS directory_removals (path TEXT PRIMARY KEY, changed_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS server_samples (
  server_id INTEGER NOT NULL REFERENCES servers(id) ON DELETE CASCADE, sampled_at INTEGER NOT NULL,
  online INTEGER NOT NULL CHECK(online IN (0,1)), players_online INTEGER, players_max INTEGER, latency_ms INTEGER,

@@ -1,0 +1,59 @@
+---
+import Base from '../layouts/Base.astro';
+import { site } from '../config/site.ts';
+import { listServers } from '../lib/db.ts';
+import { cardRow } from '../lib/card-row.ts';
+import { matchesTopic, type Topic } from '../lib/topics.ts';
+import { compareFacets, versionCatalog } from './filters.ts';
+import ServerCard from './ServerCard.astro';
+
+interface Props { topic?: Topic }
+const { topic } = Astro.props;
+const now = Date.now();
+const members = topic ? listServers().filter(s => matchesTopic(topic, s)) : [];
+const catalog = versionCatalog(members);
+const cmp = compareFacets('featured');
+const rows = members.map(s => cardRow(s, catalog, now)).sort((a, b) => cmp(a.facet, b.facet));
+const url = topic ? `${site.url}${topic.path}` : undefined;
+const jsonLd = topic ? [
+  {
+    '@context': 'https://schema.org', '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: '服务器列表', item: `${site.url}/` },
+      { '@type': 'ListItem', position: 2, name: topic.label, item: url },
+    ],
+  },
+  {
+    '@context': 'https://schema.org', '@type': 'ItemList', name: topic.heading, url,
+    numberOfItems: rows.length,
+    itemListElement: rows.map(({ s }, i) => ({ '@type': 'ListItem', position: i + 1, name: s.name, url: `${site.url}/server/${encodeURIComponent(s.slug)}` })),
+  },
+] : [];
+---
+<Base title={topic?.title ?? '没有找到这个专题'} description={topic?.description ?? '该专题不存在或链接拼写有误。'}
+  canonicalPath={topic?.path} noindex={!topic} jsonLd={jsonLd}>
+  <div class="shell topic">
+    {topic ? <>
+      <nav class="crumbs" aria-label="面包屑"><a href="/">服务器列表</a><span aria-hidden="true">/</span><span aria-current="page">{topic.label}</span></nav>
+      <h1>{topic.heading}</h1>
+      <p class="lede">{topic.description}</p>
+      <section class="server-list" aria-label={`${topic.label}列表`} data-topic data-topic-kind={topic.kind} data-topic-slug={topic.slug}>
+        {rows.map(({ s, pts, facet }, i) => <ServerCard server={s} points={pts} facet={facet} now={now} index={i} level={2} />)}
+        {!rows.length && <div class="empty" data-topic-empty>
+          <p>暂时还没有收录这类服务器。</p><a href="/" class="btn btn-sm">浏览服务器列表</a>
+        </div>}
+      </section>
+    </> : <div class="empty" data-topic-not-found>
+      <h1>没有找到这个专题</h1><a href="/" class="btn btn-sm">返回服务器列表</a>
+    </div>}
+  </div>
+</Base>
+
+<style>
+  .topic { padding-block: 1.5rem; }
+  .crumbs { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem; color: var(--fg-3); font-size: 0.875rem; }
+  .crumbs a:hover { color: var(--brand-fg); }
+  h1 { font-size: clamp(1.5rem, 1.1rem + 1.5vw, 2rem); line-height: 1.2; font-weight: 800; text-wrap: balance; }
+  .lede { margin-block: 0.5rem 1.25rem; max-width: 65ch; color: var(--fg-2); }
+  .server-list { container: servers / inline-size; display: grid; gap: 0.75rem; }
+</style>

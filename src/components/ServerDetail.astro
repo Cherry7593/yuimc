@@ -70,7 +70,8 @@ interface Props {
 const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, version, peak24, uptime7, website, kook, qq, motdRuns, bedrockPort, relatedRows, relatedTitle, metaDesc, jsonLd, specram, specramUrl } = Astro.props;
 ---
 
-<Base title={`${s.name} · 服务器地址与在线人数`} description={metaDesc} jsonLd={jsonLd}>
+<Base title={`${s.name} · Minecraft 服务器 IP 地址与在线人数`} description={metaDesc}
+  keywords={[...new Set([s.name, '我的世界服务器', `Minecraft ${EDITION_LABEL[s.edition]}服务器`, ...tags])]} jsonLd={jsonLd}>
   <div class="shell detail">
     <nav class="crumbs" aria-label="面包屑">
       <ol>
