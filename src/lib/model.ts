@@ -1,4 +1,5 @@
 export type Run = { text: string; color?: string; bold?: boolean; italic?: boolean };
+export const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja'] as const;
 export const EDITIONS = ['java', 'bedrock', 'crossplay'] as const;
 export type Edition = (typeof EDITIONS)[number];
 

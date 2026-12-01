@@ -13,7 +13,7 @@ import { parseStatusFilter, statusCounts, type AdminStatusFilter } from '../lib/
 import { LOCALES } from '../lib/validation.ts';
 import type { Server, Status } from '../lib/model.ts';
 import { motdVars, normalizeRuns } from '../components/motd.ts';
-import { AUTH_LABEL, EDITION_LABEL, EDITION_SHORT, REGION_LABEL, fmtDateTime, fmtInt, relTime, safeHttpUrl } from '../components/format.ts';
+import { AUTH_LABEL, EDITION_LABEL, EDITION_SHORT, LOCALE_LABEL, REGION_LABEL, fmtDateTime, fmtInt, relTime, safeHttpUrl } from '../components/format.ts';
 import { HEALTH_LABEL, health } from '../components/status.ts';
 
 export const prerender = false;
@@ -48,7 +48,6 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
       { key: 'all', label: '全部', n: total },
     ]
   : [];
-const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English', ja: '日本語' };
 ---
 
 <Base title={authed ? '收录管理' : '管理员登录'} noindex bare={!authed}>
@@ -280,7 +279,7 @@ const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW':
                         </div>
                         <div class="field"><label class="field-label" for={`l-${s.id}`}>语言</label>
                           <select id={`l-${s.id}`} class="select" name="locale">
-                            {LOCALES.map((l) => <option value={l} selected={s.locale === l}>{LOCALE_LABEL[l] ?? l}</option>)}
+                            {LOCALES.map((l) => <option value={l} selected={s.locale === l}>{LOCALE_LABEL[l]}</option>)}
                           </select>
                         </div>
                       </div>

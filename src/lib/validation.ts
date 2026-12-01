@@ -2,17 +2,16 @@
 // DNS 解析、SRV、公网地址固定连接等 SSRF 防护由 protocol.ts 的 probe() 内部强制执行。
 import { BlockList, isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
-import { DEFAULT_PORTS, EDITIONS, type Edition, type ProbeReading, type Run, type Status } from './model.ts';
+import { DEFAULT_PORTS, EDITIONS, LOCALES, type Edition, type ProbeReading, type Run, type Status } from './model.ts';
 import { isAllowedPort, isPublicIPv4 } from './protocol.ts';
 
 export type FieldErrors = Record<string, string>;
 export type Validated<T> = { ok: true; value: T } | { ok: false; errors: FieldErrors };
 
-export { DEFAULT_PORTS, EDITIONS };
+export { DEFAULT_PORTS, EDITIONS, LOCALES };
 export const STATUSES: readonly Status[] = ['pending', 'approved', 'rejected', 'archived'];
 export const REGIONS = ['cn', 'global'] as const;
 export const AUTH_MODES = ['online', 'littleskin', 'offline'] as const;
-export const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja'] as const;
 
 // ---------------------------------------------------------------- 通用文本
 

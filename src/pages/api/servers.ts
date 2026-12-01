@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { db } from '../../lib/db.ts';
+import { LOCALES } from '../../lib/model.ts';
 import { LIVE_READING_SQL, liveSince } from '../../lib/live-directory.ts';
 import { json, jsonError } from '../../lib/security.ts';
 
@@ -8,7 +9,7 @@ export const GET: APIRoute = ({ url }) => {
   const p = url.searchParams, region = p.get('region') ?? 'cn', locale = p.get('locale');
   const includeOffline = p.get('include_offline') ?? '0';
   const page = Number(p.get('page') ?? 1), limit = Number(p.get('limit') ?? 24);
-  if (!['0','1'].includes(includeOffline) || !['cn','global','all'].includes(region) || (locale !== null && !['zh-CN','en','ja'].includes(locale)) ||
+  if (!['0','1'].includes(includeOffline) || !['cn','global','all'].includes(region) || (locale !== null && !LOCALES.some(value => value === locale)) ||
       !Number.isSafeInteger(page) || page < 1 || page > 1000000 || !Number.isInteger(limit) || limit < 1 || limit > 100)
     return jsonError(400,'invalid_filter');
   const conditions = ["status='approved'"];
