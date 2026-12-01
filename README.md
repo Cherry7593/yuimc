@@ -1,0 +1,84 @@
+# MinePulse（方块脉搏）
+
+国服优先的 Minecraft 服务器目录：用真实探测记录在线人数、延迟与稳定率。Astro 6 + Node 独立服务 + 内置 SQLite（`node:sqlite`），无外部数据库。设计见 [DESIGN.md](DESIGN.md)。
+
+## 数据真实性与演示边界
+
+- 页面上的在线人数、延迟、24 小时/7 天稳定率只来自本站自己的探测样本（保留 30 天），不从第三方榜单复制。`npm run seed` 只写入收录条目，**不生成任何采样**；没有样本的服务器不显示统计。
+- 收录是编辑依据，不代表服主认领，也不保证当前在线。
+- 不启用轮询就不会自动采样（见下）。
+- 演示库（`minepulse-demo.db`，合成的 7 天数据）只能本地、`DEMO_DATA_BANNER=true` 使用，页面会显示演示横幅；生产环境（`NODE_ENV=production`）拒绝打开它，演示库也不会被轮询或 `probe:once` 写入真实数据。**绝不要把演示库用于生产，也不要拿生产数据库做演示。**
+
+## 本地启动
+
+要求 Node `>=24.13.1 <25`（见 `.node-version`）。
+
+```sh
+npm ci
+cp .env.example .env        # 按需编辑
+npm run seed                # 写入编辑收录（可重复执行，已存在的跳过）
+npm run dev                 # http://127.0.0.1:4321
+```
+
+| 命令 | 作用 |
+|---|---|
+| `npm run dev` | 开发服务器，自动读取 `.env` |
+| `npm run build` | `astro check` + 构建到 `dist/` |
+| `npm start` | 运行构建产物（`dist/server/entry.mjs`） |
+| `npm run seed` | 写入收录条目，不产生采样 |
+| `npm run probe:once [id]` | 立即探测一轮（或指定 ID），写入真实采样；演示库会拒绝 |
+| `npm run seed:demo-history` | 创建全新的本地演示库，不覆盖已有库 |
+| `npm test` | 单元测试（`node --test tests/*.test.ts`） |
+| `npm run test:e2e` | 端到端冒烟（`scripts/smoke.mjs`，使用 `playwright-core`） |
+
+本地预览演示数据：
+
+```sh
+DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run seed:demo-history
+DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run dev
+```
+
+验证建议顺序：`npm test` → `npm run build` → `npm run test:e2e`。E2E 默认使用本机 Chrome，也可用 `CHROME_PATH` 指定可执行文件；它启动独立临时库和回环服务，截图留在 `test-results/`。内置探针默认关闭，可先用 `npm run probe:once` 获取第一批真实读数。
+
+## 配置
+
+变量清单与注释以 [.env.example](.env.example) 为准，下面只列要点。
+
+- 默认站点名与域名来自 `src/config/site.ts`；`SITE_URL` 在**运行时**覆盖域名（canonical、sitemap 等），改域名无需重新构建。
+- `ADMIN_PASSWORD` 留空则无法登录后台；`SESSION_SECRET` 建议 `openssl rand -hex 32`，不配则会话只在本次进程有效。
+- `DB_PATH` 默认 `data/minepulse.db`；`data/*.db*` 与 `.env*` 已被 git 忽略。
+- `ENABLE_BUILTIN_POLLER=true` 才启用内置轮询：进程启动后立即扫描一轮已通过审核的服务器，之后每 5 分钟一轮；探针调度同时最多 4 台；协议模块共享并发上限由 `MC_PROBE_MAX_CONCURRENCY` 配置。关闭时只有手动探测（后台或 `probe:once`）。关停信号会等待在途探测结束。
+- `TRUST_PROXY=1` 仅在应用只监听回环、前面是会覆写代理头的 Caddy 时开启（见 [deploy/Caddyfile.example](deploy/Caddyfile.example)），此时用 Caddy 设置的 `X-Real-IP` 识别真实客户端并限流。直接暴露公网时必须保持 `0`。
+
+### 公开目录 API
+
+`GET /api/servers?region=all&page=1&limit=24` 返回 `{ok, page, limit, total, servers}`，只含已上架的公开字段。`region` 默认 `cn`，也支持 `global`；可选 `locale`，每页最多 100 条。最近一次读数的时间是 Unix 毫秒，`null` 代表未知。在线率是时间窗内「在线采样数 / 实际采样数」，不是运行保障；漏采既不补零也不计作离线。
+
+### 探测目标范围
+
+- 默认只探测公网 IPv4 上的标准协议端口（Java 25565、基岩 19132；内网、回环等保留地址被拒绝）。
+- 例外：`demo.sjmc.club` 的 SRV 记录指向 `nic.sjmc.club:20211`，是写死的种子例外，其他域名不适用。
+- `MC_PROBE_EXTRA_PORTS` 追加少量**可信**的非标准端口（如 `25566,25570-25580`，小于 1024 的忽略）。它对所有提交生效，只放审核过的端口。
+
+### 投稿与审核
+
+- 所有投稿先进入 `pending`，由管理员在 `/admin` 人工审核，通过后才展示并参与自动轮询。
+- 服主验证是可选的：生成口令放进 MOTD，提交时服务端重新探测核对。验证失败可以取消验证，作为普通投稿提交。
+- 目标不危险（未命中上述范围限制）时，即使服务器暂时离线也可以提交，由人工审核决定。
+
+## 部署：香港腾讯云单实例（Caddy + systemd）
+
+架构：Caddy 负责 HTTPS 并反代到 `127.0.0.1:4321`，Node 进程由 systemd 管理，SQLite 文件在本机磁盘。只跑**一个**实例（SQLite 单写、内置轮询与探测租约都假设单进程）。示例文件在 [deploy/](deploy/)，均为 `.example`，需按实际路径与域名修改。
+
+1. 服务器装 Node 24、Caddy、`sqlite3`；创建系统用户 `minepulse`，代码放 `/opt/minepulse`。
+2. 在目标主机项目目录运行 `npm ci && npm run build`；预先创建 `data/`，并让 `minepulse` 用户可读写该目录。不要跨平台复制 `node_modules`。
+3. 写 `/etc/minepulse.env`（权限 600，不入库），至少包含：`SITE_URL=https://你的域名`、`HOST=127.0.0.1`、`PORT=4321`、`DB_PATH=/opt/minepulse/data/minepulse.db`、`ADMIN_PASSWORD`、`SESSION_SECRET`、`TRUST_PROXY=1`、`ENABLE_BUILTIN_POLLER=true`、`DEMO_DATA_BANNER=false`。
+4. 启动前先初始化：让 `minepulse` 用户在项目目录执行 `DB_PATH=/opt/minepulse/data/minepulse.db npm run seed`。数据库路径必须与服务配置一致。
+5. 安装 [minepulse.service.example](deploy/minepulse.service.example)（它设置 `NODE_ENV=production`）与 [Caddyfile.example](deploy/Caddyfile.example)，核对 `ExecStart` 的 Node 24 路径后，`systemctl daemon-reload && systemctl enable --now minepulse`，校验 Caddy 配置并 reload。
+6. 应用只监听回环，防火墙只放行 80/443，这样 `X-Real-IP` 只可能由 Caddy 设置。
+
+### 备份
+
+用 SQLite 在线备份而不是直接 `cp`（WAL 模式下可能不一致）：[backup.sh.example](deploy/backup.sh.example)，配合 cron 或 systemd timer 每日执行，并把备份同步到异地（如 COS）。恢复时先 `systemctl stop minepulse`，替换数据库文件并删除遗留的 `-wal`/`-shm`，再启动。采样只保留 30 天，主要价值在收录与审核数据。
+
+> 本仓库的文档与示例不会操作任何生产环境；部署命令需由运维在目标服务器上自行执行和验证。

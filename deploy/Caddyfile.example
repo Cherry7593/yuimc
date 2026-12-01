@@ -1,0 +1,8 @@
+# 把 minepulse.example 换成真实域名；Caddy 自动申请 HTTPS 证书。
+minepulse.example {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:4321 {
+		# 覆写而不是追加，客户端自带的 X-Real-IP 会被丢弃。
+		header_up X-Real-IP {remote_host}
+	}
+}

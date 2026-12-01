@@ -1,0 +1,21 @@
+# 安装到 /etc/systemd/system/minepulse.service。只运行 1 个实例（SQLite + 内置轮询）。
+[Unit]
+Description=MinePulse
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=minepulse
+WorkingDirectory=/opt/minepulse
+Environment=NODE_ENV=production
+# 密钥与站点配置放这里（chmod 600），格式见 .env.example；不要提交。
+EnvironmentFile=/etc/minepulse.env
+ExecStart=/usr/bin/node dist/server/entry.mjs
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/minepulse/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

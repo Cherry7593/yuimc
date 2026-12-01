@@ -1,0 +1,10 @@
+#!/bin/sh
+# 在线一致性备份，可由 cron 或 systemd timer 每日调用。需要 sqlite3 命令行。
+set -eu
+SRC=/opt/minepulse/data/minepulse.db
+DEST=/var/backups/minepulse
+umask 077
+mkdir -p "$DEST"
+OUT="$DEST/minepulse-$(date +%Y%m%d-%H%M%S).db"
+sqlite3 "$SRC" ".backup '$OUT'"
+find "$DEST" -name 'minepulse-*.db' -mtime +14 -delete

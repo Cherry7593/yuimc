@@ -1,0 +1,557 @@
+// npm run test:e2e —— 针对现成生产构建 dist/server/entry.mjs 的 API + UI 端到端冒烟。
+// 隔离：全新临时目录、临时 SQLite、127.0.0.1 随机端口、随机管理员口令；结束时关闭 Chrome / 服务并清理。
+// 不读取 .env，不接触 data/ 下任何库，不打印口令。截图写到 test-results/smoke-*.png。
+import { spawn, execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { chromium } from 'playwright-core';
+
+const run = promisify(execFile);
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const ENTRY = join(ROOT, 'dist/server/entry.mjs');
+const SHOTS = join(ROOT, 'test-results');
+const HOST = '127.0.0.1';
+const SECRET = randomBytes(18).toString('base64url'); // 管理员口令：只在内存里，永不输出
+const SESSION = randomBytes(32).toString('hex');
+const SECRETS = [SECRET, SESSION];
+const scrub = (s) => SECRETS.reduce((t, x) => t.split(x).join('***'), String(s));
+
+// ------------------------------------------------------------------ 小型断言/报告
+const results = [];
+let currentPhase = '';
+function assert(cond, msg) { if (!cond) throw new Error(msg); }
+function eq(actual, expected, msg) {
+  assert(Object.is(actual, expected), `${msg}：期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`);
+}
+async function step(name, fn) {
+  const label = `${currentPhase} ${name}`.trim();
+  const t0 = Date.now();
+  try { await fn(); results.push({ label, ok: true }); console.log(`  ok   ${label} (${Date.now() - t0}ms)`); }
+  catch (e) { results.push({ label, ok: false, err: scrub(e?.message ?? e) }); console.log(`  FAIL ${label}\n       ${scrub(e?.message ?? e).split('\n').join('\n       ')}`); }
+}
+const phase = (n) => { currentPhase = `[${n}]`; console.log(`\n== ${n}`); };
+
+// ------------------------------------------------------------------ 进程与端口
+const children = new Set();
+const tempDirs = [];
+let browser;
+
+async function freePort() {
+  return new Promise((ok, bad) => {
+    const s = createServer(); s.unref();
+    s.on('error', bad);
+    s.listen(0, HOST, () => { const { port } = s.address(); s.close(() => ok(port)); });
+  });
+}
+function cleanEnv(extra) {
+  const base = {};
+  for (const k of ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL']) if (process.env[k]) base[k] = process.env[k];
+  return { ...base, ENABLE_BUILTIN_POLLER: 'false', TRUST_PROXY: '0', ...extra };
+}
+async function startServer({ db, env = {} }) {
+  const port = await freePort();
+  const base = `http://${HOST}:${port}`;
+  const child = spawn(process.execPath, [ENTRY], {
+    cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
+    env: cleanEnv({ HOST, PORT: String(port), SITE_URL: base, DB_PATH: db, SESSION_SECRET: SESSION, ...env }),
+  });
+  let log = '';
+  const keep = (b) => { log = (log + b).slice(-6000); };
+  child.stdout.on('data', keep); child.stderr.on('data', keep);
+  let exited = false; child.on('exit', () => { exited = true; });
+  const srv = { child, base, port, get log() { return scrub(log); }, get exited() { return exited; } };
+  children.add(srv);
+  const t0 = Date.now();
+  for (;;) {
+    if (exited) throw new Error(`服务提前退出：\n${srv.log}`);
+    try { if ((await fetch(`${base}/robots.txt`)).ok) return srv; } catch { /* 还没起来 */ }
+    if (Date.now() - t0 > 25_000) throw new Error(`服务 25s 内未就绪：\n${srv.log}`);
+    await new Promise((r) => setTimeout(r, 150));
+  }
+}
+async function stopServer(srv) {
+  children.delete(srv);
+  if (srv.exited) return;
+  const done = new Promise((r) => srv.child.once('exit', r));
+  srv.child.kill('SIGTERM');
+  const t = setTimeout(() => srv.child.kill('SIGKILL'), 3000);
+  await done; clearTimeout(t);
+}
+async function cleanup() {
+  try { await browser?.close(); } catch { /* ignore */ }
+  browser = undefined;
+  for (const s of [...children]) { try { await stopServer(s); } catch { /* ignore */ } }
+  for (const d of tempDirs) { try { rmSync(d, { recursive: true, force: true }); } catch { /* ignore */ } }
+  tempDirs.length = 0;
+}
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { cleanup().finally(() => process.exit(130)); });
+
+// ------------------------------------------------------------------ HTTP 辅助
+const get = (srv, path, init) => fetch(srv.base + path, { redirect: 'manual', ...init });
+const post = (srv, path, body, headers = {}) => fetch(srv.base + path, {
+  method: 'POST', redirect: 'manual', body: JSON.stringify(body),
+  headers: { 'content-type': 'application/json', origin: srv.base, ...headers },
+});
+
+// ------------------------------------------------------------------ 浏览器辅助
+function watch(page, srv) {
+  const bad = [];
+  page.on('console', (m) => { if (m.type() === 'error') bad.push(`console.error: ${m.text()} @ ${m.location().url}`); });
+  page.on('pageerror', (e) => bad.push(`pageerror: ${e.message}`));
+  page.on('requestfailed', (r) => r.failure()?.errorText !== 'net::ERR_ABORTED' && bad.push(`requestfailed: ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
+  page.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(srv.base)) bad.push(`http ${r.status()}: ${r.url()}`); });
+  page.on('dialog', (d) => d.accept());
+  return {
+    bad,
+    expectClean(label) { const x = bad.splice(0); assert(x.length === 0, `${label} 出现意外浏览器报错：\n${x.join('\n')}`); },
+    expectOnly(label, re) { const x = bad.splice(0).filter((m) => !re.test(m)); assert(x.length === 0, `${label} 出现意外浏览器报错：\n${x.join('\n')}`); },
+    drop() { bad.length = 0; },
+  };
+}
+async function shot(page, name) {
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: join(SHOTS, `smoke-${name}.png`), fullPage: true });
+}
+async function noOverflow(page, label) {
+  const r = await page.evaluate(() => {
+    const vw = document.documentElement.clientWidth, de = document.documentElement, b = document.body;
+    const clipped = (el) => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o !== 'visible') return true; } return false; };
+    const culprits = [];
+    for (const el of document.body.querySelectorAll('*')) {
+      const rc = el.getBoundingClientRect();
+      if (rc.width && rc.right > vw + 1 && !clipped(el) && getComputedStyle(el).position !== 'fixed') {
+        culprits.push(`${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''}(right=${Math.round(rc.right)})`);
+        if (culprits.length >= 5) break;
+      }
+    }
+    return { vw, sw: Math.max(de.scrollWidth, b.scrollWidth), culprits };
+  });
+  assert(r.sw <= r.vw + 1, `${label} 横向溢出：scrollWidth=${r.sw} > viewport=${r.vw}；可疑元素 ${r.culprits.join(', ') || '无'}`);
+}
+const visibleCards = (page) => page.locator('[data-server-card]:not([hidden])');
+
+// ------------------------------------------------------------------ 主流程
+async function main() {
+  assert(existsSync(ENTRY), `缺少生产构建 ${ENTRY}，请先 npm run build`);
+  for (const f of existsSync(SHOTS) ? readdirSync(SHOTS) : []) if (/^smoke-.*\.png$/.test(f)) rmSync(join(SHOTS, f));
+  const tmp = mkdtempSync(join(tmpdir(), 'minepulse-e2e-'));
+  tempDirs.push(tmp);
+
+  if (process.env.CHROME_PATH) browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true });
+  else {
+    try { browser = await chromium.launch({ channel: 'chrome', headless: true }); }
+    catch { browser = await chromium.launch({ headless: true }); }
+  }
+
+  // ============================================================== A. 全新空库 + 真实投稿 + 管理流程
+  phase('A 空库·投稿·审核');
+  const dbA = join(tmp, 'a', 'minepulse.db');
+  const A = await startServer({ db: dbA, env: { ADMIN_PASSWORD: SECRET } });
+  let id, slug;
+  const ctxA = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const pageA = await ctxA.newPage();
+  const wA = watch(pageA, A);
+
+  await step('空库 /api/servers 与首页', async () => {
+    const r = await get(A, '/api/servers?region=all');
+    eq(r.status, 200, '/api/servers 状态');
+    const j = await r.json();
+    eq(j.total, 0, '空库 total'); eq(j.servers.length, 0, '空库 servers');
+    eq((await get(A, '/')).status, 200, '首页');
+    eq((await get(A, '/api/servers?region=nope')).status, 400, '非法 region');
+    eq((await get(A, '/server/not-exist')).status, 404, '未知详情');
+  });
+
+  await step('/api/probe 对 zenoxs.cn 真实读数', async () => {
+    const r = await post(A, '/api/probe', { address: 'zenoxs.cn', edition: 'java' });
+    const j = await r.json();
+    eq(r.status, 200, `/api/probe 状态（${JSON.stringify(j).slice(0, 200)}）`);
+    eq(j.ok, true, 'ok'); eq(j.target.address, 'zenoxs.cn', 'target.address'); eq(j.target.port, 25565, 'target.port');
+    eq(typeof j.reading.online, 'boolean', 'reading.online');
+    if (j.reading.online) {
+      assert(Number.isInteger(j.reading.playersOnline) && Number.isInteger(j.reading.playersMax), '在线时应有人数读数');
+      assert(Number.isFinite(j.reading.latencyMs), '在线时应有延迟读数');
+    }
+    console.log(`       zenoxs.cn 实测：online=${j.reading.online} players=${j.reading.playersOnline}/${j.reading.playersMax} latency=${j.reading.latencyMs}ms version=${j.reading.version}`);
+  });
+
+  await step('SSRF/来源防护保持生效（环回被拒、无 Origin 被拒）', async () => {
+    const r = await post(A, '/api/probe', { address: '127.0.0.1', edition: 'java' });
+    const j = await r.json();
+    assert([400, 422].includes(r.status) && j.ok !== true, `环回探测应被拒：${r.status} ${JSON.stringify(j).slice(0, 120)}`);
+    const r2 = await fetch(A.base + '/api/probe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"address":"zenoxs.cn"}' });
+    eq(r2.status, 403, '无 Origin 应 403');
+  });
+
+  await step('管理接口未登录被拒；错误口令 401（API）', async () => {
+    eq((await get(A, '/api/admin/servers')).status, 401, '未登录 GET');
+    eq((await post(A, '/api/admin/servers', { id: 1, patch: { status: 'approved' } })).status, 401, '未登录 POST');
+    eq((await post(A, '/api/admin/login', { password: 'definitely-wrong-' + randomBytes(4).toString('hex') })).status, 401, '错误口令');
+  });
+
+  await step('UI 投稿 TSL（探测预览 → 资料 → 不勾验证 → 回执）', async () => {
+    await pageA.goto(A.base + '/submit');
+    await pageA.fill('#f-address', 'zenoxs.cn');
+    await pageA.click('[data-action="probe"]');
+    await pageA.waitForSelector('[data-preview][data-state="live"]', { timeout: 25_000 });
+    const addr = await pageA.textContent('[data-pv-addr]');
+    assert(addr.includes('zenoxs.cn:25565'), `预览地址不对：${addr}`);
+    await pageA.fill('#f-name', 'TSL 桃花源 E2E');
+    await pageA.fill('#f-summary', '端到端测试投稿，审核通过前不应公开');
+    await pageA.fill('#f-tags', '纯净生存，养老建筑');
+    await pageA.fill('#f-contact', 'e2e@example.invalid');
+    assert(await pageA.locator('[data-verify]').isDisabled(), '未获取口令时验证勾选框应为禁用');
+    await pageA.click('[data-action="challenge"]');
+    await pageA.locator('[data-token-code]').filter({ hasText: /^MP-[A-Z2-9]{8}$/ }).waitFor();
+    await pageA.click('[data-action="check-token"]');
+    await pageA.locator('[data-check-result]').filter({ hasText: '暂未检测到口令' }).waitFor();
+    assert(!await pageA.locator('[data-verify]').isChecked(), '未设置 MOTD 不得自动验主');
+    await shot(pageA, 'a1-submit-form');
+    await pageA.click('[data-action="submit"]');
+    await pageA.waitForSelector('[data-receipt]:not([hidden])', { timeout: 15_000 });
+    const code = (await pageA.textContent('[data-rc-code]')).trim();
+    assert(/^MP-\d{6}$/.test(code), `回执编号格式：${code}`);
+    id = Number(code.slice(3));
+    assert(await pageA.locator('[data-rc-verified]').isHidden(), '未验证投稿不应显示已验证');
+    await shot(pageA, 'a2-submit-receipt');
+    wA.expectClean('投稿页');
+  });
+
+  await step('重复投稿被拒（409）', async () => {
+    const r = await post(A, '/api/submit', {
+      address: 'zenoxs.cn', edition: 'java', name: 'TSL dup', summary: '重复投稿应被拒绝', region: 'cn', auth_mode: 'online',
+      locale: 'zh-CN', tags: [], version_range: '', contact: '', description: '', website_url: '', qq_group: '', kook_url: '', verify: false, hp: '',
+    });
+    eq(r.status, 409, '重复投稿');
+  });
+
+  await step('待审：公开页/API/站点地图均不可见', async () => {
+    const j = await (await get(A, '/api/servers?region=all')).json();
+    eq(j.total, 0, '公开 API');
+    const home = await (await get(A, '/')).text();
+    assert(!home.includes('TSL 桃花源 E2E'), '首页不应出现待审服务器');
+    assert(!(await (await get(A, '/sitemap.xml')).text()).includes('/server/'), '站点地图不应含待审详情');
+  });
+
+  await step('管理员未登录页 + UI 登录', async () => {
+    const r = await get(A, '/admin');
+    eq(r.status, 200, '/admin'); assert(/noindex/.test(r.headers.get('x-robots-tag') ?? ''), '/admin 应带 x-robots-tag noindex');
+    await pageA.goto(A.base + '/admin');
+    await pageA.waitForSelector('form[data-login]');
+    await shot(pageA, 'a3-admin-login');
+    await pageA.fill('#a-pw', SECRET);
+    await Promise.all([pageA.waitForEvent('load'), pageA.click('form[data-login] button[type="submit"]')]);
+    await pageA.waitForSelector('[data-admin]');
+    wA.expectClean('管理员登录');
+  });
+
+  const row = () => pageA.locator(`li.srv[data-id="${id}"]`);
+  const flash = (txt) => pageA.locator('[data-flash]:not([hidden])').filter({ hasText: txt }).waitFor({ timeout: 10_000 });
+  const gotoTab = (t) => pageA.goto(`${A.base}/admin?status=${t}`).then(() => pageA.waitForSelector('[data-admin]'));
+  const pub = async () => (await (await get(A, '/api/servers?region=all')).json());
+
+  await step('后台待审列表显示投稿', async () => {
+    await gotoTab('pending');
+    await row().waitFor();
+    const t = await row().locator('.srv-title p').textContent();
+    slug = /\/([a-z0-9-]+)/.exec(t)?.[1];
+    assert(slug, `解析不出 slug：${t}`);
+    assert((await row().textContent()).includes('待审核'), '应为待审核状态');
+    await shot(pageA, 'a4-admin-pending');
+  });
+
+  await step('通过上架 → 公开可见', async () => {
+    await row().locator('button[data-act="status"][data-value="approved"]').click();
+    await flash('已更新');
+    const j = await pub();
+    eq(j.total, 1, '公开 total'); eq(j.servers[0].slug, slug, '公开 slug');
+    eq((await get(A, `/server/${slug}`)).status, 200, '详情');
+    const home = await (await get(A, '/')).text();
+    assert(home.includes(`data-slug="${slug}"`), '首页应出现该卡片');
+    assert((await (await get(A, '/sitemap.xml')).text()).includes(`/server/${slug}`), '站点地图应含详情');
+  });
+
+  await step('设为精选 → 公开 featured=true', async () => {
+    await gotoTab('approved');
+    await row().locator('button[data-act="featured"]').click();
+    await flash('已更新');
+    eq((await pub()).servers[0].featured, 1, 'featured');
+    assert((await row().textContent()).includes('取消精选'), '按钮应变为取消精选');
+  });
+
+  await step('编辑资料 → 公开页同步', async () => {
+    await gotoTab('approved');
+    await row().locator('details.edit > summary').click();
+    await row().locator('input[name="summary"]').fill('E2E 编辑后的简介');
+    await row().locator('textarea[name="review_note"]').fill('e2e 审核备注');
+    await row().locator('form[data-edit] button[type="submit"]').click();
+    await flash('资料已保存');
+    eq((await pub()).servers[0].summary, 'E2E 编辑后的简介', '公开简介');
+    const page = await (await get(A, `/server/${slug}`)).text();
+    assert(page.includes('E2E 编辑后的简介'), '详情页应显示新简介');
+    assert(!page.includes('e2e 审核备注') && !(JSON.stringify(await pub())).includes('审核备注'), '审核备注不得公开');
+    await shot(pageA, 'a5-admin-edited');
+  });
+
+  await step('在线探测按钮（后台单服）', async () => {
+    await gotoTab('approved');
+    await row().locator('button[data-act="probe"]').click();
+    await flash('探测');
+  });
+
+  await step('全站探测按钮写入真实样本', async () => {
+    await pageA.locator('button[data-act="probe-all"]').click();
+    await flash('全量探测完成，写入 1 条样本');
+  });
+
+  await step('下架（归档）→ 公开不可见', async () => {
+    await gotoTab('approved');
+    await row().locator('button[data-act="status"][data-value="archived"]').click();
+    await flash('已更新');
+    eq((await pub()).total, 0, '归档后公开 total');
+    eq((await get(A, `/server/${slug}`)).status, 404, '归档后详情');
+    assert(!(await (await get(A, '/')).text()).includes(`data-slug="${slug}"`), '归档后首页');
+    assert(!(await (await get(A, '/sitemap.xml')).text()).includes(`/server/${slug}`), '归档后站点地图');
+  });
+
+  await step('重新上架 → 再次公开；拒绝/改回待审 → 不公开', async () => {
+    await gotoTab('archived');
+    await row().locator('button[data-act="status"][data-value="approved"]').click();
+    await flash('已更新');
+    eq((await pub()).total, 1, '重新上架 total');
+    await gotoTab('approved');
+    await row().locator('button[data-act="status"][data-value="archived"]').click();
+    await flash('已更新');
+    await gotoTab('archived');
+    // 直接走 API 把归档改成拒绝，覆盖 rejected 状态的公开隔离
+    const r = await ctxA.request.post(A.base + '/api/admin/servers', { headers: { origin: A.base }, data: { id, patch: { status: 'rejected' } } });
+    eq(r.status(), 200, '拒绝 API');
+    eq((await pub()).total, 0, '拒绝后公开 total');
+    eq((await get(A, `/server/${slug}`)).status, 404, '拒绝后详情');
+    await gotoTab('rejected');
+    await row().waitFor();
+    await shot(pageA, 'a6-admin-rejected');
+    wA.expectClean('后台流程');
+  });
+
+  await step('待审一键通过并精选', async () => {
+    await row().locator('button[data-act="status"][data-value="pending"]').click();
+    await flash('已更新');
+    await gotoTab('pending');
+    await row().locator('button[data-act="approve-featured"]').click();
+    await flash('已更新');
+    const directory = await pub();
+    eq(directory.total, 1, '重新公开'); eq(directory.servers[0].featured, 1, '同时设置精选');
+  });
+
+  await step('退出登录后管理接口再次 401', async () => {
+    await pageA.locator('button[data-act="logout"]').click();
+    await pageA.waitForSelector('form[data-login]');
+    eq((await ctxA.request.get(A.base + '/api/admin/servers')).status(), 401, '登出后 GET');
+    wA.expectOnly('登出', /http 401/);
+  });
+
+  await ctxA.close();
+  await stopServer(A);
+
+  // ============================================================== B. 种子库：页面 / SEO
+  phase('B 种子库·页面/SEO');
+  const dbB = join(tmp, 'b', 'minepulse.db');
+  await run(process.execPath, ['scripts/seed.mjs'], { cwd: ROOT, env: cleanEnv({ NODE_ENV: 'test', DB_PATH: dbB }) });
+  const B = await startServer({ db: dbB }); // 不设口令：验证后台禁用
+  const slugs = ['tsl', 'kedama', 'nyaacat', 'mua', 'sjmc-hub', 'sjmc-exhibition', 'hypixel', 'wynncraft', 'complex', 'hive', 'cubecraft', 'earthmc'];
+
+  await step('首页 / 提交页 200 且有 SEO 元信息', async () => {
+    for (const p of ['/', '/submit']) {
+      const r = await get(B, p); eq(r.status, 200, p);
+      const h = await r.text();
+      assert(/<title>[^<]+<\/title>/.test(h), `${p} 缺 title`);
+      assert(h.includes(`rel="canonical" href="${B.base}${p}"`), `${p} 缺 canonical`);
+      assert(h.includes('property="og:title"') && h.includes('name="description"'), `${p} 缺 og/description`);
+      assert(!/name="robots" content="noindex/.test(h), `${p} 不应 noindex`);
+    }
+  });
+  await step('全部 12 个详情页 200，含 JSON-LD / canonical', async () => {
+    for (const s of slugs) {
+      const r = await get(B, `/server/${s}`); eq(r.status, 200, `/server/${s}`);
+      const h = await r.text();
+      assert(h.includes('application/ld+json'), `${s} 缺 JSON-LD`);
+      assert(h.includes(`rel="canonical" href="${B.base}/server/${s}"`), `${s} 缺 canonical`);
+    }
+    eq((await get(B, '/server/nope')).status, 404, '未知 slug');
+  });
+  await step('/api/servers 12 条且无敏感字段；sitemap / robots', async () => {
+    const j = await (await get(B, '/api/servers?region=all&limit=100')).json();
+    eq(j.total, 12, 'total'); eq(j.servers.length, 12, 'servers');
+    assert(!JSON.stringify(j).match(/ip_hash|contact|review_note/), 'API 不应暴露内部字段');
+    eq((await (await get(B, '/api/servers')).json()).total, 6, '默认 region=cn');
+    const sm = await (await get(B, '/sitemap.xml')).text();
+    for (const s of ['', '/submit', ...slugs.map((x) => `/server/${x}`)]) assert(sm.includes(`<loc>${B.base}${s}</loc>`) || (s === '' && sm.includes(`<loc>${B.base}/</loc>`)), `sitemap 缺 ${s || '/'}`);
+    const rb = await (await get(B, '/robots.txt')).text();
+    assert(rb.includes('Disallow: /admin') && rb.includes(`Sitemap: ${B.base}/sitemap.xml`), 'robots.txt');
+  });
+  await step('未配置口令：后台禁用 / 登录 503', async () => {
+    const r = await get(B, '/admin'); eq(r.status, 200, '/admin');
+    assert((await r.text()).includes('管理后台未启用'), '应提示未启用');
+    eq((await post(B, '/api/admin/login', { password: SECRET })).status, 503, '登录');
+  });
+  await stopServer(B);
+
+  // ============================================================== C. 演示历史库：390 / 1440 UI
+  phase('C 演示库·UI');
+  const dbC = join(tmp, 'c', 'minepulse-demo.db');
+  const demoEnv = { NODE_ENV: 'test', DB_PATH: dbC, DEMO_DATA_BANNER: 'true' };
+  await step('seed-demo-history 创建独立演示库', async () => {
+    await run(process.execPath, ['scripts/seed-demo-history.mjs'], { cwd: ROOT, env: cleanEnv(demoEnv) });
+    assert(existsSync(dbC), '演示库未创建');
+  });
+  const C = await startServer({ db: dbC, env: { ...demoEnv, ADMIN_PASSWORD: SECRET } });
+
+  for (const vp of [{ n: 390, w: 390, h: 844, mobile: true }, { n: 1440, w: 1440, h: 900, mobile: false }]) {
+    const tag = `${vp.n}px`;
+    const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, isMobile: vp.mobile, hasTouch: vp.mobile, deviceScaleFactor: 1 });
+    await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: C.base });
+    const page = await ctx.newPage();
+    const w = watch(page, C);
+
+    await step(`${tag} 首页：演示标记、无溢出`, async () => {
+      await page.goto(C.base + '/', { waitUntil: 'networkidle' });
+      eq(await page.getAttribute('body', 'data-demo'), 'true', 'body[data-demo]');
+      assert((await page.locator('[data-demo-banner]').count()) > 0, '应有本地演示数据徽标');
+      await noOverflow(page, `${tag} 首页`);
+      await shot(page, `c-${vp.n}-home`);
+      w.expectClean(`${tag} 首页`);
+    });
+
+    await step(`${tag} 搜索 / 地区 / 标签筛选`, async () => {
+      await page.goto(C.base + '/', { waitUntil: 'networkidle' });
+      await page.locator('label:has(input[name="region"][value="all"])').click();
+      eq(await visibleCards(page).count(), 12, '全部地区卡片数');
+      await page.fill('#finder-q', 'hypixel');
+      await page.waitForFunction(() => document.querySelectorAll('[data-server-card]:not([hidden])').length === 1);
+      eq(await visibleCards(page).first().getAttribute('data-slug'), 'hypixel', '搜索结果');
+      assert(page.url().includes('q=hypixel'), 'URL 应同步 q');
+      await shot(page, `c-${vp.n}-search`);
+      await page.fill('#finder-q', 'zzzz-no-such');
+      await page.waitForFunction(() => document.querySelectorAll('[data-server-card]:not([hidden])').length === 0);
+      assert(await page.locator('[data-filter-empty]').isVisible(), '无结果应显示空状态');
+      await noOverflow(page, `${tag} 无结果`);
+      await page.fill('#finder-q', '');
+      await page.waitForFunction(() => document.querySelectorAll('[data-server-card]:not([hidden])').length === 12);
+      await page.locator('label:has(input[name="region"][value="global"])').click();
+      eq(await visibleCards(page).count(), 6, '国际服数量');
+      await page.locator('label:has(input[name="region"][value="cn"])').click();
+      eq(await visibleCards(page).count(), 6, '国服数量');
+      await page.locator('label:has(input[name="region"][value="all"])').click();
+      const tog = page.locator('[data-finder-toggle]');
+      if ((await tog.isVisible()) && (await tog.getAttribute('aria-expanded')) !== 'true') await tog.click(); // 桌面端筛选常驻，无需展开
+      await page.locator('label.chip:has(input[value="小游戏"])').click();
+      const n = await visibleCards(page).count();
+      assert(n > 0 && n < 12, `标签筛选后数量应在 (0,12)，实际 ${n}`);
+      assert(page.url().includes('tags='), 'URL 应同步 tags');
+      await shot(page, `c-${vp.n}-tag-filter`);
+      await noOverflow(page, `${tag} 标签筛选`);
+      w.expectClean(`${tag} 筛选`);
+    });
+
+    await step(`${tag} 详情：24H/7D 切换、图表交互、复制`, async () => {
+      await page.goto(C.base + '/server/tsl', { waitUntil: 'networkidle' });
+      await page.locator('#server-title').waitFor();
+      const chart = page.locator('[data-chart]');
+      const stat = (k) => chart.locator(`[data-stat="${k}"]`).textContent();
+      const pressed = (r) => chart.locator(`button[data-range="${r}"]`).getAttribute('aria-pressed');
+      eq(await pressed('24h'), 'true', '默认 24H'); eq(await chart.getAttribute('data-range'), '24h', 'range');
+      const c24 = Number(String(await stat('count')).replace(/,/g, ''));
+      assert(c24 > 50, `24H 采样点应较多：${c24}`);
+      const plot = chart.locator('[data-plot]');
+      assert(await plot.isVisible(), '24H 图表应可见');
+      await noOverflow(page, `${tag} 详情 24H`);
+      await shot(page, `c-${vp.n}-detail-24h`);
+
+      await chart.locator('button[data-range="7d"]').click();
+      eq(await chart.getAttribute('data-range'), '7d', '切到 7D');
+      eq(await pressed('7d'), 'true', '7D pressed'); eq(await pressed('24h'), 'false', '24H 取消 pressed');
+      const c7 = Number(String(await stat('count')).replace(/,/g, ''));
+      assert(c7 > c24 * 3, `7D 采样点(${c7})应显著多于 24H(${c24})`);
+      assert(await plot.isVisible(), '7D 图表应可见');
+      await noOverflow(page, `${tag} 详情 7D`);
+
+      // 指针交互
+      const box = await plot.boundingBox();
+      await plot.scrollIntoViewIfNeeded();
+      const tip = chart.locator('[data-plot-tip]');
+      if (vp.mobile) await plot.click({ position: { x: box.width * 0.3, y: box.height / 2 } });
+      else { await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2); }
+      await tip.waitFor({ state: 'visible' });
+      const t1 = (await tip.textContent()).trim();
+      const at = await tip.locator('time').getAttribute('datetime');
+      const payload = await chart.locator('[data-chart-data]').textContent();
+      const sample = JSON.parse(payload).data['7d'].pts.find(([ts]) => ts === Date.parse(at));
+      assert(sample, '提示时间必须属于一个原始采样');
+      assert(sample[1] ? t1.includes(`在线 ${sample[2]}`) && t1.includes(`${sample[4]} ms`) : t1.includes('离线'), `读数须匹配悬停时刻的同一个样本：${t1}`);
+      await shot(page, `c-${vp.n}-detail-7d-tip`);
+      // 键盘
+      await plot.focus();
+      await page.keyboard.press('Home');
+      const tHome = (await tip.textContent()).trim();
+      await page.keyboard.press('End');
+      const tEnd = (await tip.textContent()).trim();
+      assert(tHome !== tEnd, '键盘 Home/End 应切换到不同采样点');
+      await page.keyboard.press('Escape');
+      await tip.waitFor({ state: 'hidden' });
+
+      await chart.locator('button[data-range="24h"]').click();
+      eq(Number(String(await stat('count')).replace(/,/g, '')), c24, '切回 24H 后采样点');
+
+      // 复制
+      const btn = page.locator('button[data-copy-address]');
+      await btn.scrollIntoViewIfNeeded();
+      const want = await btn.getAttribute('data-copy');
+      await btn.click();
+      await page.waitForFunction((el) => el.dataset.state === 'ok', await btn.elementHandle());
+      eq(await page.evaluate(() => navigator.clipboard.readText()), want, '剪贴板内容');
+      await noOverflow(page, `${tag} 详情复制后`);
+      w.expectClean(`${tag} 详情`);
+    });
+
+    await step(`${tag} 提交页 / 后台登录 / 后台列表无溢出`, async () => {
+      await page.goto(C.base + '/submit', { waitUntil: 'networkidle' });
+      await page.locator('#submit-form').waitFor();
+      await noOverflow(page, `${tag} 提交页`);
+      await shot(page, `c-${vp.n}-submit`);
+      w.expectClean(`${tag} 提交页`);
+
+      await page.goto(C.base + '/admin', { waitUntil: 'networkidle' });
+      await page.locator('form[data-login]').waitFor();
+      await noOverflow(page, `${tag} 后台登录`);
+      await shot(page, `c-${vp.n}-admin-login`);
+      await page.fill('#a-pw', SECRET);
+      await Promise.all([page.waitForEvent('load'), page.click('form[data-login] button[type="submit"]')]);
+      await page.goto(C.base + '/admin?status=approved', { waitUntil: 'networkidle' });
+      await page.locator('[data-admin] li.srv').first().waitFor();
+      await noOverflow(page, `${tag} 后台列表`);
+      await page.locator('li.srv details.edit > summary').first().click();
+      await noOverflow(page, `${tag} 后台编辑展开`);
+      await shot(page, `c-${vp.n}-admin-list`);
+      w.expectClean(`${tag} 后台`);
+    });
+
+    await ctx.close();
+  }
+  await stopServer(C);
+}
+
+let fatal;
+try { await main(); }
+catch (e) { fatal = e; results.push({ label: '[setup]', ok: false, err: scrub(e?.stack ?? e) }); console.error(`\n致命错误：${scrub(e?.message ?? e)}`); }
+finally { await cleanup(); }
+
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} 通过；截图目录：${SHOTS}`);
+if (failed.length) { console.log('失败项：'); for (const f of failed) console.log(` - ${f.label}`); }
+process.exit(failed.length || fatal ? 1 : 0);
