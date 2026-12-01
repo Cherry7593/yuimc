@@ -1,0 +1,492 @@
+---
+/**
+ * Server detail body (hero card, chart, info, description, related, partner CTA).
+ * Data is prepared by src/pages/server/[slug].astro.
+ * Hooks: [data-server-detail][data-slug][data-health], button[data-copy-address] "复制服务器地址 …",
+ *        [data-motd], [data-live-stats], section[data-chart], [data-info], [data-description],
+ *        button[data-copy-qq], section[data-related], a[data-partner-cta].
+ */
+import Base from '../layouts/Base.astro';
+import type { Server } from '../lib/model.ts';
+import type { Pt } from './chart.ts';
+import type { Health } from './status.ts';
+import type { Run } from './motd.ts';
+import ServerIcon from './ServerIcon.astro';
+import Motd from './Motd.astro';
+import CopyButton from './CopyButton.astro';
+import PulseChart from './PulseChart.astro';
+import RichText from './RichText.astro';
+import RelatedServers from './RelatedServers.astro';
+import Icon from './Icon.astro';
+import { HEALTH_LABEL } from './status.ts';
+import {
+  AUTH_HINT,
+  AUTH_LABEL,
+  DEFAULT_PORT,
+  EDITION_LABEL,
+  REGION_LABEL,
+  TZ_LABEL,
+  fmtDate,
+  fmtDateTime,
+  fmtInt,
+  fmtPct,
+  hostOf,
+  isNum,
+  isoTime,
+  relTime,
+} from './format.ts';
+
+interface Props {
+  now: number;
+  s: Server;
+  pts: Pt[];
+  h: Health;
+  live: boolean;
+  featured: boolean;
+  verified: boolean;
+  addr: string;
+  tags: string[];
+  version: string;
+  peak24: number | null;
+  uptime7: number | null;
+  /** samples behind uptime7 (from the DB aggregate when 0) */
+  uptime7Count: number;
+  website: string | null;
+  kook: string | null;
+  qq: string | null;
+  motdRuns: Run[];
+  bedrockPort: number | null;
+  relatedRows: (Server & { shared: string[] })[];
+  relatedTitle: string;
+  metaDesc: string;
+  jsonLd: Record<string, unknown>[];
+  specram: { name: string; url: string } | undefined;
+  specramUrl: string | null;
+}
+
+const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, version, peak24, uptime7, website, kook, qq, motdRuns, bedrockPort, relatedRows, relatedTitle, metaDesc, jsonLd, specram, specramUrl } = Astro.props;
+---
+
+<Base title={`${s.name} · 服务器地址与在线人数`} description={metaDesc} jsonLd={jsonLd}>
+  <nav class="shell crumbs" aria-label="面包屑">
+    <ol>
+      <li>
+        <a href="/" class="link">服务器列表</a>
+      </li>
+      <li aria-current="page">{s.name}</li>
+    </ol>
+  </nav>
+
+  <section class="shell" aria-labelledby="server-title">
+    <div class="dh enter" data-server-detail data-slug={s.slug} data-health={h}>
+      <div class="dh-top">
+        <ServerIcon name={s.name} slug={s.slug} icon={s.last_icon_data_url} size={88} class="dh-icon" />
+        <div class="dh-id">
+          <p class="dh-badges">
+            <span class="dh-state" data-status>
+              <span class="led" aria-hidden="true" />
+              {HEALTH_LABEL[h]}
+            </span>
+            {featured && (
+              <span class="badge badge-featured" data-badge="featured">
+                <Icon name="star" size={12} />
+                编辑精选
+              </span>
+            )}
+            {verified && (
+              <span class="badge badge-verified" data-badge="verified">
+                <Icon name="shield" size={12} />
+                已验服主
+              </span>
+            )}
+            <span class="tag tag-mono">{EDITION_LABEL[s.edition] ?? s.edition}</span>
+            {s.region && REGION_LABEL[s.region] && <span class="tag">{REGION_LABEL[s.region]}</span>}
+          </p>
+          <h1 id="server-title" class="dh-name">
+            {s.name}
+          </h1>
+          {s.summary && <p class="dh-summary">{s.summary}</p>}
+        </div>
+      </div>
+
+      <Motd runs={motdRuns} class="dh-motd" />
+
+      <div class="dh-join">
+        <div class="dh-addr">
+          <span class="dh-addr-label">服务器地址</span>
+          <code id="server-address" class="dh-addr-code" data-server-address>{addr}</code>
+          {bedrockPort !== null && s.edition === 'bedrock' && <span class="dh-addr-port num">基岩端口 {bedrockPort}</span>}
+          {s.edition === 'crossplay' && <span class="dh-addr-port">基岩玩家端口以服主说明为准</span>}
+        </div>
+        <div class="dh-actions">
+          <CopyButton text={addr} what="服务器地址" label="复制地址" variant="primary" size="lg" target="server-address" data-copy-address="" />
+          {website && (
+            <a href={website} class="btn btn-ghost btn-lg" rel="nofollow ugc noopener noreferrer" target="_blank" data-website>
+              官网
+              <Icon name="external" size={14} />
+            </a>
+          )}
+        </div>
+      </div>
+
+      <dl class="dh-stats" data-live-stats>
+        <div>
+          <dt>当前在线</dt>
+          <dd class="num" data-stat-now>
+            {live ? fmtInt(s.last_players_online) : '—'}
+            {live && <small>/ {fmtInt(s.last_players_max)}</small>}
+          </dd>
+        </div>
+        <div>
+          <dt>24h 峰值</dt>
+          <dd class="num">{fmtInt(peak24)}</dd>
+        </div>
+        <div>
+          <dt>7 天在线率</dt>
+            <dd class="num">
+              {fmtPct(uptime7)}
+              {uptime7Count > 0 && uptime7Count < 288 && <small title="采样不足一天，仅供参考">{uptime7Count} 次采样</small>}
+            </dd>
+        </div>
+        <div>
+          <dt>延迟</dt>
+          <dd class:list={['num', { 'is-slow': h === 'slow' }]}>
+            {live && isNum(s.last_latency_ms) ? fmtInt(s.last_latency_ms) : '—'}
+            {live && isNum(s.last_latency_ms) && <small>ms</small>}
+          </dd>
+        </div>
+        <div>
+          <dt>最近探测</dt>
+          <dd class="dh-when">
+            {isNum(s.last_checked_at) ? (
+              <time datetime={isoTime(s.last_checked_at)} title={`${fmtDateTime(s.last_checked_at)}（${TZ_LABEL}）`}>
+                {relTime(s.last_checked_at, now)}
+              </time>
+            ) : (
+              <span class="muted">排队中</span>
+            )}
+          </dd>
+        </div>
+      </dl>
+    </div>
+  </section>
+
+  <div class="shell detail-grid">
+    <div class="detail-main">
+      <PulseChart
+        points={pts}
+        now={now}
+        index="01"
+        reading={{
+          health: h,
+          players: live && isNum(s.last_players_online) ? s.last_players_online : null,
+          max: isNum(s.last_players_max) ? s.last_players_max : null,
+          latency: live && isNum(s.last_latency_ms) ? s.last_latency_ms : null,
+          checkedAt: isNum(s.last_checked_at) ? s.last_checked_at : null,
+        }}
+      />
+
+      <section class="module" aria-labelledby="about-title" data-description>
+        <div class="module-head">
+          <span class="module-index">03</span>
+          <h2 id="about-title">服主介绍</h2>
+        </div>
+        <div class="module-body">
+          {s.description?.trim() ? (
+            <RichText text={s.description} />
+          ) : (
+            <p class="muted">服主还没有填写详细介绍。{s.summary ? `一句话简介：${s.summary}` : ''}</p>
+          )}
+        </div>
+      </section>
+    </div>
+
+    <aside class="detail-side" aria-label="服务器信息">
+      <section class="module" aria-labelledby="info-title" data-info>
+        <div class="module-head">
+          <span class="module-index">02</span>
+          <h2 id="info-title">加入须知</h2>
+        </div>
+        <div class="module-body">
+          <dl class="spec-list">
+            <div>
+              <dt>端类型</dt>
+              <dd>{EDITION_LABEL[s.edition] ?? s.edition}</dd>
+            </div>
+            <div>
+              <dt>版本</dt>
+              <dd>
+                {version ? <span class="num">{version}</span> : <span class="muted">未注明</span>}
+                {s.last_version && s.last_version !== version && <span class="spec-sub">探测到：{s.last_version}</span>}
+              </dd>
+            </div>
+            <div>
+              <dt>验证方式</dt>
+              <dd>
+                {s.auth_mode && AUTH_LABEL[s.auth_mode] ? (
+                  <>
+                    {AUTH_LABEL[s.auth_mode]}
+                    <span class="spec-sub">{AUTH_HINT[s.auth_mode]}</span>
+                  </>
+                ) : (
+                  <span class="muted">未注明</span>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>地区</dt>
+              <dd>{(s.region && REGION_LABEL[s.region]) || '未注明'}</dd>
+            </div>
+            {isNum(s.port) && s.port !== DEFAULT_PORT[s.edition] && (
+              <div>
+                <dt>端口</dt>
+                <dd class="num">{s.port}</dd>
+              </div>
+            )}
+            {isNum(s.created_at) && (
+              <div>
+                <dt>收录于</dt>
+                <dd>{fmtDate(s.created_at)}</dd>
+              </div>
+            )}
+          </dl>
+
+          {tags.length > 0 && (
+            <div class="side-block">
+              <h3 class="side-label">玩法标签</h3>
+              <ul class="side-tags">
+                {tags.map((t) => (
+                  <li>
+                    <a class="tag tag-link" href={`/?region=all&q=${encodeURIComponent(t)}`}>
+                      {t}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {(qq || kook || website) && (
+            <div class="side-block">
+              <h3 class="side-label">社区入口</h3>
+              <ul class="community">
+                {qq && (
+                  <li>
+                    <Icon name="chat" size={16} />
+                    <span class="community-label">QQ 群</span>
+                    <code id="qq-group" class="num">{qq}</code>
+                    <CopyButton text={qq} what="QQ 群号" size="sm" target="qq-group" data-copy-qq="" />
+                  </li>
+                )}
+                {kook && (
+                  <li>
+                    <Icon name="headset" size={16} />
+                    <span class="community-label">KOOK</span>
+                    <a href={kook} class="link community-link" rel="nofollow ugc noopener noreferrer" target="_blank" data-kook>
+                      {hostOf(kook)}
+                      <Icon name="external" size={12} />
+                    </a>
+                  </li>
+                )}
+                {website && (
+                  <li>
+                    <Icon name="globe" size={16} />
+                    <span class="community-label">官网</span>
+                    <a href={website} class="link community-link" rel="nofollow ugc noopener noreferrer" target="_blank">
+                      {hostOf(website)}
+                      <Icon name="external" size={12} />
+                    </a>
+                  </li>
+                )}
+              </ul>
+            </div>
+          )}
+
+          <p class="side-note">
+            <Icon name="info" size={14} />
+            在线数据来自本站探针的真实采样；服务器信息由服主提交、经人工审核。
+          </p>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <div class="shell detail-after">
+    <RelatedServers items={relatedRows} now={now} title={relatedTitle} />
+
+    {specramUrl && (
+      <a href={specramUrl} class="specram" rel="noopener" target="_blank" data-partner-cta>
+        <span class="specram-mark" aria-hidden="true">
+          <Icon name="signal" size={18} />
+        </span>
+        <span class="specram-copy">
+          <b>准备自己开服？</b>
+          去 {specram!.name} 测算内存与配置，按人数估算 RAM、生成启动参数。
+        </span>
+        <Icon name="external" size={15} class="specram-go" />
+      </a>
+    )}
+  </div>
+</Base>
+
+<style>
+  .crumbs { padding-block: 1.25rem 0.75rem; font-size: 0.82rem; color: var(--ink-400); }
+  .crumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+  .crumbs li { display: inline-flex; align-items: center; gap: 0.4rem; min-width: 0; }
+  .crumbs li + li::before { content: '/'; color: var(--ink-600); }
+  .crumbs [aria-current] { color: var(--ink-200); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60vw; }
+
+  .dh {
+    position: relative;
+    display: grid;
+    gap: 1.25rem;
+    padding: 1.25rem;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--ink-700);
+    background:
+      radial-gradient(40rem 16rem at 100% 0%, color-mix(in srgb, var(--st) 7%, transparent), transparent 70%),
+      linear-gradient(180deg, rgb(255 255 255 / 0.022), transparent 10rem),
+      linear-gradient(180deg, var(--ink-850), var(--ink-900));
+    box-shadow: var(--hl-top), var(--shadow-panel);
+  }
+  @media (min-width: 768px) { .dh { padding: 1.75rem; gap: 1.5rem; } }
+  .dh-top { display: flex; gap: 1rem; min-width: 0; align-items: flex-start; }
+  @media (min-width: 640px) { .dh-top { gap: 1.4rem; } }
+  .dh :global(.dh-icon) { border-radius: 12px; }
+  @media (max-width: 479px) { .dh :global(.dh-icon) { width: 64px; height: 64px; } }
+  .dh-id { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; flex: 1; }
+  .dh-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+  .dh-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 1.5rem;
+    padding: 0 0.55rem 0 0.5rem;
+    border-radius: 5px;
+    border: 1px solid color-mix(in srgb, var(--st) 40%, var(--ink-700));
+    background: color-mix(in srgb, var(--st) 8%, transparent);
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: color-mix(in srgb, var(--st) 75%, var(--ink-100));
+  }
+  .dh-name { font-size: clamp(1.5rem, 1.2rem + 1.4vw, 2.25rem); font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+  .dh-summary { color: var(--ink-300); max-width: 70ch; }
+  .dh :global(.dh-motd) { font-size: 0.9rem; }
+
+  .dh-join {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+  .dh-addr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    flex: 1 1 18rem;
+    min-width: 0;
+    padding: 0.55rem 0.9rem;
+    border-radius: var(--r-md);
+    border: 1px solid var(--ink-700);
+    background: var(--ink-950);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.5);
+  }
+  .dh-addr-label { font-size: 0.72rem; color: var(--ink-400); flex-basis: 100%; }
+  .dh-addr-code { font-size: 1.05rem; font-weight: 600; color: var(--ink-100); overflow-wrap: anywhere; user-select: all; }
+  .dh-addr-port { font-size: 0.75rem; color: var(--ink-400); }
+  .dh-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+  @media (max-width: 479px) {
+    .dh-actions { width: 100%; }
+    .dh-actions > :global(*) { flex: 1; }
+  }
+
+  .dh-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--ink-750);
+    background: var(--ink-750);
+    overflow: hidden;
+  }
+  @media (min-width: 640px) { .dh-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+  .dh-stats > div { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.75rem 0.9rem; background: var(--ink-900); min-width: 0; }
+  @media (max-width: 639px) { .dh-stats > div:last-child { grid-column: 1 / -1; } }
+  .dh-stats dt { font-size: 0.72rem; color: var(--ink-400); }
+  .dh-stats dd { font-size: 1.35rem; font-weight: 600; color: var(--ink-100); line-height: 1.2; letter-spacing: -0.02em; }
+  .dh-stats dd small { margin-left: 0.2rem; font-size: 0.62em; font-weight: 500; color: var(--ink-400); letter-spacing: 0; }
+  .dh-stats dd.is-slow { color: var(--amber); }
+  .dh-when { font-size: 1rem !important; line-height: 1.6 !important; letter-spacing: 0 !important; }
+
+  /* single column: chart (01) → join info (02) → description (03); wide: main column + sticky aside */
+  .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; margin-top: 1.25rem; }
+  .detail-main { display: contents; }
+  .detail-main > :global([data-chart]) { order: 1; }
+  .detail-side { order: 2; min-width: 0; }
+  .detail-main > :global([data-description]) { order: 3; }
+  @media (min-width: 1024px) {
+    .detail-grid { grid-template-columns: minmax(0, 1fr) 22rem; align-items: start; }
+    .detail-main { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
+    .detail-side { position: sticky; top: calc(var(--header-h) + 1rem); }
+  }
+
+  .spec-sub { display: block; font-size: 0.78rem; color: var(--ink-400); margin-top: 0.1rem; }
+  .side-block { display: flex; flex-direction: column; gap: 0.55rem; }
+  .side-label { font-size: 0.75rem; font-weight: 500; color: var(--ink-400); }
+  .side-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .tag-link { transition: border-color 150ms, color 150ms; }
+  .tag-link:hover { border-color: var(--ink-500); color: var(--ink-100); }
+  .community { display: flex; flex-direction: column; gap: 0.5rem; }
+  .community li {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 2.75rem;
+    padding: 0.35rem 0.4rem 0.35rem 0.75rem;
+    border-radius: var(--r-md);
+    border: 1px solid var(--ink-750);
+    background: var(--ink-950);
+    font-size: 0.85rem;
+    min-width: 0;
+  }
+  .community li > :global(svg:first-child) { flex: none; color: var(--ink-400); }
+  .community-label { color: var(--ink-400); flex: none; font-size: 0.78rem; }
+  .community code { flex: 1; min-width: 0; color: var(--ink-100); font-size: 0.9rem; }
+  .community-link { display: inline-flex; align-items: center; gap: 0.3rem; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .side-note { display: flex; gap: 0.45rem; font-size: 0.75rem; color: var(--ink-500); line-height: 1.6; }
+  .side-note :global(svg) { flex: none; margin-top: 0.2rem; }
+
+  .detail-after { display: flex; flex-direction: column; gap: 2rem; margin-top: 3rem; }
+  .specram {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 1rem 1.1rem;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--ink-700);
+    background:
+      radial-gradient(24rem 10rem at 0% 50%, rgb(79 224 166 / 0.06), transparent 70%),
+      linear-gradient(180deg, var(--ink-850), var(--ink-900));
+    box-shadow: var(--hl-top);
+    color: var(--ink-300);
+    font-size: 0.9rem;
+    transition: border-color 180ms;
+  }
+  .specram:hover { border-color: var(--ink-500); }
+  .specram-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: var(--r-md);
+    border: 1px solid color-mix(in srgb, var(--pulse) 35%, var(--ink-700));
+    background: color-mix(in srgb, var(--pulse) 8%, var(--ink-950));
+    color: var(--pulse);
+  }
+  .specram-copy { flex: 1; min-width: 0; }
+  .specram-copy b { color: var(--ink-100); font-weight: 600; margin-right: 0.25rem; }
+  .specram :global(.specram-go) { flex: none; color: var(--ink-400); transition: transform 200ms var(--ease-out); }
+  .specram:hover :global(.specram-go) { transform: translate(2px, -2px); color: var(--ink-100); }
+</style>

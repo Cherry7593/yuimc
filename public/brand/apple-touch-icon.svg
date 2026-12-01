@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
+  <!-- full-bleed (iOS masks corners), mark ×5.625 from favicon.svg. Render: public/apple-touch-icon.png -->
+  <defs><radialGradient id="g" cx="50%" cy="0%" r="80%"><stop offset="0" stop-color="#4fe0a6" stop-opacity=".14"/><stop offset="1" stop-color="#4fe0a6" stop-opacity="0"/></radialGradient></defs>
+  <rect width="180" height="180" fill="#0b0f14"/><rect width="180" height="180" fill="url(#g)"/>
+  <g transform="scale(5.625)">
+    <path d="M16 6.5 26 11.5 16 16.5 6 11.5Z" fill="#4fe0a6"/><path d="M6 11.5 16 16.5V27L6 22Z" fill="#2a3442"/><path d="M16 16.5 26 11.5V22L16 27Z" fill="#1a212b"/>
+    <path d="M8.5 11.5h3.2l1.6-2.6 2.4 5.2 1.8-3.6 1 1h5" fill="none" stroke="#07120d" stroke-width="1.7"/>
+    <path d="M16 16.5V27" stroke="#0b0f14" stroke-width=".8"/>
+  </g>
+</svg>

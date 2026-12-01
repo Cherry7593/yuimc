@@ -1,0 +1,115 @@
+---
+import Base from '../../layouts/Base.astro';
+import { site } from '../../config/site.ts';
+import { getServer, listServers, samples } from '../../lib/db.ts';
+import type { Server } from '../../lib/model.ts';
+import Icon from '../../components/Icon.astro';
+import ServerDetail from '../../components/ServerDetail.astro';
+import { HOUR, inWindow, summarize, toPoints } from '../../components/chart.ts';
+import { chipsOf } from '../../components/filters.ts';
+import { health, isLive } from '../../components/status.ts';
+import { motdPlain, normalizeRuns } from '../../components/motd.ts';
+import { isNum, isoTime, joinAddress, safeHttpUrl, toRatio, truthy } from '../../components/format.ts';
+
+const slug = Astro.params.slug ?? '';
+const found = slug ? getServer(slug) : undefined;
+const server: Server | null = found && found.status === 'approved' ? found : null;
+if (!server) Astro.response.status = 404;
+
+const now = Date.now();
+const base = site.url.replace(/\/+$/, '');
+
+function view(s: Server) {
+  // same [now - range, now] window as the chart, so header stats match the plotted readings
+  const pts = inWindow(toPoints(samples(s.id, 168)), now - 168 * HOUR, now);
+  const sum24 = summarize(inWindow(pts, now - 24 * HOUR, now));
+  const sum7 = summarize(pts);
+  const h = health(s, now);
+  const live = isLive(h);
+  const featured = truthy(s.featured);
+  const verified = truthy(s.verified_owner);
+  const addr = joinAddress(s.address, s.port, s.edition);
+  const tags = Array.isArray(s.tags) ? s.tags : [];
+  const version = s.version_range?.trim() || '';
+  const peak24 = sum24.count ? sum24.peak : isNum(s.peak_24h) ? s.peak_24h : null;
+  const uptime7 = sum7.count ? sum7.uptime : toRatio(s.uptime_7d);
+  const website = safeHttpUrl(s.website_url);
+  const kook = safeHttpUrl(s.kook_url);
+  const qq = s.qq_group && /^\d{5,12}$/.test(String(s.qq_group).trim()) ? String(s.qq_group).trim() : null;
+  const motdRuns = normalizeRuns(s.last_motd_json);
+  const bedrockPort = s.edition !== 'java' && isNum(s.port) ? s.port : null;
+
+  // same play-style recommendations (shared chips/tags), fallback: other busy servers
+  const myChips = chipsOf(tags, s.edition);
+  const others = listServers().filter((o: Server) => o.slug !== s.slug);
+  const scored = others
+    .map((o: Server) => {
+      const oTags = Array.isArray(o.tags) ? o.tags : [];
+      const shared = [...new Set([...chipsOf(oTags, o.edition).filter((c) => myChips.includes(c)), ...oTags.filter((t) => tags.includes(t))])];
+      const players = isLive(health(o, now)) && isNum(o.last_players_online) ? o.last_players_online : -1;
+      return { o, shared, players };
+    })
+    .sort((a, b) => b.shared.length - a.shared.length || b.players - a.players);
+  const sameStyle = scored.filter((x) => x.shared.length > 0).slice(0, 3);
+  const relatedRows = (sameStyle.length ? sameStyle : scored.slice(0, 3)).map((x) => ({ ...x.o, shared: x.shared }));
+  const relatedTitle = sameStyle.length ? '同玩法推荐' : '其他服务器';
+
+  const description = (s.summary?.trim() || motdPlain(motdRuns) || `${s.name} Minecraft 服务器`).slice(0, 90);
+  const metaDesc = `${s.name}（${addr}）${description}。实时在线人数、24 小时 / 7 天走势、版本与加入方式。`;
+  const pageUrl = `${base}/server/${encodeURIComponent(s.slug)}`;
+  const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: '服务器列表', item: `${base}/` },
+        { '@type': 'ListItem', position: 2, name: s.name, item: pageUrl },
+      ],
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebPage',
+      name: `${s.name} · Minecraft 服务器`,
+      url: pageUrl,
+      inLanguage: 'zh-CN',
+      description: metaDesc,
+      ...(isNum(s.updated_at) ? { dateModified: isoTime(s.updated_at) } : {}),
+      isPartOf: { '@type': 'WebSite', name: `${site.name} ${site.chineseName}`, url: `${base}/` },
+    },
+  ];
+  const specram = (site.partners ?? []).find((p) => /specram/i.test(p.name));
+  const specramUrl = specram ? safeHttpUrl(specram.url) : null;
+  return { uptime7Count: sum7.count, s, pts, h, live, featured, verified, addr, tags, version, peak24, uptime7, website, kook, qq, motdRuns, bedrockPort, relatedRows, relatedTitle, metaDesc, jsonLd, specram, specramUrl };
+}
+const v = server ? view(server) : null;
+---
+
+{
+  !v ? (
+    <Base title="没有找到这个服务器" description="该服务器不存在、尚未通过审核或已下架。" noindex>
+      <section class="shell notfound">
+        <div class="empty" data-not-found>
+          <Icon name="search" size={28} />
+          <h1>没有找到这个服务器</h1>
+          <p>它可能还在审核队列里、已经下架，或者链接拼写有误。</p>
+          <div class="notfound-cta">
+            <a href="/" class="btn btn-primary">
+              <Icon name="arrow-left" size={15} />
+              返回服务器列表
+            </a>
+            <a href="/submit" class="btn btn-ghost">提交服务器</a>
+          </div>
+        </div>
+      </section>
+    </Base>
+  ) : (
+    <ServerDetail now={now} {...v} />
+  )
+}
+
+<style>
+  .notfound { padding-block: 4rem; }
+  .notfound h1 { font-size: 1.35rem; font-weight: 650; }
+  .notfound-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; margin-top: 0.5rem; }
+
+</style>

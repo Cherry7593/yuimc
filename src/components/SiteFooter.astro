@@ -1,0 +1,108 @@
+---
+import { site } from '../config/site.ts';
+import Logo from './Logo.astro';
+import Icon from './Icon.astro';
+import { safeHttpUrl } from './format.ts';
+
+const year = new Date().getFullYear();
+const partners = (site.partners ?? [])
+  .map((p) => ({ name: p.name, url: safeHttpUrl(p.url) }))
+  .filter((p): p is { name: string; url: string } => Boolean(p.url));
+---
+
+<footer class="site-footer" data-site-footer>
+  <div class="shell footer-grid">
+    <div class="footer-brand">
+      <a href="/" class="brand" aria-label={`${site.name} 首页`}>
+        <Logo size={24} />
+        <span class="brand-name">{site.name}</span>
+        <span class="brand-cn">{site.chineseName}</span>
+      </a>
+      <p class="footer-copy">{site.description}</p>
+      <ul class="footer-promise" aria-label="承诺">
+        <li><Icon name="check" size={14} />零弹窗广告、零浮动广告</li>
+        <li><Icon name="check" size={14} />走势图只画真实探测数据</li>
+        <li><Icon name="check" size={14} />收录免费，人工审核</li>
+      </ul>
+    </div>
+
+    <nav class="footer-col" aria-label="站点">
+      <h2 class="eyebrow">站点</h2>
+      <a class="link" href="/">发现服务器</a>
+      <a class="link" href="/submit">提交服务器</a>
+      {site.email && <a class="link" href={`mailto:${site.email}`}>联系 {site.email}</a>}
+    </nav>
+
+    {
+      partners.length > 0 && (
+        <nav class="footer-col" aria-label="友情链接">
+          <h2 class="eyebrow">友情链接</h2>
+          {partners.map((p) => (
+            <a class="partner" href={p.url} rel="noopener" target="_blank" data-partner-link>
+              <span>
+                {/specram/i.test(p.name) ? (
+                  <>
+                    准备自己开服？去 <b>{p.name}</b> 测算内存与配置
+                  </>
+                ) : (
+                  p.name
+                )}
+              </span>
+              <Icon name="external" size={13} />
+            </a>
+          ))}
+        </nav>
+      )
+    }
+  </div>
+  <div class="shell footer-base">
+    <p>© {year} {site.name} · {site.chineseName}</p>
+    <p>Minecraft 是 Mojang Studios 的商标，本站与 Mojang / Microsoft 无关联。</p>
+  </div>
+</footer>
+
+<style>
+  .footer-grid {
+    display: grid;
+    gap: 2rem;
+    padding-block: 2.5rem 1.5rem;
+  }
+  @media (min-width: 768px) {
+    .footer-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.7fr) minmax(0, 1fr); }
+  }
+  .footer-brand { display: flex; flex-direction: column; gap: 0.75rem; align-items: flex-start; }
+  .footer-copy { max-width: 46ch; font-size: 0.875rem; color: var(--ink-400); }
+  .footer-promise { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-size: 0.8rem; color: var(--ink-300); }
+  .footer-promise li { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .footer-promise svg { color: var(--pulse); }
+  .footer-col { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; font-size: 0.875rem; }
+  .footer-col h2 { margin-bottom: 0.2rem; }
+  .footer-col .link { min-height: 1.75rem; display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+  .partner {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.8rem;
+    border-radius: var(--r-md);
+    border: 1px solid var(--ink-700);
+    background: linear-gradient(180deg, var(--ink-850), var(--ink-900));
+    box-shadow: var(--hl-top);
+    color: var(--ink-300);
+    font-size: 0.85rem;
+    transition: border-color 160ms, color 160ms;
+  }
+  .partner b { color: var(--pulse); font-weight: 600; }
+  .partner svg { flex: none; color: var(--ink-400); transition: transform 200ms var(--ease-out); }
+  .partner:hover { border-color: var(--ink-500); color: var(--ink-100); }
+  .partner:hover svg { transform: translate(2px, -2px); }
+  .footer-base {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.4rem 1.5rem;
+    padding-block: 1.1rem 2rem;
+    border-top: 1px solid var(--ink-750);
+    font-size: 0.75rem;
+    color: var(--ink-400);
+  }
+</style>

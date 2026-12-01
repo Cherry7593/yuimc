@@ -1,0 +1,321 @@
+---
+import Base from '../layouts/Base.astro';
+import { site } from '../config/site.ts';
+import { listServers, samples } from '../lib/db.ts';
+import type { Server } from '../lib/model.ts';
+import ServerCard from '../components/ServerCard.astro';
+import Finder from '../components/Finder.astro';
+import VoxelArt from '../components/VoxelArt.astro';
+import Icon from '../components/Icon.astro';
+import { toPoints, summarize, type Pt } from '../components/chart.ts';
+import { compareFacets, facetOf, versionCatalog, versionLabel, matches, parseState, type Facet } from '../components/filters.ts';
+import { health, isLive, type Health, type VoxelServer } from '../components/status.ts';
+import { fmtDateTime, fmtInt, isoTime, isNum, relTime } from '../components/format.ts';
+
+const now = Date.now();
+const servers: Server[] = listServers();
+const state = parseState(Astro.url.searchParams);
+const catalog = versionCatalog(servers);
+
+interface Row {
+  s: Server;
+  pts: Pt[];
+  h: Health;
+  facet: Facet;
+}
+const rows: Row[] = servers.map((s) => {
+  const pts = toPoints(samples(s.id, 24));
+  const sum = summarize(pts);
+  const h = health(s, now);
+  const facet = facetOf(s, { catalog, live: isLive(h), peak: sum.count ? sum.peak : null, uptime: null });
+  return { s, pts, h, facet };
+});
+const cmp = compareFacets(state.sort);
+rows.sort((a, b) => cmp(a.facet, b.facet));
+const visible = rows.filter((r) => matches(r.facet, state));
+
+// overview strip — real numbers only
+const liveRows = rows.filter((r) => isLive(r.h));
+const totalPlayers = liveRows.reduce((n, r) => n + (isNum(r.s.last_players_online) ? r.s.last_players_online : 0), 0);
+const lastProbe = rows.reduce<number | null>((m, r) => (isNum(r.s.last_checked_at) && (m === null || r.s.last_checked_at > m) ? r.s.last_checked_at : m), null);
+const regionCounts = rows.reduce<Record<string, number>>((acc, r) => ((acc[r.facet.region] = (acc[r.facet.region] ?? 0) + 1), acc), {});
+const versions = [...new Set(rows.flatMap((r) => r.facet.versions))]
+  .sort((a, b) => b - a)
+  .map(versionLabel);
+
+const voxels: VoxelServer[] = rows.map((r) => ({
+  slug: r.s.slug,
+  name: r.s.name,
+  players: isLive(r.h) && isNum(r.s.last_players_online) ? r.s.last_players_online : null,
+  health: r.h,
+}));
+const hottest = [...voxels].filter((v) => v.players !== null).sort((a, b) => (b.players ?? 0) - (a.players ?? 0)).slice(0, 3);
+
+const base = site.url.replace(/\/+$/, '');
+const jsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: `${site.name} ${site.chineseName}`,
+    alternateName: site.chineseName,
+    url: `${base}/`,
+    inLanguage: 'zh-CN',
+    description: site.description,
+    potentialAction: {
+      '@type': 'SearchAction',
+      target: { '@type': 'EntryPoint', urlTemplate: `${base}/?q={search_term_string}&region=all` },
+      'query-input': 'required name=search_term_string',
+    },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: 'Minecraft 服务器列表',
+    numberOfItems: rows.length,
+    itemListElement: rows.slice(0, 30).map((r, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: r.s.name,
+      url: `${base}/server/${encodeURIComponent(r.s.slug)}`,
+    })),
+  },
+];
+
+const title = `${site.name} ${site.chineseName} · Minecraft 服务器实时在线监测与收录`;
+---
+
+<Base title={title} description={site.description} jsonLd={jsonLd}>
+  <section class="hero shell" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="eyebrow enter hero-eyebrow" style="--enter-i:0">
+        <span class="led" data-health="online" aria-hidden="true"></span>
+        国服优先 · {process.env.ENABLE_BUILTIN_POLLER === 'true' ? '每 5 分钟探测' : '服务器状态观测站'}
+      </p>
+      <h1 id="hero-title" class="hero-title enter" style="--enter-i:1">
+        找服，先看<span class="hero-hl">真实的脉搏</span>。
+      </h1>
+      <p class="lede enter" style="--enter-i:2">
+        收录 Minecraft Java / 基岩服务器，自动记录在线人数、延迟与稳定率，画出真实的 24 小时与 7 天走势。没有弹窗广告，没有投票横幅，只有你选服需要的信息。
+      </p>
+      <div class="hero-cta enter" style="--enter-i:3">
+        <a href="/submit" class="btn btn-primary btn-lg" data-hero-submit>
+          <Icon name="plus" size={16} />
+          提交你的服务器
+        </a>
+        <a href="#servers" class="btn btn-ghost btn-lg">
+          浏览服务器
+          <Icon name="arrow-right" size={15} class="nudge" />
+        </a>
+      </div>
+
+      <dl class="readout enter" style="--enter-i:4" data-overview>
+        <div class="readout-cell">
+          <dt>已收录服务器</dt>
+          <dd class="num" data-overview-total>{fmtInt(rows.length)}</dd>
+        </div>
+        <div class="readout-cell">
+          <dt>当前总在线玩家</dt>
+          <dd class="num" data-overview-players>
+            {liveRows.length ? fmtInt(totalPlayers) : '—'}
+            <small>{liveRows.length ? `${liveRows.length} 台在线` : '暂无在线读数'}</small>
+          </dd>
+        </div>
+        <div class="readout-cell">
+          <dt>最近一次探测</dt>
+          <dd data-overview-probe>
+            {
+              lastProbe ? (
+                <time class="num" datetime={isoTime(lastProbe)} title={`${fmtDateTime(lastProbe)}（北京时间）`}>
+                  {relTime(lastProbe, now)}
+                </time>
+              ) : (
+                <span class="readout-wait">等待首次探测</span>
+              )
+            }
+          </dd>
+        </div>
+      </dl>
+    </div>
+
+    <div class="hero-art enter" style="--enter-i:2">
+      <VoxelArt servers={voxels} />
+      <div class="art-legend">
+        <p class="art-key">
+          <span><i data-health="online"></i>在线</span>
+          <span><i data-health="slow"></i>高延迟</span>
+          <span><i data-health="offline"></i>离线</span>
+          <span><i data-health="unknown"></i>待探测</span>
+          <span class="art-scale">柱高 = 当前在线（对数刻度）</span>
+        </p>
+        {
+          hottest.length > 0 ? (
+            <ol class="art-top" aria-label="当前最热服务器">
+              {hottest.map((v, i) => (
+                <li>
+                  <span class="art-rank num">{String(i + 1).padStart(2, '0')}</span>
+                  <a href={`/server/${encodeURIComponent(v.slug)}`} class="art-name">
+                    {v.name}
+                  </a>
+                  <span class="num art-players">{fmtInt(v.players)} 人</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p class="art-wait">{rows.length ? '暂无实时在线读数，探针完成一轮后地形会长高。' : '还没有收录服务器，第一批方块等你来放。'}</p>
+          )
+        }
+      </div>
+    </div>
+  </section>
+
+  <section id="servers" class="servers" aria-labelledby="servers-title">
+    <h2 id="servers-title" class="visually-hidden">服务器列表</h2>
+    <Finder state={state} versions={versions} regionCounts={regionCounts} total={rows.length} shown={visible.length} />
+
+    <div class="shell">
+      {
+        rows.length === 0 ? (
+          <div class="empty" data-catalog-empty>
+            <Icon name="pulse" size={28} />
+            <h3>还没有收录的服务器</h3>
+            <p>收录站刚刚启动。如果你是服主，提交后经人工审核即可上线，探针会自动开始记录在线人数。</p>
+            <a href="/submit" class="btn btn-primary">提交服务器</a>
+          </div>
+        ) : (
+          <>
+            <div class="server-grid" data-server-grid>
+              {rows.map((r, i) => (
+                <ServerCard server={r.s} points={r.pts} now={now} facet={r.facet} index={i} hidden={!matches(r.facet, state)} />
+              ))}
+            </div>
+            <div class="empty" data-filter-empty hidden={visible.length > 0}>
+              <Icon name="search" size={26} />
+              <h3>没有符合条件的服务器</h3>
+              <p>试试放宽玩法或版本条件，或切换到「全部」地区。</p>
+              <a href="/" class="btn" data-filter-empty-reset>
+                <Icon name="reset" size={14} />
+                重置筛选
+              </a>
+            </div>
+          </>
+        )
+      }
+    </div>
+  </section>
+
+  <section class="shell pitch" aria-labelledby="pitch-title">
+    <div class="pitch-card">
+      <div>
+        <h2 id="pitch-title">你是服主？</h2>
+        <p>填入地址点一下「立即探测」，图标、彩色 MOTD、版本和在线人数自动带出。审核通过后，走势图从第一笔真实采样开始生长。</p>
+      </div>
+      <a href="/submit" class="btn btn-primary">
+        提交服务器
+        <Icon name="arrow-right" size={15} class="nudge" />
+      </a>
+    </div>
+  </section>
+</Base>
+
+<script>
+  import { initFinder } from '../components/finder.client.ts';
+  initFinder();
+</script>
+
+<style>
+  .hero {
+    display: grid;
+    gap: 2.5rem;
+    align-items: center;
+    padding-block: 2.75rem 2.5rem;
+  }
+  @media (min-width: 1024px) {
+    .hero { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 3rem; padding-block: 3rem 2.5rem; }
+  }
+  .hero-copy { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
+  .hero-eyebrow { display: inline-flex; align-items: center; gap: 0.6rem; letter-spacing: 0.08em; }
+  .hero-title {
+    font-size: clamp(2rem, 1.35rem + 2.9vw, 3.35rem);
+    line-height: 1.15;
+    font-weight: 700;
+    letter-spacing: 0.005em;
+  }
+  .hero-hl { color: var(--pulse); text-shadow: 0 0 36px rgb(79 224 166 / 0.25); }
+  .hero-cta { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.25rem; }
+
+  .readout {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: 0.75rem;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--ink-700);
+    background: linear-gradient(180deg, var(--ink-850), var(--ink-900));
+    box-shadow: var(--hl-top), var(--shadow-panel);
+    overflow: hidden;
+  }
+  .readout-cell { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.85rem 1rem; min-width: 0; }
+  .readout-cell + .readout-cell { border-left: 1px solid var(--ink-750); }
+  .readout dt { font-size: 0.75rem; color: var(--ink-400); }
+  .readout dd {
+    display: flex;
+    flex-direction: column;
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1.15;
+    color: var(--ink-100);
+    letter-spacing: -0.02em;
+  }
+  .readout dd small { font-family: var(--sans); font-size: 0.72rem; font-weight: 400; color: var(--ink-400); letter-spacing: 0; margin-top: 0.2rem; }
+  .readout dd time { font-size: 1.05rem; line-height: 1.6; }
+  .readout-wait { font-size: 0.9rem; font-weight: 500; color: var(--ink-400); line-height: 1.6; }
+  @media (max-width: 519px) {
+    .readout { grid-template-columns: 1fr 1fr; }
+    .readout-cell:last-child { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--ink-750); flex-direction: row; justify-content: space-between; align-items: baseline; }
+    .readout dd { font-size: 1.3rem; }
+  }
+
+  .hero-art { display: flex; flex-direction: column; align-items: center; gap: 1rem; min-width: 0; }
+  .hero-art :global(.vx) { max-width: 27rem; }
+  @media (max-width: 1023px) { .hero-art :global(.vx) { max-width: 22rem; } }
+  .art-legend { display: flex; flex-direction: column; gap: 0.75rem; width: 100%; max-width: 30rem; }
+  .art-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem 0.9rem; font-size: 0.72rem; color: var(--ink-400); }
+  .art-key span { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .art-key i { width: 8px; height: 8px; border-radius: 2px; background: var(--st); }
+  .art-key i[data-health='unknown'] { background: #3a4554; }
+  .art-scale { font-family: var(--mono); font-size: 0.68rem; color: var(--ink-500); }
+  .art-top { display: grid; gap: 1px; border-radius: var(--r-md); overflow: hidden; border: 1px solid var(--ink-750); background: var(--ink-750); }
+  .art-top li { display: flex; align-items: center; gap: 0.7rem; padding: 0.5rem 0.75rem; background: var(--ink-900); font-size: 0.85rem; min-width: 0; }
+  .art-rank { font-size: 0.7rem; color: var(--ink-500); }
+  .art-top li:first-child .art-rank { color: var(--pulse); }
+  .art-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-200); transition: color 150ms; }
+  .art-name:hover { color: var(--ink-100); text-decoration: underline; text-decoration-color: var(--pulse); text-underline-offset: 3px; }
+  .art-players { color: var(--ink-100); font-size: 0.8rem; }
+  .art-wait { font-size: 0.8rem; color: var(--ink-400); text-align: center; }
+
+  .servers { scroll-margin-top: 0; }
+  .server-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 21.5rem), 1fr));
+    gap: 1rem;
+    align-items: stretch;
+  }
+  .servers :global([data-server-card]) { scroll-margin-top: 14rem; }
+
+  .pitch { margin-top: 3.5rem; }
+  .pitch-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem 2rem;
+    padding: 1.5rem;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--ink-700);
+    background:
+      radial-gradient(30rem 12rem at 100% 0%, rgb(79 224 166 / 0.07), transparent 70%),
+      linear-gradient(180deg, var(--ink-850), var(--ink-900));
+    box-shadow: var(--hl-top), var(--shadow-panel);
+  }
+  .pitch-card h2 { font-size: 1.15rem; font-weight: 650; margin-bottom: 0.35rem; }
+  .pitch-card p { max-width: 62ch; font-size: 0.9rem; color: var(--ink-300); }
+</style>

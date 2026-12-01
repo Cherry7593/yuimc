@@ -1,0 +1,215 @@
+---
+/**
+ * Hero "server terrain": an isometric voxel island built from the real catalogue.
+ * One column per approved server (busiest in the centre), height = 1 + ⌈0.6·log2(players + 1)⌉ voxels (max 9),
+ * top face = live state (emerald online · amber slow · coral offline · grey unknown/stale).
+ * The busiest live server gets a beacon beam. Nothing is invented: no servers → an empty plate.
+ * Hooks: [data-voxel-art][data-columns="n"], g[data-voxel][data-slug].
+ */
+import type { Health, VoxelServer } from './status.ts';
+import { fmtInt, hash32 } from './format.ts';
+
+interface Props {
+  servers: VoxelServer[];
+}
+
+const { servers } = Astro.props;
+
+const A = 24; // half tile width
+const B = 12; // half tile height
+const VH = 9; // voxel height
+const SLAB = 16;
+const MAXV = 9;
+const INSET = 0.78; // column footprint vs tile: columns stand apart, readable one by one
+const a = A * INSET;
+const b = B * INSET;
+
+const ranked = [...servers].sort((a, b) => (b.players ?? -1) - (a.players ?? -1) || a.name.localeCompare(b.name, 'zh-CN'));
+const N = Math.min(7, Math.max(4, Math.ceil(Math.sqrt(ranked.length)) + 1));
+const shown = ranked.slice(0, N * N - Math.max(2, N - 1));
+
+// cells ordered centre-out (deterministic tie-break) → busiest server sits in the middle
+const c = (N - 1) / 2;
+const cells: [number, number][] = [];
+for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) cells.push([i, j]);
+cells.sort((p, q) => {
+  const dp = (p[0] - c) ** 2 + (p[1] - c) ** 2;
+  const dq = (q[0] - c) ** 2 + (q[1] - c) ** 2;
+  return dp - dq || (hash32(`${p}`) % 97) - (hash32(`${q}`) % 97);
+});
+
+const live = (h: Health) => h === 'online' || h === 'slow';
+const heightOf = (s: VoxelServer) => (live(s.health) && s.players != null ? Math.min(MAXV, 1 + Math.ceil(Math.log2(s.players + 1) * 0.6)) : 1);
+
+const at = new Map<string, { s: VoxelServer; k: number; rank: number }>();
+shown.forEach((s, rank) => {
+  const [i, j] = cells[rank]!;
+  at.set(`${i},${j}`, { s, k: heightOf(s), rank });
+});
+
+const top = ranked[0] && live(ranked[0].health) && (ranked[0].players ?? 0) > 0 ? ranked[0] : null;
+
+const pt = (x: number, y: number) => `${+x.toFixed(1)},${+y.toFixed(1)}`;
+const iso = (i: number, j: number) => ({ x: (i - j) * A, y: (i + j) * B });
+
+// viewBox
+const maxK = Math.max(1, ...[...at.values()].map((v) => v.k));
+const beam = top ? 56 : 0;
+const minX = -N * A - 6;
+const width = 2 * N * A + 12;
+const minY = -B - maxK * VH - beam - 10;
+const height = 2 * (N - 1) * B + B + SLAB + 14 - minY;
+
+type Poly = { d: string; cls: string };
+interface Column {
+  key: string;
+  slug: string;
+  name: string;
+  players: number | null;
+  health: Health;
+  rank: number;
+  polys: Poly[];
+}
+
+const tiles: Poly[] = [];
+const columns: Column[] = [];
+const order = cells.slice().sort((p, q) => p[0] + p[1] - (q[0] + q[1]) || p[0] - q[0]);
+for (const [i, j] of order) {
+  const { x, y } = iso(i, j);
+  const here = at.get(`${i},${j}`);
+  tiles.push({ d: `M${pt(x, y - B)}L${pt(x + A, y)}L${pt(x, y + B)}L${pt(x - A, y)}Z`, cls: (i + j) % 2 ? 'vx-tile is-alt' : 'vx-tile' });
+  if (!here) continue;
+  const polys: Poly[] = [];
+  for (let z = 0; z < here.k; z++) {
+    const y0 = y - z * VH; // base centre of this voxel
+    const y1 = y0 - VH;
+    const isTop = z === here.k - 1;
+    polys.push({ d: `M${pt(x - a, y0)}L${pt(x, y0 + b)}L${pt(x, y1 + b)}L${pt(x - a, y1)}Z`, cls: 'vx-l' });
+    polys.push({ d: `M${pt(x, y0 + b)}L${pt(x + a, y0)}L${pt(x + a, y1)}L${pt(x, y1 + b)}Z`, cls: 'vx-r' });
+    if (isTop) {
+      // grass-block lip: status colour fringe at the top of both side faces
+      const lip = 2.5;
+      polys.push({ d: `M${pt(x - a, y1)}L${pt(x, y1 + b)}L${pt(x, y1 + b + lip)}L${pt(x - a, y1 + lip)}Z`, cls: 'vx-lip-l' });
+      polys.push({ d: `M${pt(x, y1 + b)}L${pt(x + a, y1)}L${pt(x + a, y1 + lip)}L${pt(x, y1 + b + lip)}Z`, cls: 'vx-lip-r' });
+      polys.push({ d: `M${pt(x, y1 - b)}L${pt(x + a, y1)}L${pt(x, y1 + b)}L${pt(x - a, y1)}Z`, cls: 'vx-top' });
+    }
+  }
+  columns.push({ key: `${i},${j}`, slug: here.s.slug, name: here.s.name, players: here.s.players, health: here.s.health, rank: here.rank, polys });
+}
+
+// floating slab under the plate
+const L = { x: -N * A, y: (N - 1) * B };
+const R = { x: N * A, y: (N - 1) * B };
+const Bt = { x: 0, y: 2 * (N - 1) * B + B };
+const slabL = `M${pt(L.x, L.y)}L${pt(Bt.x, Bt.y)}L${pt(Bt.x, Bt.y + SLAB)}L${pt(L.x, L.y + SLAB)}Z`;
+const slabR = `M${pt(Bt.x, Bt.y)}L${pt(R.x, R.y)}L${pt(R.x, R.y + SLAB)}L${pt(Bt.x, Bt.y + SLAB)}Z`;
+
+// beacon over the busiest live column
+let beacon: { x: number; y: number; ring: string; health: Health } | null = null;
+if (top) {
+  const entry = [...at.entries()].find(([, v]) => v.s.slug === top.slug);
+  if (entry) {
+    const [i, j] = entry[0].split(',').map(Number) as [number, number];
+    const { x, y } = iso(i, j);
+    const yt = y - entry[1].k * VH;
+    beacon = { health: entry[1].s.health, x, y: yt, ring: `M${pt(x, y - B * 1.6)}L${pt(x + A * 1.6, y)}L${pt(x, y + B * 1.6)}L${pt(x - A * 1.6, y)}Z` };
+  }
+}
+
+const label = servers.length
+  ? `服务器地形图：${shown.length} 个已收录服务器，柱高代表当前在线人数（对数刻度），顶面颜色代表实时状态。`
+  : '服务器地形图：暂无收录服务器。';
+const tip = (col: Column) =>
+  `${col.name} · ${col.health === 'online' || col.health === 'slow' ? `在线 ${fmtInt(col.players)} 人` : col.health === 'offline' ? '离线' : '待探测'}`;
+---
+
+<figure class="vx" data-voxel-art data-columns={columns.length} role="img" aria-label={label}>
+  <svg class="vx-svg" viewBox={`${minX} ${minY.toFixed(1)} ${width} ${height.toFixed(1)}`} aria-hidden="true" focusable="false">
+    <ellipse class="vx-shadow" cx="0" cy={(2 * (N - 1) * B + B + SLAB + 6).toFixed(1)} rx={N * A * 0.82} ry={B * 1.1}></ellipse>
+    <path class="vx-slab-l" d={slabL}></path>
+    <path class="vx-slab-r" d={slabR}></path>
+    <g class="vx-tiles">{tiles.map((t) => <path class={t.cls} d={t.d} />)}</g>
+    {beacon && <path class="vx-ring" data-health={beacon.health} d={beacon.ring} />}
+    {beacon && <path class="vx-ring is-late" data-health={beacon.health} d={beacon.ring} />}
+
+    {
+      columns.map((col, n) => (
+        <g class="vx-col" data-voxel data-slug={col.slug} data-health={col.health} style={`--i:${n}`}>
+          <title>{tip(col)}</title>
+          {col.polys.map((p) => (
+            <path class={p.cls} d={p.d} />
+          ))}
+        </g>
+      ))
+    }
+
+    {
+      beacon && (
+        <g class="vx-beacon" data-health={beacon.health}>
+          <defs>
+            <linearGradient id="vx-beam" x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0" class="vx-beam-stop" stop-opacity=".55" />
+              <stop offset="1" class="vx-beam-stop" stop-opacity="0" />
+            </linearGradient>
+            <radialGradient id="vx-glow">
+              <stop offset="0" class="vx-beam-stop" stop-opacity=".35" />
+              <stop offset="1" class="vx-beam-stop" stop-opacity="0" />
+            </radialGradient>
+          </defs>
+          <ellipse cx={beacon.x} cy={beacon.y} rx={a * 1.5} ry={b * 1.5} fill="url(#vx-glow)" />
+          <rect x={beacon.x - 3.5} y={beacon.y - beam - 6} width="7" height={beam + 6} fill="url(#vx-beam)" />
+          <rect class="vx-spark" x={beacon.x - 9} y={beacon.y - 22} width="2.5" height="2.5" />
+          <rect class="vx-spark is-b" x={beacon.x + 7} y={beacon.y - 30} width="2" height="2" />
+          <rect class="vx-spark is-c" x={beacon.x - 2} y={beacon.y - 44} width="2" height="2" />
+        </g>
+      )
+    }
+  </svg>
+</figure>
+
+<style>
+  .vx { position: relative; margin: 0; width: 100%; }
+  .vx-svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .vx-beam-stop { stop-color: var(--beam, var(--pulse)); }
+  .vx-beacon { --beam: var(--st); }
+  .vx-shadow { fill: #000; opacity: 0.55; filter: blur(10px); }
+  .vx-slab-l { fill: #19202a; }
+  .vx-slab-r { fill: #11161d; }
+  .vx-tile { fill: #141a22; stroke: #222b36; stroke-width: 0.8; }
+  .vx-tile.is-alt { fill: #161d26; }
+  .vx-l { fill: #212a35; stroke: rgb(255 255 255 / 0.035); stroke-width: 0.6; }
+  .vx-r { fill: #171e27; stroke: rgb(0 0 0 / 0.25); stroke-width: 0.6; }
+  .vx-top { fill: var(--st); stroke: rgb(255 255 255 / 0.18); stroke-width: 0.6; }
+  .vx-lip-l { fill: color-mix(in srgb, var(--st) 78%, #000); }
+  .vx-lip-r { fill: color-mix(in srgb, var(--st) 58%, #000); }
+  .vx-col[data-health='stale'] .vx-top,
+  .vx-col[data-health='unknown'] .vx-top { fill: #3a4554; }
+  .vx-col[data-health='stale'] :is(.vx-lip-l, .vx-lip-r),
+  .vx-col[data-health='unknown'] :is(.vx-lip-l, .vx-lip-r) { fill: #2b3441; }
+  .vx-col { transition: filter 200ms; }
+  .vx-col:hover { filter: brightness(1.3) drop-shadow(0 0 6px color-mix(in srgb, var(--st) 45%, transparent)); }
+  .vx-ring { fill: none; stroke: var(--st); stroke-opacity: 0.8; stroke-width: 1; opacity: 0; transform-box: fill-box; transform-origin: center; }
+  .vx-spark { fill: var(--st); opacity: 0; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html:not(.vt-nav) .vx-col { animation: vx-rise 640ms var(--ease-out) backwards; animation-delay: calc(120ms + var(--i) * 45ms); }
+    .vx-ring { animation: vx-ping 3.6s var(--ease-out) 900ms infinite; }
+    .vx-ring.is-late { animation-delay: 2.7s; }
+    .vx-spark { animation: vx-spark 3.2s linear infinite; }
+    .vx-spark.is-b { animation-delay: 1.1s; }
+    .vx-spark.is-c { animation-delay: 2.1s; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .vx-ring { opacity: 0.25; }
+  }
+  @keyframes vx-rise { from { opacity: 0; transform: translateY(14px); } }
+  @keyframes vx-ping {
+    0% { opacity: 0.55; transform: scale(0.55); }
+    80%, 100% { opacity: 0; transform: scale(1.35); }
+  }
+  @keyframes vx-spark {
+    0% { opacity: 0; transform: translateY(6px); }
+    20% { opacity: 0.9; }
+    100% { opacity: 0; transform: translateY(-26px); }
+  }
+</style>

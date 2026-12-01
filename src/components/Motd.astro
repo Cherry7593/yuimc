@@ -1,0 +1,17 @@
+---
+/**
+ * Coloured MOTD. Text is escaped by Astro; colours pass the motdColor() whitelist only.
+ * Hook: [data-motd]. Empty → muted placeholder.
+ */
+import { motdColor, normalizeRuns } from './motd.ts';
+
+interface Props {
+  runs: unknown;
+  class?: string;
+}
+const { runs, class: cls } = Astro.props;
+const list = normalizeRuns(runs);
+---
+
+{/* single line on purpose: .motd is white-space: pre-wrap, so template whitespace would render */}
+<p class:list={['motd', cls]} data-motd>{list.length ? list.map((r) => { const color = motdColor(r.color); return <span class:list={[{ b: r.bold, i: r.italic }]} style={color ? `color:${color}` : undefined}>{r.text}</span>; }) : <span class="motd-empty">暂无 MOTD 读数</span>}</p>

@@ -1,0 +1,604 @@
+---
+/**
+ * /admin —— 管理后台。未配置 ADMIN_PASSWORD 时禁用；会话为签名 HttpOnly cookie。
+ * 所有写操作走 /api/admin/*（同源校验 + 会话校验），页面只做展示与调用。
+ */
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import { adminConfigured, isAdmin } from '../lib/auth.ts';
+import { listForAdmin, parseStatusFilter, statusCounts, type AdminStatusFilter } from '../lib/actions.ts';
+import { LOCALES } from '../lib/validation.ts';
+import type { Server, Status } from '../lib/model.ts';
+import { motdColor, normalizeRuns } from '../components/motd.ts';
+import { AUTH_LABEL, EDITION_LABEL, EDITION_SHORT, REGION_LABEL, fmtDateTime, fmtInt, relTime, safeHttpUrl } from '../components/format.ts';
+import { HEALTH_LABEL, health } from '../components/status.ts';
+
+export const prerender = false;
+
+Astro.response.headers.set('cache-control', 'no-store');
+Astro.response.headers.set('x-robots-tag', 'noindex, nofollow');
+Astro.response.headers.set('x-frame-options', 'DENY');
+Astro.response.headers.set('content-security-policy', "frame-ancestors 'none'");
+Astro.response.headers.set('referrer-policy', 'same-origin');
+
+const configured = adminConfigured();
+const authed = configured && isAdmin(Astro.cookies);
+const filter: AdminStatusFilter = parseStatusFilter(Astro.url.searchParams.get('status'));
+const servers: Server[] = authed ? listForAdmin(filter) : [];
+const counts = authed ? statusCounts() : null;
+const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
+const now = Date.now();
+
+const STATUS_LABEL: Record<Status, string> = { pending: '待审核', approved: '已上架', archived: '已归档', rejected: '已拒绝' };
+const STATUS_BADGE: Record<Status, string> = { pending: 'badge-amber', approved: 'badge-pulse', archived: '', rejected: 'badge-coral' };
+const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
+  ? [
+      { key: 'pending', label: '待审核', n: counts.pending },
+      { key: 'approved', label: '已上架', n: counts.approved },
+      { key: 'archived', label: '已归档', n: counts.archived },
+      { key: 'rejected', label: '已拒绝', n: counts.rejected },
+      { key: 'all', label: '全部', n: total },
+    ]
+  : [];
+const LOCALE_LABEL: Record<string, string> = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English', ja: '日本語' };
+---
+
+<Base title={authed ? '收录管理' : '管理员登录'} noindex bare={!authed}>
+  {!configured && (
+    <div class="gate">
+      <section class="module gate-card" aria-labelledby="g-off">
+        <div class="module-head"><span class="module-index">ADM</span><h1 id="g-off" class="module-title">管理后台未启用</h1></div>
+        <div class="module-body">
+          <div class="notice notice-warn">
+            <Icon name="alert" size={16} />
+            <span>服务器没有配置管理员口令，所有管理操作都会被拒绝。请设置环境变量 <code>ADMIN_PASSWORD</code>（至少 8 位），建议同时设置 <code>SESSION_SECRET</code>（至少 32 位）后重启服务。</span>
+          </div>
+          <a href="/" class="btn btn-ghost"><Icon name="arrow-left" size={14} />返回首页</a>
+        </div>
+      </section>
+    </div>
+  )}
+
+  {configured && !authed && (
+    <div class="gate">
+      <form class="module gate-card" data-login novalidate aria-labelledby="g-login">
+        <div class="module-head"><span class="module-index">ADM</span><h1 id="g-login" class="module-title">管理员登录</h1></div>
+        <div class="module-body">
+          <div class="field">
+            <label class="field-label" for="a-pw">管理员口令</label>
+            <input id="a-pw" name="password" type="password" class="input" required autocomplete="current-password" maxlength="1024" aria-describedby="a-err" />
+          </div>
+          <p class="field-error" id="a-err" data-login-error role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary btn-block">登录</button>
+          <noscript><p class="field-hint">登录需要启用 JavaScript。</p></noscript>
+          <p class="field-hint">会话 12 小时后过期。连续输错会被临时限制。</p>
+        </div>
+      </form>
+    </div>
+  )}
+
+  {authed && (
+    <div class="shell page" data-admin>
+      <header class="page-head">
+        <div>
+          <p class="eyebrow">Admin · 控制台</p>
+          <h1>收录管理</h1>
+        </div>
+        <div class="head-actions">
+          <button type="button" class="btn" data-act="probe-all"><Icon name="pulse" size={16} />全量探测</button>
+          <button type="button" class="btn btn-quiet" data-act="logout">退出登录</button>
+        </div>
+      </header>
+
+      <nav class="tabs" aria-label="按状态筛选">
+        {tabs.map((t) => (
+          <a href={`/admin?status=${t.key}`} class="tab" aria-current={filter === t.key ? 'page' : undefined}>
+            {t.label}<span class="num tab-n" data-zero={t.n === 0 ? '' : undefined}>{t.n}</span>
+          </a>
+        ))}
+      </nav>
+
+      <div class="notice" data-flash role="status" hidden><Icon name="info" size={16} /><span data-flash-text></span></div>
+
+      {servers.length === 0 ? (
+        <div class="empty">
+          <h2>这里还没有服务器</h2>
+          <p>{filter === 'pending' ? '没有待审核的投稿，去喝杯茶吧。' : '当前筛选下没有记录。'}</p>
+        </div>
+      ) : (
+        <ol class="list">
+          {servers.map((s, i) => {
+            const h = health(s, now);
+            const runs = normalizeRuns(s.last_motd_json);
+            const web = safeHttpUrl(s.website_url);
+            const kook = safeHttpUrl(s.kook_url);
+            return (
+              <li class="srv" data-id={s.id} data-health={h} id={`s-${s.id}`}>
+                <header class="srv-head">
+                  <span class="unit num" aria-hidden="true">U{String(i + 1).padStart(2, '0')}</span>
+                  <span class="led" title={HEALTH_LABEL[h]}></span>
+                  <div class="srv-title">
+                    <h2>{s.name}</h2>
+                    <p class="num muted">#{s.id} · /{s.slug}</p>
+                  </div>
+                  <div class="srv-badges">
+                    <span class={`badge ${STATUS_BADGE[s.status]}`}>{STATUS_LABEL[s.status]}</span>
+                    {s.featured ? <span class="badge badge-featured"><Icon name="star" size={12} />精选</span> : null}
+                    {s.verified_owner ? <span class="badge badge-verified"><Icon name="shield" size={12} />已验证</span> : null}
+                  </div>
+                </header>
+
+                <div class="srv-body">
+                  <div class="srv-main">
+                    <p class="addr num">{s.address}:{s.port}</p>
+                    <p class="meta">
+                      <span class="tag">{EDITION_LABEL[s.edition] ?? s.edition}</span>
+                      <span class="tag">{REGION_LABEL[s.region] ?? s.region}</span>
+                      <span class="tag">{AUTH_LABEL[s.auth_mode] ?? s.auth_mode}</span>
+                      {s.version_range && <span class="tag tag-mono">{s.version_range}</span>}
+                      {s.tags.map((t) => <span class="tag">#{t}</span>)}
+                    </p>
+                    {s.summary && <p class="summary">{s.summary}</p>}
+                    {s.description && (
+                      <details class="desc"><summary>详细介绍</summary><p>{s.description}</p></details>
+                    )}
+                    <pre class="motd">{runs.length === 0
+                      ? <span class="motd-empty">（暂无 MOTD）</span>
+                      : runs.map((r) => {
+                          const c = motdColor(r.color);
+                          return <span class={[r.bold && 'b', r.italic && 'i'].filter(Boolean).join(' ') || undefined} style={c ? `color:${c}` : undefined}>{r.text}</span>;
+                        })}</pre>
+                  </div>
+                  <dl class="facts">
+                    <div><dt>状态</dt><dd><span class="h-label">{HEALTH_LABEL[h]}</span> · {relTime(s.last_checked_at, now)}</dd></div>
+                    <div><dt>在线</dt><dd class="num">{s.last_online ? `${fmtInt(s.last_players_online)} / ${fmtInt(s.last_players_max)}` : '—'}</dd></div>
+                    <div><dt>延迟</dt><dd class="num">{s.last_online && s.last_latency_ms != null ? `${s.last_latency_ms} ms` : '—'}</dd></div>
+                    <div><dt>版本</dt><dd>{s.last_version ?? '—'}</dd></div>
+                    <div><dt>提交</dt><dd class="num">{fmtDateTime(s.created_at)}</dd></div>
+                    <div><dt>联系</dt><dd>{s.contact || '—'}</dd></div>
+                    <div><dt>链接</dt><dd class="links">
+                      {web && <a class="link" href={web} target="_blank" rel="noopener noreferrer nofollow">官网</a>}
+                      {kook && <a class="link" href={kook} target="_blank" rel="noopener noreferrer nofollow">KOOK</a>}
+                      {s.qq_group && <span class="num">QQ {s.qq_group}</span>}
+                      {!web && !kook && !s.qq_group && '—'}
+                    </dd></div>
+                    <div><dt>来源</dt><dd class="num muted" title="投稿者网络标识（带密钥哈希）">{s.ip_hash ? s.ip_hash.slice(0, 12) : '—'}</dd></div>
+                  </dl>
+                </div>
+
+                {s.review_note && (
+                  <p class="note"><Icon name="info" size={14} /><span><b>审核备注</b>{s.review_note}</span></p>
+                )}
+
+                <footer class="srv-actions">
+                  <div class="grp">
+                    {s.status === 'pending' && <>
+                      <button type="button" class="btn btn-primary btn-sm" data-act="status" data-value="approved"><Icon name="check" size={14} />通过上架</button>
+                      <button type="button" class="btn btn-sm" data-act="approve-featured"><Icon name="star" size={14} />通过并精选</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-act="status" data-value="rejected" data-confirm="确定拒绝这条投稿？">拒绝</button>
+                    </>}
+                    {s.status === 'approved' && <button type="button" class="btn btn-sm" data-act="status" data-value="archived" data-confirm="归档后将从公开列表隐藏，确定？">归档</button>}
+                    {s.status === 'archived' && <button type="button" class="btn btn-sm" data-act="status" data-value="approved">重新上架</button>}
+                    {s.status === 'rejected' && <button type="button" class="btn btn-sm" data-act="status" data-value="pending">改回待审</button>}
+                  </div>
+                  <div class="grp">
+                    <button type="button" class="btn btn-sm btn-ghost" data-act="featured" data-value={s.featured ? '0' : '1'} aria-pressed={s.featured ? 'true' : 'false'}>
+                      <Icon name="star" size={14} />{s.featured ? '取消精选' : '设为精选'}
+                    </button>
+                    <button type="button" class="btn btn-sm btn-ghost" data-act="verified_owner" data-value={s.verified_owner ? '0' : '1'} aria-pressed={s.verified_owner ? 'true' : 'false'}>
+                      <Icon name="shield" size={14} />{s.verified_owner ? '撤销验证' : '标记已验证'}
+                    </button>
+                    <button type="button" class="btn btn-sm btn-ghost" data-act="probe" disabled={s.status === 'rejected' || s.status === 'archived'}
+                      title={s.status === 'rejected' || s.status === 'archived' ? '仅待审核或已上架的服务器可探测' : undefined}>
+                      <Icon name="pulse" size={14} />探测
+                    </button>
+                    {s.status === 'approved' && <a class="btn btn-sm btn-quiet" href={`/server/${s.slug}`} target="_blank" rel="noopener">查看<Icon name="external" size={12} /></a>}
+                  </div>
+                </footer>
+
+                <details class="edit">
+                  <summary><Icon name="sliders" size={14} />编辑资料与审核备注</summary>
+                  <form class="edit-form" data-edit novalidate>
+                    <div class="form-grid cols-2">
+                      <div class="field"><label class="field-label" for={`n-${s.id}`}>名称</label><input id={`n-${s.id}`} class="input" name="name" value={s.name} maxlength="40" /></div>
+                      <div class="field"><label class="field-label" for={`g-${s.id}`}>Slug</label><input id={`g-${s.id}`} class="input input-mono" name="slug" value={s.slug} maxlength="48" spellcheck="false" /></div>
+                      <div class="field"><label class="field-label" for={`a-${s.id}`}>地址</label><input id={`a-${s.id}`} class="input input-mono" name="address" value={s.address} spellcheck="false" /></div>
+                      <div class="field two">
+                        <div class="field"><label class="field-label" for={`p-${s.id}`}>端口</label><input id={`p-${s.id}`} class="input input-mono" name="port" value={String(s.port)} inputmode="numeric" maxlength="5" /></div>
+                        <div class="field"><label class="field-label" for={`e-${s.id}`}>版本</label>
+                          <select id={`e-${s.id}`} class="select" name="edition">
+                            {(['java', 'bedrock', 'crossplay'] as const).map((e) => <option value={e} selected={s.edition === e}>{EDITION_SHORT[e]}</option>)}
+                          </select>
+                        </div>
+                      </div>
+                      <div class="field two">
+                        <div class="field"><label class="field-label" for={`r-${s.id}`}>地区</label>
+                          <select id={`r-${s.id}`} class="select" name="region">
+                            {(['cn', 'global'] as const).map((r) => <option value={r} selected={s.region === r}>{REGION_LABEL[r]}</option>)}
+                          </select>
+                        </div>
+                        <div class="field"><label class="field-label" for={`l-${s.id}`}>语言</label>
+                          <select id={`l-${s.id}`} class="select" name="locale">
+                            {LOCALES.map((l) => <option value={l} selected={s.locale === l}>{LOCALE_LABEL[l] ?? l}</option>)}
+                          </select>
+                        </div>
+                      </div>
+                      <div class="field two">
+                        <div class="field"><label class="field-label" for={`m-${s.id}`}>登录</label>
+                          <select id={`m-${s.id}`} class="select" name="auth_mode">
+                            {(['online', 'littleskin', 'offline'] as const).map((m) => <option value={m} selected={s.auth_mode === m}>{AUTH_LABEL[m]}</option>)}
+                          </select>
+                        </div>
+                        <div class="field"><label class="field-label" for={`v-${s.id}`}>支持版本</label><input id={`v-${s.id}`} class="input input-mono" name="version_range" value={s.version_range} maxlength="40" /></div>
+                      </div>
+                      <div class="field span-2"><label class="field-label" for={`t-${s.id}`}>标签（逗号分隔）</label><input id={`t-${s.id}`} class="input" name="tags" value={s.tags.join('，')} /></div>
+                      <div class="field span-2"><label class="field-label" for={`s-${s.id}-sum`}>简介</label><input id={`s-${s.id}-sum`} class="input" name="summary" value={s.summary} maxlength="80" /></div>
+                      <div class="field span-2"><label class="field-label" for={`d-${s.id}`}>详细介绍</label><textarea id={`d-${s.id}`} class="textarea" name="description" maxlength="2000">{s.description}</textarea></div>
+                      <div class="field"><label class="field-label" for={`w-${s.id}`}>官网</label><input id={`w-${s.id}`} class="input input-mono" name="website_url" value={s.website_url} /></div>
+                      <div class="field"><label class="field-label" for={`k-${s.id}`}>KOOK</label><input id={`k-${s.id}`} class="input input-mono" name="kook_url" value={s.kook_url} /></div>
+                      <div class="field"><label class="field-label" for={`q-${s.id}`}>QQ 群</label><input id={`q-${s.id}`} class="input input-mono" name="qq_group" value={s.qq_group} inputmode="numeric" /></div>
+                      <div class="field"><label class="field-label" for={`c-${s.id}`}>联系方式</label><input id={`c-${s.id}`} class="input" name="contact" value={s.contact} maxlength="100" /></div>
+                      <div class="field span-2"><label class="field-label" for={`rn-${s.id}`}>审核备注<span class="opt">仅管理员可见</span></label><textarea id={`rn-${s.id}`} class="textarea note-input" name="review_note" maxlength="1000" placeholder="例如：已联系服主确认 / 拒绝原因">{s.review_note}</textarea></div>
+                    </div>
+                    <p class="field-error" data-edit-error role="alert" hidden></p>
+                    <div class="edit-actions">
+                      <button type="reset" class="btn btn-quiet btn-sm">还原</button>
+                      <button type="submit" class="btn btn-primary btn-sm">保存修改</button>
+                    </div>
+                  </form>
+                </details>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  )}
+</Base>
+
+<style>
+  .gate { display: grid; place-items: center; min-height: 80dvh; padding: 2rem 1rem; }
+  .gate-card { width: min(100%, 26rem); }
+  .gate-card code { color: var(--ink-100); }
+
+  .page { padding-block: 2rem 1rem; display: grid; gap: 1.25rem; }
+  .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; }
+  .page-head h1 { font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem); font-weight: 700; line-height: 1.25; }
+  .head-actions { display: flex; gap: 0.5rem; }
+
+  .tabs {
+    display: flex;
+    gap: 3px;
+    padding: 3px;
+    overflow-x: auto;
+    border-radius: var(--r-md);
+    border: 1px solid var(--ink-750);
+    background: var(--ink-950);
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.5);
+    scrollbar-width: none;
+    width: fit-content;
+    max-width: 100%;
+  }
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    padding: 0.25rem 0.8rem;
+    border-radius: 7px;
+    font-size: 0.85rem;
+    color: var(--ink-300);
+    white-space: nowrap;
+    transition: background-color 160ms, color 160ms;
+  }
+  .tab:hover { background: var(--ink-850); color: var(--ink-100); }
+  .tab[aria-current='page'] {
+    color: var(--ink-100);
+    background: linear-gradient(180deg, var(--ink-700), var(--ink-750));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 0 0 1px var(--ink-600);
+  }
+  .tab-n {
+    min-width: 1.4rem;
+    padding: 0 0.3rem;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--pulse) 14%, var(--ink-900));
+    color: var(--pulse);
+    font-size: 0.7rem;
+    text-align: center;
+  }
+  .tab-n[data-zero] { background: var(--ink-850); color: var(--ink-500); }
+
+  .list { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
+  .srv {
+    position: relative;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--ink-700);
+    background:
+      linear-gradient(90deg, color-mix(in srgb, var(--st) 7%, transparent), transparent 14rem),
+      linear-gradient(180deg, var(--ink-850), var(--ink-900));
+    box-shadow: var(--hl-top), var(--shadow-panel);
+    overflow: hidden;
+  }
+  /* rack ear: status rail on the left edge */
+  .srv::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: var(--st);
+    opacity: 0.75;
+  }
+  .srv-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    padding: 0.85rem 1rem 0.85rem 1.15rem;
+    border-bottom: 1px solid var(--ink-750);
+  }
+  .unit {
+    font-size: 0.66rem;
+    letter-spacing: 0.06em;
+    color: var(--ink-500);
+    padding: 0.1rem 0.3rem;
+    border: 1px solid var(--ink-750);
+    border-radius: 4px;
+    background: var(--ink-950);
+  }
+  .srv-title { min-width: 0; flex: 1; }
+  .srv-title h2 { font-size: 1rem; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+  .srv-title p { font-size: 0.75rem; }
+  .srv-badges { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+
+  .srv-body { display: grid; gap: 1rem 1.5rem; padding: 1rem 1rem 1rem 1.15rem; }
+  @media (min-width: 960px) { .srv-body { grid-template-columns: minmax(0, 1fr) 20rem; } }
+  .srv-main { display: grid; gap: 0.6rem; min-width: 0; align-content: start; }
+  .addr { font-size: 0.95rem; color: var(--ink-100); overflow-wrap: anywhere; }
+  .meta { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  .summary { color: var(--ink-200); font-size: 0.9rem; }
+  .desc summary { cursor: pointer; font-size: 0.8rem; color: var(--ink-400); width: fit-content; }
+  .desc summary:hover { color: var(--ink-200); }
+  .desc p { margin-top: 0.4rem; white-space: pre-wrap; font-size: 0.85rem; color: var(--ink-300); }
+
+  .facts { display: grid; margin: 0; border-top: 1px solid var(--ink-750); align-content: start; }
+  @media (min-width: 960px) { .facts { border-top: 0; border-left: 1px solid var(--ink-750); padding-left: 1.25rem; } }
+  .facts > div {
+    display: grid;
+    grid-template-columns: 3rem 1fr;
+    gap: 0.75rem;
+    padding: 0.4rem 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink-750) 60%, transparent);
+    font-size: 0.82rem;
+  }
+  .facts > div:last-child { border-bottom: 0; }
+  .facts dt { color: var(--ink-400); }
+  .facts dd { margin: 0; min-width: 0; color: var(--ink-200); overflow-wrap: anywhere; }
+  .h-label { color: var(--st); font-weight: 600; }
+  .links { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+
+  .note {
+    display: flex;
+    gap: 0.5rem;
+    margin: 0 1rem 1rem 1.15rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--r-md);
+    border: 1px dashed color-mix(in srgb, var(--amber) 35%, var(--ink-700));
+    background: color-mix(in srgb, var(--amber) 5%, transparent);
+    font-size: 0.85rem;
+    color: var(--ink-200);
+    white-space: pre-wrap;
+  }
+  .note :global(svg) { flex: none; margin-top: 0.25rem; color: var(--amber); }
+  .note b { margin-right: 0.5rem; color: var(--amber); font-weight: 600; }
+
+  .srv-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem 0.75rem 1.15rem;
+    border-top: 1px solid var(--ink-750);
+    background: rgb(0 0 0 / 0.15);
+  }
+  .grp { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .btn[aria-pressed='true'] { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 40%, var(--ink-700)); }
+
+  .edit { border-top: 1px solid var(--ink-750); }
+  .edit summary {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 2.75rem;
+    padding: 0 1rem 0 1.15rem;
+    cursor: pointer;
+    font-size: 0.85rem;
+    color: var(--ink-300);
+    list-style: none;
+    transition: color 150ms, background-color 150ms;
+  }
+  .edit summary::-webkit-details-marker { display: none; }
+  .edit summary:hover { color: var(--ink-100); background: rgb(255 255 255 / 0.015); }
+  .edit[open] summary { color: var(--ink-100); border-bottom: 1px solid var(--ink-750); }
+  .edit-form { display: grid; gap: 1rem; padding: 1rem 1rem 1.15rem 1.15rem; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+  .note-input { min-height: 4.5rem; }
+  .edit-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .srv[data-flash-ok] { animation: row-ok 900ms var(--ease-out); }
+  }
+  @keyframes row-ok { from { box-shadow: var(--hl-top), 0 0 0 2px color-mix(in srgb, var(--pulse) 55%, transparent); } }
+</style>
+
+<script>
+  type ApiResult = { status: number; data: Record<string, any> };
+
+  async function post(url: string, body: unknown): Promise<ApiResult> {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, data: await res.json().catch(() => ({})) };
+    } catch {
+      return { status: 0, data: {} };
+    }
+  }
+
+  function message(r: ApiResult): string {
+    const e = r.data?.error;
+    const map: Record<string, string> = {
+      unauthorized: '登录已过期，请重新登录。',
+      admin_disabled: '管理后台未启用（未配置 ADMIN_PASSWORD）。',
+      forbidden_origin: '请求来源校验失败，请刷新页面。',
+      invalid_credentials: '口令不正确。',
+      rate_limited: `尝试太频繁，请 ${r.data?.retryAfter ?? 60} 秒后再试。`,
+      busy: '系统繁忙，请稍后再试。',
+      not_found: '记录不存在，可能已被删除。',
+      slug_taken: 'Slug 已被其他服务器使用。',
+      duplicate: '已有相同地址 / 端口 / 版本的服务器。',
+      probe_failed: '探测失败。',
+      probe_partial_failure: '部分服务器探测失败，其余已更新。',
+    };
+    if (e === 'invalid_input') {
+      const f = Object.entries(r.data.fields ?? {}).map(([k, v]) => `${k}: ${v}`).join('，');
+      return `字段校验失败：${f}`;
+    }
+    return map[e] ?? (r.status === 0 ? '网络错误，请重试。' : `请求失败（${r.status}）。`);
+  }
+
+  const live = document.querySelector<HTMLElement>('[data-live-region]');
+  const announce = (m: string) => { if (live) live.textContent = m; };
+  function busy(btn: HTMLButtonElement | null, on: boolean) {
+    if (!btn) return;
+    btn.toggleAttribute('disabled', on);
+    btn.setAttribute('aria-busy', String(on));
+  }
+
+  // ------------------------------------------------ login
+  const login = document.querySelector<HTMLFormElement>('[data-login]');
+  login?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = login.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const err = login.querySelector<HTMLElement>('[data-login-error]')!;
+    const pw = login.querySelector<HTMLInputElement>('input[name="password"]')!;
+    err.hidden = true;
+    if (!pw.value) { err.textContent = '请输入口令。'; err.hidden = false; pw.focus(); return; }
+    busy(btn, true);
+    const r = await post('/api/admin/login', { password: pw.value });
+    busy(btn, false);
+    if (r.status === 200 && r.data.ok) { location.reload(); return; }
+    err.textContent = message(r);
+    err.hidden = false;
+    pw.select();
+  });
+
+  // ------------------------------------------------ dashboard
+  const root = document.querySelector<HTMLElement>('[data-admin]');
+  if (root) {
+    const flash = root.querySelector<HTMLElement>('[data-flash]')!;
+    const flashText = root.querySelector<HTMLElement>('[data-flash-text]')!;
+    const show = (msg: string, kind: 'ok' | 'error' | 'info' = 'info') => {
+      flash.className = `notice ${kind === 'ok' ? 'notice-ok' : kind === 'error' ? 'notice-error' : ''}`;
+      flashText.textContent = msg;
+      flash.hidden = false;
+      announce(msg);
+    };
+    // 成功后整页刷新以拿到服务端最新状态；刷新前记下提示与锚点。
+    const reloadWith = (msg: string, id?: string) => {
+      sessionStorage.setItem('admin-flash', JSON.stringify({ msg, id }));
+      location.reload();
+    };
+    const saved = sessionStorage.getItem('admin-flash');
+    if (saved) {
+      sessionStorage.removeItem('admin-flash');
+      try {
+        const { msg, id } = JSON.parse(saved);
+        show(String(msg), 'ok');
+        const row = id ? document.getElementById(`s-${id}`) : null;
+        if (row) { row.toggleAttribute('data-flash-ok', true); }
+      } catch { /* ignore */ }
+    }
+
+    root.addEventListener('click', async (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
+      if (!btn || btn.disabled) return;
+      const act = btn.dataset.act!;
+      if (btn.dataset.confirm && !confirm(btn.dataset.confirm)) return;
+
+      if (act === 'logout') {
+        busy(btn, true);
+        await post('/api/admin/logout', {});
+        location.reload();
+        return;
+      }
+      if (act === 'probe-all') {
+        busy(btn, true);
+        show('正在探测全部已上架服务器……');
+        const r = await post('/api/admin/probe', {});
+        busy(btn, false);
+        if (r.status === 202) return show('探测仍在后台进行，稍后刷新查看结果。');
+        if (r.status !== 200) return show(message(r), 'error');
+        return reloadWith(`全量探测完成，写入 ${r.data.written} 条样本。`);
+      }
+
+      const row = btn.closest<HTMLElement>('[data-id]');
+      const id = Number(row?.dataset.id);
+      if (!id) return;
+      busy(btn, true);
+      let r: ApiResult;
+      if (act === 'probe') {
+        r = await post('/api/admin/probe', { id });
+        busy(btn, false);
+        if (r.status !== 200) return show(message(r), 'error');
+        const s = r.data.server;
+        const state = s?.last_online ? `在线 ${s.last_players_online ?? 0}/${s.last_players_max ?? 0}` : '离线';
+        return reloadWith(r.data.written ? `#${id} 探测完成：${state}` : `#${id} 本次未写入样本（可能有探测正在进行）`, String(id));
+      }
+      const value = btn.dataset.value!;
+      const patch = act === 'approve-featured' ? { status: 'approved', featured: 1 }
+        : act === 'status' ? { status: value } : { [act]: Number(value) };
+      r = await post('/api/admin/servers', { id, patch });
+      busy(btn, false);
+      if (r.status !== 200) return show(message(r), 'error');
+      reloadWith(`#${id} 已更新`, String(id));
+    });
+
+    // 编辑：只提交改动过的字段；地址/端口/版本任一改动则三者一起提交。
+    root.querySelectorAll<HTMLFormElement>('form[data-edit]').forEach((form) => {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const row = form.closest<HTMLElement>('[data-id]');
+        const id = Number(row?.dataset.id);
+        const err = form.querySelector<HTMLElement>('[data-edit-error]')!;
+        err.hidden = true;
+        const patch: Record<string, unknown> = {};
+        const controls = [...form.elements].filter(
+          (el): el is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
+            (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) && !!el.name,
+        );
+        const changed = (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) =>
+          el instanceof HTMLSelectElement
+            ? [...el.options].some((o) => o.selected !== o.defaultSelected)
+            : el.value !== el.defaultValue;
+        const target = ['address', 'port', 'edition'];
+        const targetChanged = controls.some((el) => target.includes(el.name) && changed(el));
+        for (const el of controls) {
+          if (!(changed(el) || (targetChanged && target.includes(el.name)))) continue;
+          if (el.name === 'port') patch.port = Number(el.value);
+          else if (el.name === 'tags') patch.tags = el.value.split(/[,，、\s]+/).filter(Boolean);
+          else patch[el.name] = el.value;
+        }
+        if (Object.keys(patch).length === 0) { err.textContent = '没有改动。'; err.hidden = false; return; }
+        const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+        busy(btn, true);
+        const r = await post('/api/admin/servers', { id, patch });
+        busy(btn, false);
+        if (r.status !== 200) { err.textContent = message(r); err.hidden = false; return; }
+        reloadWith(`#${id} 资料已保存`, String(id));
+      });
+    });
+  }
+</script>

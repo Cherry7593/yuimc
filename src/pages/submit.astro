@@ -1,0 +1,821 @@
+---
+/**
+ * /submit —— 无需登录的收录申请：探测预览（彩色 MOTD，安全 DOM 渲染）→ 填写资料 → 可选服主验证 → 回执。
+ * 所有判定都在服务端重做（/api/probe、/api/submit），前端只负责展示。
+ */
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import { AUTH_HINT, AUTH_LABEL, EDITION_LABEL } from '../components/format.ts';
+
+const editions = ['java', 'bedrock', 'crossplay'] as const;
+const authModes = ['online', 'littleskin', 'offline'] as const;
+const locales = [
+  ['zh-CN', '简体中文'],
+  ['zh-TW', '繁體中文'],
+  ['en', 'English'],
+  ['ja', '日本語'],
+] as const;
+---
+
+<Base title="提交服务器" description="把你的 Minecraft 服务器提交到目录：实时探测预览 MOTD 与在线人数，可选验证服主身份，人工审核后上架。">
+  <div class="shell page">
+    <header class="page-head">
+      <p class="eyebrow">Submit · 收录申请</p>
+      <h1>提交你的服务器</h1>
+      <p class="lede">
+        先输入地址预览探测结果，再填写资料。无需注册账号，离线也可以提交人工审核；
+        完成服主验证的服务器会带上 <span class="badge badge-verified"><Icon name="shield" size={12} />已验证</span> 标记。
+      </p>
+      <ol class="steps" aria-label="提交步骤">
+        <li data-step="probe"><span class="num">01</span>探测</li>
+        <li data-step="info"><span class="num">02</span>资料</li>
+        <li data-step="verify"><span class="num">03</span>验证<small>可选</small></li>
+        <li data-step="receipt"><span class="num">04</span>回执</li>
+      </ol>
+    </header>
+
+    <noscript>
+      <div class="notice notice-warn">
+        <strong>需要启用 JavaScript。</strong>提交页需要在浏览器里实时探测服务器状态，请开启 JavaScript 后刷新。
+      </div>
+    </noscript>
+
+    <form class="layout" id="submit-form" novalidate data-requires-js>
+      <!-- 01 探测 -->
+      <section class="module probe" aria-labelledby="m-probe">
+        <div class="module-head">
+          <span class="module-index">01</span>
+          <h2 id="m-probe">探测服务器</h2>
+        </div>
+        <div class="module-body">
+          <fieldset class="field">
+            <legend class="field-label">版本</legend>
+            <div class="seg" role="radiogroup">
+              {editions.map((e, i) => (
+                <label>
+                  <input type="radio" name="edition" value={e} checked={i === 0} />
+                  <span>{EDITION_LABEL[e]}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <div class="addr-row">
+            <div class="field grow">
+              <label class="field-label" for="f-address">服务器地址<span class="req" aria-hidden="true">*</span></label>
+              <input id="f-address" name="address" class="input input-mono" required maxlength="260"
+                autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"
+                placeholder="play.example.com" aria-describedby="e-address h-address" />
+            </div>
+            <div class="field port">
+              <label class="field-label" for="f-port">端口</label>
+              <input id="f-port" name="port" class="input input-mono" inputmode="numeric" maxlength="5"
+                autocomplete="off" placeholder="25565" aria-describedby="e-port" />
+            </div>
+          </div>
+          <p class="field-hint" id="h-address">
+            支持域名或公网 IPv4；Java 版会自动解析 SRV 记录。默认只支持标准端口（Java 25565 / 基岩 19132）。
+          </p>
+          <p class="field-error" id="e-address" data-error-for="address" hidden></p>
+          <p class="field-error" id="e-port" data-error-for="port" hidden></p>
+
+          <button type="button" class="btn btn-primary btn-block" data-action="probe">
+            <Icon name="pulse" size={16} />
+            <span>探测状态</span>
+          </button>
+
+          <div class="preview" data-preview data-state="idle" aria-live="polite">
+            <div class="preview-idle">
+              <span class="pixel-ph" aria-hidden="true"></span>
+              <p>输入地址后点「探测状态」，这里会显示服务器实时的 MOTD、人数和版本。</p>
+            </div>
+            <div class="preview-live">
+              <div class="pv-head">
+                <span class="pv-icon" data-pv-icon-wrap>
+                  <img data-pv-icon alt="" width="64" height="64" hidden />
+                </span>
+                <div class="pv-title">
+                  <p class="pv-status"><span class="led" data-pv-led></span><span data-pv-status>—</span></p>
+                  <p class="pv-addr num" data-pv-addr></p>
+                </div>
+              </div>
+              <pre class="motd" data-pv-motd></pre>
+              <dl class="pv-stats">
+                <div class="stat"><dt class="stat-label">在线人数</dt><dd class="stat-value" data-pv-players>—</dd></div>
+                <div class="stat"><dt class="stat-label">延迟</dt><dd class="stat-value" data-pv-latency>—</dd></div>
+                <div class="stat span"><dt class="stat-label">版本</dt><dd class="stat-value pv-version" data-pv-version>—</dd></div>
+              </dl>
+              <p class="pv-stale" data-pv-stale hidden>
+                <Icon name="info" size={14} /> 地址、端口或版本已修改，请重新探测。
+              </p>
+            </div>
+            <div class="preview-error notice notice-error" role="alert">
+              <Icon name="alert" size={16} />
+              <span data-pv-error></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="col">
+        <!-- 02 资料 -->
+        <section class="module" aria-labelledby="m-info">
+          <div class="module-head">
+            <span class="module-index">02</span>
+            <h2 id="m-info">服务器资料</h2>
+          </div>
+          <div class="module-body">
+            <div class="form-grid cols-2">
+              <div class="field">
+                <label class="field-label" for="f-name">服务器名称<span class="req" aria-hidden="true">*</span></label>
+                <input id="f-name" name="name" class="input" required minlength="2" maxlength="40" placeholder="例如：桃花源生存" aria-describedby="e-name" />
+                <p class="field-error" id="e-name" data-error-for="name" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field-label" for="f-version">支持版本<span class="opt">可选</span></label>
+                <input id="f-version" name="version_range" class="input input-mono" maxlength="40" placeholder="1.20.1 – 1.21.4" aria-describedby="e-version_range" />
+                <p class="field-error" id="e-version_range" data-error-for="version_range" hidden></p>
+              </div>
+              <div class="field span-2">
+                <label class="field-label" for="f-summary">一句话简介<span class="req" aria-hidden="true">*</span></label>
+                <input id="f-summary" name="summary" class="input" required minlength="4" maxlength="80"
+                  placeholder="纯净生存，长期稳定，不删档" aria-describedby="h-summary e-summary" data-count="80" />
+                <p class="field-hint" id="h-summary">显示在列表卡片上，4–80 字。<span class="counter num" data-counter-for="summary"></span></p>
+                <p class="field-error" id="e-summary" data-error-for="summary" hidden></p>
+              </div>
+              <div class="field span-2">
+                <label class="field-label" for="f-tags">标签<span class="opt">可选 · 最多 8 个</span></label>
+                <input id="f-tags" name="tags" class="input" maxlength="200" placeholder="生存，纯净，空岛" aria-describedby="h-tags e-tags" />
+                <p class="field-hint" id="h-tags">用逗号或空格分隔，每个不超过 12 字。</p>
+                <p class="field-error" id="e-tags" data-error-for="tags" hidden></p>
+              </div>
+              <fieldset class="field">
+                <legend class="field-label">地区</legend>
+                <div class="seg" role="radiogroup">
+                  <label><input type="radio" name="region" value="cn" checked /><span>国服</span></label>
+                  <label><input type="radio" name="region" value="global" /><span>国际服</span></label>
+                </div>
+              </fieldset>
+              <div class="field">
+                <label class="field-label" for="f-auth">登录方式</label>
+                <select id="f-auth" name="auth_mode" class="select" aria-describedby="h-auth">
+                  {authModes.map((m) => <option value={m}>{AUTH_LABEL[m]}</option>)}
+                </select>
+                <p class="field-hint" id="h-auth" data-auth-hint>{AUTH_HINT.online}</p>
+              </div>
+              <div class="field">
+                <label class="field-label" for="f-locale">主要语言</label>
+                <select id="f-locale" name="locale" class="select">
+                  {locales.map(([v, l]) => <option value={v}>{l}</option>)}
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="f-contact">联系方式<span class="opt">仅管理员可见</span></label>
+                <input id="f-contact" name="contact" class="input" maxlength="100" placeholder="QQ / 邮箱，审核有疑问时联系你" aria-describedby="e-contact" />
+                <p class="field-error" id="e-contact" data-error-for="contact" hidden></p>
+              </div>
+              <div class="field span-2">
+                <label class="field-label" for="f-desc">详细介绍<span class="opt">可选</span></label>
+                <textarea id="f-desc" name="description" class="textarea" maxlength="2000" rows="6"
+                  placeholder="玩法特色、规则、活动……" aria-describedby="h-desc e-description" data-count="2000"></textarea>
+                <p class="field-hint" id="h-desc">纯文本，最多 2000 字。<span class="counter num" data-counter-for="description"></span></p>
+                <p class="field-error" id="e-description" data-error-for="description" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field-label" for="f-web">官网<span class="opt">可选</span></label>
+                <input id="f-web" name="website_url" class="input input-mono" type="url" maxlength="200" placeholder="https://" aria-describedby="e-website_url" />
+                <p class="field-error" id="e-website_url" data-error-for="website_url" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field-label" for="f-qq">QQ 群号<span class="opt">可选</span></label>
+                <input id="f-qq" name="qq_group" class="input input-mono" inputmode="numeric" maxlength="12" placeholder="123456789" aria-describedby="e-qq_group" />
+                <p class="field-error" id="e-qq_group" data-error-for="qq_group" hidden></p>
+              </div>
+              <div class="field span-2">
+                <label class="field-label" for="f-kook">KOOK 邀请链接<span class="opt">可选</span></label>
+                <input id="f-kook" name="kook_url" class="input input-mono" type="url" maxlength="200" placeholder="https://kook.top/xxxxxx" aria-describedby="e-kook_url" />
+                <p class="field-error" id="e-kook_url" data-error-for="kook_url" hidden></p>
+              </div>
+            </div>
+            <!-- 蜜罐：真人看不见也不会填写 -->
+            <div class="hp" aria-hidden="true">
+              <label>请留空 <input name="hp" tabindex="-1" autocomplete="off" /></label>
+            </div>
+          </div>
+        </section>
+
+        <!-- 03 验证 -->
+        <section class="module" aria-labelledby="m-verify">
+          <div class="module-head">
+            <span class="module-index">03</span>
+            <h2 id="m-verify">服主验证</h2>
+            <span class="badge">可选</span>
+          </div>
+          <div class="module-body">
+            <p class="muted small">
+              证明你能管理这台服务器：获取一个验证口令，把它加进服务器 MOTD（任意位置），保存并重载后勾选下面的选项提交。
+              服务端会在提交时重新探测并核对口令，通过后即可恢复原来的 MOTD。
+            </p>
+            <div class="verify-row">
+              <button type="button" class="btn" data-action="challenge">
+                <Icon name="shield" size={16} />
+                <span>获取验证口令</span>
+              </button>
+              <p class="field-hint">口令 30 分钟内有效，只对当前地址、端口、版本和你的网络有效。</p>
+            </div>
+            <div class="token" data-token hidden>
+              <div class="token-well well">
+                <code class="token-code" data-token-code></code>
+                <button type="button" class="btn btn-sm btn-ghost" data-action="copy-token">
+                  <Icon name="copy" size={14} class="ic-idle" /><Icon name="check" size={14} class="ic-ok" />
+                  <span class="lbl-idle">复制</span><span class="lbl-ok">已复制</span>
+                </button>
+              </div>
+              <button type="button" class="btn btn-sm" data-action="check-token">检测 MOTD 口令</button>
+              <p class="field-hint" data-check-result role="status"></p>
+              <p class="field-hint">有效期至 <span class="num" data-token-exp></span>。例：<code>§a欢迎来到桃花源 §7<span data-token-example></span></code></p>
+            </div>
+            <label class="check">
+              <input type="checkbox" name="verify" disabled data-verify />
+              <span>我已把口令放进 MOTD，提交时进行验证</span>
+            </label>
+          </div>
+        </section>
+
+        <div class="submit-bar">
+          <div class="notice notice-error" data-form-error role="alert" hidden>
+            <Icon name="alert" size={16} />
+            <span data-form-error-text></span>
+          </div>
+          <div class="submit-row">
+            <p class="field-hint">提交即表示你有权推荐该服务器。联系方式与网络标识（哈希）仅用于审核与防滥用。</p>
+            <button type="submit" class="btn btn-primary btn-lg" data-action="submit">
+              <span>提交审核</span>
+              <Icon name="arrow-right" size={16} class="nudge" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </form>
+
+    <!-- 04 回执 -->
+    <section class="receipt module" data-receipt tabindex="-1" aria-labelledby="m-receipt" hidden>
+      <div class="module-head">
+        <span class="module-index">04</span>
+        <h2 id="m-receipt">提交回执</h2>
+        <span class="badge badge-amber">待审核</span>
+        <span class="badge badge-verified" data-rc-verified hidden><Icon name="shield" size={12} />已验证服主</span>
+      </div>
+      <div class="module-body">
+        <div class="rc-hero">
+          <span class="rc-check" aria-hidden="true"><Icon name="check" size={22} /></span>
+          <div>
+            <p class="rc-title">已收到，感谢提交！</p>
+            <p class="muted small">审核通过后即可在目录中找到这台服务器，在线曲线将随真实采样逐步积累。</p>
+          </div>
+        </div>
+        <dl class="spec-list">
+          <div><dt>回执编号</dt><dd class="num rc-code" data-rc-code></dd></div>
+          <div><dt>服务器</dt><dd data-rc-name></dd></div>
+          <div><dt>地址</dt><dd class="num" data-rc-addr></dd></div>
+          <div><dt>版本</dt><dd data-rc-edition></dd></div>
+          <div><dt>提交时间</dt><dd class="num" data-rc-time></dd></div>
+        </dl>
+        <p class="field-hint">请保存回执编号；如需修改资料或催审，联系管理员时提供该编号。</p>
+        <div><a href="/submit" class="btn btn-ghost"><Icon name="plus" size={14} />再提交一个</a></div>
+      </div>
+    </section>
+  </div>
+</Base>
+
+<style>
+  .page { padding-block: 2.5rem 1rem; }
+  .page-head { display: grid; gap: 0.75rem; margin-bottom: 2rem; }
+  .page-head h1 { font-size: clamp(1.75rem, 1.2rem + 2vw, 2.4rem); line-height: 1.25; font-weight: 700; }
+  .page-head .badge { vertical-align: 0.1em; }
+
+  .steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.5rem;
+    padding: 0;
+    list-style: none;
+  }
+  .steps li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2rem;
+    padding: 0.2rem 0.75rem 0.2rem 0.3rem;
+    border-radius: 7px;
+    border: 1px solid var(--ink-750);
+    background: rgb(255 255 255 / 0.015);
+    font-size: 0.82rem;
+    color: var(--ink-400);
+    transition: color 200ms, border-color 200ms, background-color 200ms;
+  }
+  .steps .num {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.6rem;
+    height: 1.4rem;
+    border-radius: 4px;
+    background: var(--ink-850);
+    font-size: 0.68rem;
+    color: var(--ink-400);
+  }
+  .steps small { font-size: 0.7rem; color: var(--ink-500); }
+  .steps li[data-done] { color: var(--ink-200); }
+  .steps li[data-done] .num { background: color-mix(in srgb, var(--pulse) 18%, var(--ink-900)); color: var(--pulse); }
+  .steps li[data-current] {
+    color: var(--ink-100);
+    border-color: color-mix(in srgb, var(--pulse) 45%, var(--ink-700));
+    background: color-mix(in srgb, var(--pulse) 6%, transparent);
+  }
+
+  .layout { display: grid; gap: 1.25rem; align-items: start; }
+  .col { display: grid; gap: 1.25rem; min-width: 0; }
+  @media (min-width: 1024px) {
+    .layout { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+    .probe { position: sticky; top: calc(var(--header-h) + 1rem); }
+  }
+
+  fieldset.field { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .addr-row { display: flex; gap: 0.75rem; }
+  .addr-row .grow { flex: 1; }
+  .addr-row .port { width: 6.5rem; flex: none; }
+  .small { font-size: 0.875rem; }
+
+  /* ---------- preview */
+  .preview { min-height: 12rem; }
+  .preview > * { display: none; }
+  .preview[data-state='idle'] .preview-idle,
+  .preview[data-state='loading'] .preview-idle,
+  .preview[data-state='live'] .preview-live,
+  .preview[data-state='error'] .preview-error { display: flex; }
+  .preview-idle {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    min-height: 12rem;
+    padding: 1.5rem;
+    border-radius: var(--r-md);
+    border: 1px dashed var(--ink-700);
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--ink-400);
+  }
+  .preview[data-state='loading'] .preview-idle p { visibility: hidden; }
+  .pixel-ph {
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 4px;
+    background:
+      linear-gradient(90deg, var(--ink-750) 50%, var(--ink-800) 50%) 0 0 / 10px 10px,
+      var(--ink-800);
+    box-shadow: inset 0 0 0 1px var(--ink-700);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .preview[data-state='loading'] .pixel-ph { animation: ph-pulse 900ms var(--ease-in-out) infinite alternate; }
+  }
+  @keyframes ph-pulse { to { opacity: 0.35; transform: scale(0.92); } }
+
+  .preview-live {
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 1rem;
+    border-radius: var(--r-md);
+    border: 1px solid var(--ink-750);
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.015), transparent), var(--ink-900);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .preview[data-state='live'] .preview-live { animation: pv-in 260ms var(--ease-out); }
+  }
+  @keyframes pv-in { from { opacity: 0; transform: translateY(6px); } }
+  .pv-head { display: flex; align-items: center; gap: 0.85rem; min-width: 0; }
+  .pv-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    border-radius: 8px;
+    overflow: hidden;
+    background: linear-gradient(135deg, var(--ink-750), var(--ink-850));
+    box-shadow: inset 0 0 0 1px var(--ink-700);
+  }
+  .pv-icon img { width: 64px; height: 64px; image-rendering: pixelated; }
+  .pv-title { min-width: 0; display: grid; gap: 0.15rem; }
+  .pv-status { display: flex; align-items: center; gap: 0.55rem; font-weight: 600; color: var(--ink-100); }
+  .pv-addr { font-size: 0.8rem; color: var(--ink-400); overflow-wrap: anywhere; }
+  .pv-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1rem; margin: 0; }
+  .pv-stats dd { margin: 0; }
+  .pv-stats .span { grid-column: 1 / -1; }
+  .pv-version { font-size: 0.95rem; }
+  .pv-stale { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: var(--amber); }
+  .preview[data-stale] .preview-live { opacity: 0.6; }
+
+  /* ---------- verify */
+  .verify-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+  .token { display: grid; gap: 0.5rem; }
+  .token-well { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 0.9rem; }
+  .token-code {
+    font-size: clamp(1.1rem, 0.9rem + 1vw, 1.45rem);
+    font-weight: 650;
+    letter-spacing: 0.12em;
+    color: var(--pulse);
+    text-shadow: 0 0 18px rgb(79 224 166 / 0.35);
+    user-select: all;
+  }
+
+  .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+
+  .submit-bar { display: grid; gap: 0.75rem; }
+  .submit-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.25rem;
+    padding: 1rem 1.25rem;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--ink-700);
+    background: linear-gradient(180deg, var(--ink-850), var(--ink-900));
+    box-shadow: var(--hl-top), var(--shadow-panel);
+  }
+  .submit-row .field-hint { max-width: 44ch; }
+  .counter:not(:empty)::before { content: '· '; }
+  .counter[data-over] { color: var(--coral); }
+
+  /* ---------- receipt */
+  .receipt { max-width: 40rem; margin-inline: auto; }
+  .receipt:focus { outline: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .receipt:not([hidden]) { animation: pv-in 320ms var(--ease-out); }
+  }
+  .rc-hero { display: flex; align-items: center; gap: 1rem; }
+  .rc-check {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 10px;
+    color: var(--pulse);
+    border: 1px solid color-mix(in srgb, var(--pulse) 45%, transparent);
+    background: color-mix(in srgb, var(--pulse) 10%, var(--ink-900));
+    box-shadow: 0 0 24px -6px rgb(79 224 166 / 0.55);
+  }
+  .rc-title { font-size: 1.1rem; font-weight: 650; color: var(--ink-100); }
+  .rc-code { font-size: 1.05rem; color: var(--pulse); letter-spacing: 0.06em; }
+</style>
+
+<script>
+  import { motdColor } from '../components/motd.ts';
+  import { AUTH_HINT, EDITION_LABEL, fmtDateTime } from '../components/format.ts';
+
+  type Run = { text: string; color?: string; bold?: boolean; italic?: boolean };
+  type Reading = {
+    online: boolean; playersOnline: number | null; playersMax: number | null; latencyMs: number | null;
+    version: string | null; motd: Run[]; icon: string | null;
+  };
+  type ApiResult = { status: number; data: Record<string, any> };
+
+  const form = document.querySelector<HTMLFormElement>('#submit-form');
+  if (form) init(form);
+
+  function init(form: HTMLFormElement) {
+    const $ = <T extends Element>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel)!;
+    const preview = $<HTMLElement>('[data-preview]');
+    const verifyBox = $<HTMLInputElement>('[data-verify]');
+    const tokenBox = $<HTMLElement>('[data-token]');
+    const formError = $<HTMLElement>('[data-form-error]');
+    const live = document.querySelector<HTMLElement>('[data-live-region]');
+    const steps = (name: string) => document.querySelector<HTMLElement>(`.steps [data-step="${name}"]`);
+
+    let probedKey: string | null = null; // 最近一次在线探测对应的目标
+    let challengeKey: string | null = null;
+    let busy = false;
+
+    const announce = (msg: string) => { if (live) live.textContent = msg; };
+    const DEFAULT_PORT: Record<string, string> = { java: '25565', bedrock: '19132', crossplay: '25565' };
+    const edition = () => (form.querySelector<HTMLInputElement>('input[name="edition"]:checked')?.value ?? 'java');
+    const val = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value.trim() ?? '';
+    const targetKey = () => `${val('address').toLowerCase()}|${val('port') || DEFAULT_PORT[edition()]}|${edition()}`;
+    function targetBody(): Record<string, unknown> {
+      const port = val('port');
+      return { address: val('address'), edition: edition(), ...(port ? { port: Number(port) } : {}) };
+    }
+
+    // ------------------------------------------------ messages
+    const FIELD_MSG: Record<string, string> = {
+      required: '必填', too_short: '内容太短', too_long: '内容太长', invalid: '格式不正确',
+      too_many: '最多 8 个标签', conflict: '地址里的端口与端口栏不一致', not_allowed: '不允许的值',
+    };
+    const FIELD_OVERRIDE: Record<string, string> = {
+      'address:not_allowed': '仅支持公网域名或公网 IPv4 地址',
+      'address:invalid': '请输入有效的域名或 IPv4 地址，例如 play.example.com',
+      'port:not_allowed': '不支持该端口：Java 默认 25565，基岩 19132。其他端口请联系管理员开通',
+      'port:invalid': '端口应为 1–65535 的数字',
+      'name:too_short': '名称至少 2 个字',
+      'summary:too_short': '简介至少 4 个字',
+      'tags:too_long': '每个标签不超过 12 个字',
+      'qq_group:invalid': 'QQ 群号应为 5–12 位数字',
+      'kook_url:invalid': '请填写 kook.top 的邀请链接',
+      'website_url:invalid': '请填写 http(s) 开头的公网网址',
+    };
+    function apiMessage(d: Record<string, any>): string {
+      switch (d?.error) {
+        case 'forbidden_origin': return '请求来源校验失败，请刷新页面后重试。';
+        case 'rate_limited': return `操作太频繁，请 ${d.retryAfter ?? 60} 秒后再试。`;
+        case 'busy': return '探测服务繁忙，请稍后再试。';
+        case 'invalid_input': return '有字段需要修改，请检查标红的项目。';
+        case 'target_not_allowed': return '该地址或端口不允许探测：仅支持公网域名 / IPv4 与标准端口。';
+        case 'probe_timeout': return '探测超时，请稍后重试。';
+        case 'server_offline': return '提交时服务器未响应，无法核对口令。可取消服主验证，转人工审核。';
+        case 'duplicate': return '这台服务器已被收录或正在审核中。';
+        case 'too_many_pending': return '你已有多个待审核的投稿，请等审核后再提交。';
+        case 'body_too_large': return '内容过长，请精简后再提交。';
+        case 'verification_failed':
+          return d.reason === 'token_not_found'
+            ? '没有在 MOTD 中找到验证口令。请确认已保存并重载服务器，或取消勾选验证后提交。'
+            : d.reason === 'challenge_mismatch'
+              ? '验证口令与当前地址 / 端口 / 版本或你的网络不匹配，请重新获取口令。'
+              : '验证口令已过期或不存在，请重新获取。';
+        default: return '请求失败，请检查网络后重试。';
+      }
+    }
+
+    function clearErrors() {
+      form.querySelectorAll<HTMLElement>('[data-error-for]').forEach((el) => { el.hidden = true; el.textContent = ''; });
+      form.querySelectorAll('[aria-invalid="true"]').forEach((el) => el.removeAttribute('aria-invalid'));
+      formError.hidden = true;
+    }
+    function showFieldErrors(fields: Record<string, string> | undefined): boolean {
+      let first: HTMLElement | null = null;
+      for (const [k, code] of Object.entries(fields ?? {})) {
+        const slot = form.querySelector<HTMLElement>(`[data-error-for="${CSS.escape(k)}"]`);
+        const input = form.elements.namedItem(k);
+        const msg = FIELD_OVERRIDE[`${k}:${code}`] ?? FIELD_MSG[code] ?? '请检查此项';
+        if (slot) { slot.textContent = msg; slot.hidden = false; }
+        if (input instanceof HTMLElement) { input.setAttribute('aria-invalid', 'true'); first ??= input; }
+      }
+      first?.focus();
+      return first !== null;
+    }
+    function showFormError(msg: string) {
+      $<HTMLElement>('[data-form-error-text]').textContent = msg;
+      formError.hidden = false;
+      announce(msg);
+    }
+
+    async function post(url: string, body: unknown): Promise<ApiResult> {
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => ({}));
+        return { status: res.status, data };
+      } catch {
+        return { status: 0, data: {} };
+      }
+    }
+    function setBusy(btn: HTMLButtonElement, on: boolean) {
+      btn.toggleAttribute('disabled', on);
+      btn.setAttribute('aria-busy', String(on));
+    }
+
+    // ------------------------------------------------ preview (安全 DOM：只用 textContent + 白名单颜色)
+    function renderMotd(pre: HTMLElement, runs: Run[]) {
+      pre.replaceChildren();
+      if (!Array.isArray(runs) || runs.length === 0) {
+        const s = document.createElement('span');
+        s.className = 'motd-empty';
+        s.textContent = '（无 MOTD）';
+        pre.append(s);
+        return;
+      }
+      for (const r of runs) {
+        if (!r || typeof r.text !== 'string') continue;
+        const span = document.createElement('span');
+        span.textContent = r.text;
+        const c = motdColor(r.color);
+        if (c) span.style.color = c;
+        if (r.bold) span.classList.add('b');
+        if (r.italic) span.classList.add('i');
+        pre.append(span);
+      }
+    }
+    function renderReading(target: { address: string; port: number; edition: string }, r: Reading) {
+      preview.dataset.state = 'live';
+      delete preview.dataset.stale;
+      $<HTMLElement>('[data-pv-stale]').hidden = true;
+      const led = $<HTMLElement>('[data-pv-led]');
+      const slow = r.online && typeof r.latencyMs === 'number' && r.latencyMs >= 150;
+      led.dataset.health = r.online ? (slow ? 'slow' : 'online') : 'offline';
+      $<HTMLElement>('[data-pv-status]').textContent = r.online ? (slow ? '在线 · 延迟较高' : '在线') : '离线 / 无响应';
+      $<HTMLElement>('[data-pv-addr]').textContent = `${target.address}:${target.port} · ${EDITION_LABEL[target.edition] ?? target.edition}`;
+      renderMotd($<HTMLElement>('[data-pv-motd]'), r.online ? r.motd : []);
+      const img = $<HTMLImageElement>('[data-pv-icon]');
+      if (typeof r.icon === 'string' && r.icon.startsWith('data:image/png;base64,')) { img.src = r.icon; img.hidden = false; }
+      else { img.removeAttribute('src'); img.hidden = true; }
+      const num = (n: number | null) => (typeof n === 'number' ? n.toLocaleString('zh-CN') : '—');
+      $<HTMLElement>('[data-pv-players]').textContent = r.online ? `${num(r.playersOnline)} / ${num(r.playersMax)}` : '—';
+      $<HTMLElement>('[data-pv-latency]').textContent = r.online && typeof r.latencyMs === 'number' ? `${r.latencyMs} ms` : '—';
+      $<HTMLElement>('[data-pv-version]').textContent = (r.online && r.version) || '—';
+    }
+
+    function markStale() {
+      const key = targetKey();
+      if (probedKey && key !== probedKey) {
+        preview.dataset.stale = '';
+        $<HTMLElement>('[data-pv-stale]').hidden = false;
+      } else if (probedKey) {
+        delete preview.dataset.stale;
+        $<HTMLElement>('[data-pv-stale]').hidden = true;
+      }
+      if (challengeKey && key !== challengeKey) {
+        challengeKey = null;
+        tokenBox.hidden = true;
+        verifyBox.checked = false;
+        verifyBox.disabled = true;
+      }
+      const port = form.elements.namedItem('port') as HTMLInputElement;
+      port.placeholder = DEFAULT_PORT[edition()];
+    }
+
+    // 粘贴 "host:port" 时自动拆分
+    const addr = form.elements.namedItem('address') as HTMLInputElement;
+    addr.addEventListener('change', () => {
+      const m = /^([^:\s\[\]]+):(\d{1,5})$/.exec(addr.value.trim());
+      if (m) { addr.value = m[1]; (form.elements.namedItem('port') as HTMLInputElement).value = m[2]; }
+      markStale();
+    });
+    form.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (['address', 'port', 'edition'].includes(t.name)) markStale();
+      if (t.getAttribute('aria-invalid') === 'true') {
+        t.removeAttribute('aria-invalid');
+        const slot = form.querySelector<HTMLElement>(`[data-error-for="${CSS.escape(t.name)}"]`);
+        if (slot) slot.hidden = true;
+      }
+      if (t.dataset.count) updateCounter(t);
+    });
+    function updateCounter(t: HTMLInputElement | HTMLTextAreaElement) {
+      const c = form.querySelector<HTMLElement>(`[data-counter-for="${t.name}"]`);
+      if (!c) return;
+      const n = [...t.value].length, max = Number(t.dataset.count);
+      c.textContent = n ? `${n} / ${max}` : '';
+      c.toggleAttribute('data-over', n > max);
+    }
+    const authSel = form.elements.namedItem('auth_mode') as HTMLSelectElement;
+    authSel.addEventListener('change', () => { $<HTMLElement>('[data-auth-hint]').textContent = AUTH_HINT[authSel.value] ?? ''; });
+
+    function setStep(current: string) {
+      const order = ['probe', 'info', 'verify', 'receipt'];
+      const idx = order.indexOf(current);
+      order.forEach((s, i) => {
+        const el = steps(s);
+        if (!el) return;
+        el.toggleAttribute('data-done', i < idx);
+        el.toggleAttribute('data-current', i === idx);
+        if (i === idx) el.setAttribute('aria-current', 'step'); else el.removeAttribute('aria-current');
+      });
+    }
+    setStep('probe');
+
+    // ------------------------------------------------ actions
+    async function doProbe(btn: HTMLButtonElement, challenge: boolean) {
+      if (busy) return;
+      clearErrors();
+      if (!val('address')) { showFieldErrors({ address: 'required' }); return; }
+      busy = true;
+      setBusy(btn, true);
+      if (!challenge) preview.dataset.state = 'loading';
+      const key = targetKey();
+      const { status, data } = await post('/api/probe', { ...targetBody(), challenge });
+      setBusy(btn, false);
+      busy = false;
+      if (status !== 200 || !data.ok) {
+        if (data.error === 'invalid_input') showFieldErrors(data.fields);
+        const msg = apiMessage(data);
+        if (challenge) showFormError(msg);
+        else { preview.dataset.state = 'error'; $<HTMLElement>('[data-pv-error]').textContent = msg; announce(msg); }
+        return;
+      }
+      if (targetKey() !== key) { preview.dataset.state = 'error'; $<HTMLElement>('[data-pv-error]').textContent = '地址已更改，请重新探测。'; return; }
+      renderReading(data.target, data.reading as Reading);
+      probedKey = key;
+      announce(data.reading.online ? '探测完成：服务器在线' : '探测完成：服务器离线');
+      setStep('info');
+      if (challenge && data.challenge) {
+        challengeKey = key;
+        verifyBox.checked = false;
+        $<HTMLElement>('[data-check-result]').textContent = '';
+        $<HTMLElement>('[data-token-code]').textContent = data.challenge.token;
+        $<HTMLElement>('[data-token-example]').textContent = data.challenge.token;
+        $<HTMLElement>('[data-token-exp]').textContent = fmtDateTime(data.challenge.expiresAt);
+        tokenBox.hidden = false;
+        verifyBox.disabled = false;
+        setStep('verify');
+        announce(`验证口令 ${data.challenge.token} 已生成`);
+      }
+    }
+
+    form.querySelector<HTMLButtonElement>('[data-action="probe"]')!.addEventListener('click', (e) => doProbe(e.currentTarget as HTMLButtonElement, false));
+    form.querySelector<HTMLButtonElement>('[data-action="challenge"]')!.addEventListener('click', (e) => doProbe(e.currentTarget as HTMLButtonElement, true));
+    form.querySelector<HTMLButtonElement>('[data-action="check-token"]')!.addEventListener('click', async e => {
+      if (busy || challengeKey !== targetKey()) return;
+      const btn = e.currentTarget as HTMLButtonElement, key = targetKey();
+      busy = true; setBusy(btn, true);
+      const { status, data } = await post('/api/probe', targetBody());
+      busy = false; setBusy(btn, false);
+      if (key !== targetKey() || key !== challengeKey) return;
+      const found = status === 200 && data.reading?.online && (data.reading.motd as Reading['motd']).map(r => r.text).join('').toUpperCase().includes($<HTMLElement>('[data-token-code]').textContent!);
+      verifyBox.checked = Boolean(found);
+      $<HTMLElement>('[data-check-result]').textContent = found ? '已检测到口令，提交时会再核验一次。' : '暂未检测到口令。可重试，也可不验证、直接提交人工审核。';
+    });
+    form.querySelector<HTMLButtonElement>('[data-action="copy-token"]')!.addEventListener('click', async (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      const code = $<HTMLElement>('[data-token-code]');
+      try {
+        await navigator.clipboard.writeText(code.textContent ?? '');
+        btn.dataset.state = 'ok';
+        announce('口令已复制');
+      } catch {
+        btn.dataset.state = 'fail';
+        getSelection()?.selectAllChildren(code);
+      }
+      setTimeout(() => delete btn.dataset.state, 1800);
+    });
+    form.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.target as HTMLElement).matches('[name="address"], [name="port"]')) {
+        e.preventDefault();
+        form.querySelector<HTMLButtonElement>('[data-action="probe"]')!.click();
+      }
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      clearErrors();
+      if (!probedKey || probedKey !== targetKey()) {
+        showFormError('请先点击「立即探测」（修改地址后需要重新探测）。离线也可以提交人工审核。');
+        form.querySelector<HTMLButtonElement>('[data-action="probe"]')!.focus();
+        return;
+      }
+      const fd = new FormData(form);
+      const body = {
+        ...targetBody(),
+        name: val('name'),
+        summary: val('summary'),
+        version_range: val('version_range'),
+        tags: val('tags').split(/[,，、\s]+/).filter(Boolean),
+        region: String(fd.get('region') ?? 'cn'),
+        auth_mode: String(fd.get('auth_mode') ?? 'online'),
+        locale: String(fd.get('locale') ?? 'zh-CN'),
+        contact: val('contact'),
+        description: (form.elements.namedItem('description') as HTMLTextAreaElement).value,
+        website_url: val('website_url'),
+        qq_group: val('qq_group'),
+        kook_url: val('kook_url'),
+        verify: verifyBox.checked && !verifyBox.disabled,
+        hp: String(fd.get('hp') ?? ''),
+      };
+      const btn = form.querySelector<HTMLButtonElement>('[data-action="submit"]')!;
+      busy = true;
+      setBusy(btn, true);
+      const { status, data } = await post('/api/submit', body);
+      setBusy(btn, false);
+      busy = false;
+      if (status !== 201 || !data.ok) {
+        const hasField = data.error === 'invalid_input' && showFieldErrors(data.fields);
+        showFormError(apiMessage(data));
+        if (!hasField) formError.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        return;
+      }
+      showReceipt(data.receipt);
+    });
+
+    function showReceipt(r: Record<string, any>) {
+      const rc = $<HTMLElement>('[data-receipt]');
+      $<HTMLElement>('[data-rc-code]').textContent = String(r.code ?? '');
+      $<HTMLElement>('[data-rc-name]').textContent = String(r.name ?? '');
+      $<HTMLElement>('[data-rc-addr]').textContent = `${r.address}:${r.port}`;
+      $<HTMLElement>('[data-rc-edition]').textContent = EDITION_LABEL[r.edition] ?? String(r.edition);
+      $<HTMLElement>('[data-rc-time]').textContent = fmtDateTime(Number(r.submittedAt));
+      $<HTMLElement>('[data-rc-verified]').hidden = !r.verified;
+      form.hidden = true;
+      rc.hidden = false;
+      setStep('receipt');
+      rc.focus();
+      scrollTo({ top: 0 });
+      announce(`提交成功，回执编号 ${r.code}`);
+    }
+  }
+</script>

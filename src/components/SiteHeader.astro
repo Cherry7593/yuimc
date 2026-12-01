@@ -1,0 +1,30 @@
+---
+import { site } from '../config/site.ts';
+import Logo from './Logo.astro';
+import Icon from './Icon.astro';
+
+interface Props {
+  demo?: boolean;
+}
+const { demo = false } = Astro.props;
+const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const current = (href: string) => (href === '/' ? path === '/' || path.startsWith('/server') : path.startsWith(href)) ? 'page' : undefined;
+---
+
+<header class="site-header" data-site-header>
+  <div class="shell header-row">
+    <a href="/" class="brand" aria-label={`${site.name} ${site.chineseName} 首页`}>
+      <Logo size={28} />
+      <span class="brand-name">{site.name}</span>
+      <span class="brand-cn">{site.chineseName}</span>
+    </a>
+    {demo && <span class="badge badge-demo" data-demo-banner title="当前页面读取的是本地演示数据库，曲线不是真实采样">本地演示数据</span>}
+    <nav class="site-nav" aria-label="主导航">
+      <a href="/" class="nav-link is-secondary" aria-current={current('/')}>发现服务器</a>
+      <a href="/submit" class="btn btn-primary btn-sm" aria-current={current('/submit')} data-nav-submit>
+        <Icon name="plus" size={14} />
+        <span>提交服务器</span>
+      </a>
+    </nav>
+  </div>
+</header>

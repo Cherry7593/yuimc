@@ -1,0 +1,111 @@
+---
+/**
+ * Standard page shell for every route (/, /server/[slug], /submit, /admin, …).
+ * Required: title. Optional: description, noindex, jsonLd, ogType, ogImage, canonicalPath.
+ * The site name is appended to the title unless it already contains it.
+ */
+import '../styles/global.css';
+import { site } from '../config/site.ts';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+
+interface Props {
+  title: string;
+  description?: string;
+  noindex?: boolean;
+  /** Structured data blocks; each is serialised with <, >, & and line separators escaped. */
+  jsonLd?: Record<string, unknown>[];
+  ogType?: 'website' | 'article';
+  /** Absolute or root-relative image URL (default /og-cover.png). */
+  ogImage?: string;
+  /** Override the canonical path (default: current path without query). */
+  canonicalPath?: string;
+  /** Hide the global header/footer (e.g. bare admin login). */
+  bare?: boolean;
+}
+
+const { title, description = site.description, noindex = false, jsonLd = [], ogType = 'website', ogImage, canonicalPath, bare = false } = Astro.props;
+
+const base = site.url.endsWith('/') ? site.url : `${site.url}/`;
+const abs = (p: string) => {
+  try {
+    return new URL(p, base).href;
+  } catch {
+    return p;
+  }
+};
+const fullTitle = title.includes(site.name) ? title : `${title} · ${site.name} ${site.chineseName}`;
+const canonical = abs(canonicalPath ?? Astro.url.pathname);
+const image = abs(ogImage ?? '/og-cover.png');
+const imageAlt = `${site.name} ${site.chineseName} — Minecraft 服务器实时在线监测`;
+
+/** Safe inside <script type="application/ld+json">: no tag breakouts, no JS line terminators. */
+const ld = (obj: unknown) =>
+  JSON.stringify(obj)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+
+const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+const demo = env.DEMO_DATA_BANNER === 'true';
+---
+
+<!doctype html>
+<html lang="zh-CN" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <style is:inline>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    {noindex ? <meta name="robots" content="noindex, nofollow" /> : <link rel="canonical" href={canonical} />}
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#07090c" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <meta property="og:type" content={ogType} />
+    <meta property="og:site_name" content={`${site.name} ${site.chineseName}`} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={imageAlt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={fullTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={image} />
+
+    {jsonLd.map((obj) => <script type="application/ld+json" set:html={ld(obj)} />)}
+
+    <script is:inline>
+      document.documentElement.classList.add('js');
+      addEventListener('pagereveal', (e) => { if (e.viewTransition) document.documentElement.classList.add('vt-nav'); });
+      if (location.hash) {
+        document.documentElement.classList.add('jump', 'no-enter');
+        addEventListener('load', () => requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('jump'))), { once: true });
+      }
+    </script>
+  </head>
+  <body data-demo={demo ? 'true' : undefined}>
+    <a class="skip-link" href="#main">跳到主要内容</a>
+    <div class="backdrop-grid" aria-hidden="true"></div>
+    <div class="ambient" aria-hidden="true"></div>
+    {!bare && <SiteHeader demo={demo} />}
+    <main id="main" tabindex="-1" class="outline-none">
+      <slot />
+    </main>
+    {!bare && <SiteFooter />}
+    <div class="visually-hidden" role="status" aria-live="polite" data-live-region></div>
+    <script>
+      import { initCopy } from '../components/copy.client.ts';
+      initCopy();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,9 @@
+---
+/** Brand mark — same file as the favicon (single source). Decorative: the name is always beside it. */
+interface Props {
+  size?: number;
+}
+const { size = 28 } = Astro.props;
+---
+
+<img src="/favicon.svg" width={size} height={size} alt="" decoding="async" class="block flex-none" />

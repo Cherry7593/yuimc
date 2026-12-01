@@ -1,0 +1,107 @@
+---
+/**
+ * Compact "same play-style" list on detail pages. Hooks: section[data-related], a[data-related-link].
+ */
+import ServerIcon from './ServerIcon.astro';
+import Icon from './Icon.astro';
+import { health, HEALTH_LABEL, isLive } from './status.ts';
+import { fmtInt, EDITION_SHORT } from './format.ts';
+
+interface RelatedServer {
+  slug: string;
+  name: string;
+  edition: string;
+  summary?: string | null;
+  last_icon_data_url?: string | null;
+  last_online?: unknown;
+  last_players_online?: number | null;
+  last_players_max?: number | null;
+  last_latency_ms?: number | null;
+  last_checked_at?: number | null;
+  shared: string[];
+}
+
+interface Props {
+  items: RelatedServer[];
+  now: number;
+  title: string;
+}
+const { items, now, title } = Astro.props;
+---
+
+{
+  items.length > 0 && (
+    <section class="related" aria-labelledby="related-title" data-related>
+      <div class="related-head">
+        <h2 id="related-title">{title}</h2>
+        <a href="/" class="link related-all">
+          全部服务器
+          <Icon name="arrow-right" size={14} />
+        </a>
+      </div>
+      <ul class="related-list">
+        {items.map((s) => {
+          const h = health(s, now);
+          return (
+            <li class="related-item" data-health={h}>
+              <ServerIcon name={s.name} slug={s.slug} icon={s.last_icon_data_url} size={44} />
+              <div class="related-body">
+                <a href={`/server/${encodeURIComponent(s.slug)}`} class="related-link" data-related-link>
+                  {s.name}
+                </a>
+                <p class="related-meta">
+                  <span class="led" aria-hidden="true" />
+                  <span>{HEALTH_LABEL[h]}</span>
+                  {isLive(h) && (
+                    <span class="num related-players">
+                      {fmtInt(s.last_players_online)}
+                      <span class="muted">/{fmtInt(s.last_players_max)}</span>
+                    </span>
+                  )}
+                  <span class="tag tag-mono">{EDITION_SHORT[s.edition] ?? s.edition}</span>
+                  {s.shared.slice(0, 2).map((t) => (
+                    <span class="tag">{t}</span>
+                  ))}
+                </p>
+              </div>
+              <Icon name="arrow-right" size={15} class="related-go" />
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  )
+}
+
+<style>
+  .related { display: flex; flex-direction: column; gap: 1rem; }
+  .related-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+  .related-head h2 { font-size: 1.1rem; font-weight: 650; }
+  .related-all { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.85rem; }
+  .related-list { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
+  .related-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    min-width: 0;
+    padding: 0.8rem 0.9rem;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--ink-700);
+    background: linear-gradient(180deg, var(--ink-850), var(--ink-900));
+    box-shadow: var(--hl-top);
+    transition: border-color 180ms, transform 220ms var(--ease-out);
+  }
+  @media (hover: hover) {
+    .related-item:hover { border-color: var(--ink-600); transform: translateY(-2px); }
+    .related-item:hover :global(.related-go) { color: var(--ink-100); transform: translateX(2px); }
+  }
+  .related-item:has(.related-link:focus-visible) { border-color: var(--pulse); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pulse) 25%, transparent); }
+  .related-body { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; flex: 1; }
+  .related-link { font-weight: 600; color: var(--ink-100); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .related-link:focus-visible { outline: none; }
+  .related-link::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-lg); }
+  .related-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; font-size: 0.75rem; color: var(--ink-400); }
+  .related-players { color: var(--ink-100); }
+  .related-item :global(.related-go) { flex: none; color: var(--ink-500); transition: color 180ms, transform 220ms var(--ease-out); }
+</style>

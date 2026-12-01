@@ -1,0 +1,241 @@
+---
+/**
+ * Interactive 24H / 7D player chart (SSR first paint, chart.client.ts for range switch + hover).
+ * Hooks: section[data-chart][data-range], button[data-range="24h"|"7d"] (aria-pressed),
+ *        [data-plot] (focusable, ←/→/Home/End), [data-plot-tip], [data-chart-empty],
+ *        dd[data-stat="peak|avg|uptime|latency|count"], script[data-chart-data].
+ */
+import { MIN_POINTS, pack, renderPlot, seriesFor, summarize, type Pt, type RangeKey, type Summary } from './chart.ts';
+import { fmtInt, fmtPct, isNum, relTime, isoTime, fmtDateTime, TZ_LABEL } from './format.ts';
+import type { Health } from './status.ts';
+import { HEALTH_LABEL, isLive } from './status.ts';
+
+interface Props {
+  /** raw 7-day samples (24h is derived) */
+  points: Pt[];
+  now: number;
+  reading: { health: Health; players: number | null; max: number | null; latency: number | null; checkedAt: number | null };
+  index?: string;
+}
+
+const { points, now, reading, index = '01' } = Astro.props;
+const RANGE_KEYS: RangeKey[] = ['24h', '7d'];
+// The plotted points, the tooltip readings and the stats all come from the same raw samples in [now - range, now].
+const series = Object.fromEntries(RANGE_KEYS.map((r) => [r, seriesFor(points, r, now)])) as Record<RangeKey, Pt[]>;
+const data = Object.fromEntries(RANGE_KEYS.map((r) => [r, { pts: pack(series[r]), sum: summarize(series[r]) }])) as Record<
+  RangeKey,
+  { pts: ReturnType<typeof pack>; sum: Summary }
+>;
+
+const initial: RangeKey = '24h';
+const first = data[initial];
+const enough = first.sum.count >= MIN_POINTS;
+const plot = renderPlot(series[initial], initial, now);
+
+const fmtAvg = (v: number | null) => (isNum(v) ? (v < 10 ? v.toFixed(1) : fmtInt(v)) : '—');
+const json = JSON.stringify({ now, data }).replace(/</g, '\\u003c');
+const live = isLive(reading.health);
+---
+
+<section class="module chart-mod" aria-labelledby="chart-title" data-chart data-range={initial}>
+  <div class="module-head">
+    <span class="module-index">{index}</span>
+    <h2 id="chart-title">在线人数走势</h2>
+    <div class="range" role="group" aria-label="时间范围" data-requires-js>
+      <button type="button" class="range-btn" data-range="24h" aria-pressed="true">24H</button>
+      <button type="button" class="range-btn" data-range="7d" aria-pressed="false">7D</button>
+    </div>
+  </div>
+
+  <div class="module-body">
+    <dl class="chart-stats">
+      <div>
+        <dt>峰值</dt>
+        <dd class="num" data-stat="peak">{fmtInt(first.sum.peak)}</dd>
+      </div>
+      <div>
+        <dt>平均在线</dt>
+        <dd class="num" data-stat="avg">{fmtAvg(first.sum.avg)}</dd>
+      </div>
+      <div>
+        <dt>在线率</dt>
+        <dd class="num" data-stat="uptime">{fmtPct(first.sum.uptime)}</dd>
+      </div>
+      <div>
+        <dt>平均延迟</dt>
+        <dd class="num" data-stat="latency">{isNum(first.sum.latency) ? `${fmtInt(first.sum.latency)} ms` : '—'}</dd>
+      </div>
+      <div>
+        <dt>采样点</dt>
+        <dd class="num" data-stat="count">{fmtInt(first.sum.count)}</dd>
+      </div>
+    </dl>
+
+    <div class="chart-frame">
+      <div
+        class="plot"
+        data-plot
+        tabindex={enough ? 0 : -1}
+        role="group"
+        aria-roledescription="走势图"
+        aria-label="在线人数走势图（24 小时）。聚焦后用左右方向键逐点查看，Home / End 跳到首尾。"
+        aria-describedby="chart-legend"
+        hidden={!enough}
+      >
+        <div class="plot-inner" data-plot-inner set:html={plot.html} />
+        <div class="plot-cursor" aria-hidden="true" data-plot-cursor>
+          <span class="plot-cursor-line" data-cursor-line></span>
+          <span class="plot-cursor-dot" data-cursor-dot></span>
+        </div>
+        <div class="plot-tip" data-plot-tip hidden></div>
+      </div>
+
+      <div class="chart-empty" data-chart-empty hidden={enough}>
+        <div class="chart-empty-art" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <p class="chart-empty-title" data-chart-empty-title>刚接入监测 · 等待下一次采样积累曲线</p>
+        <p class="chart-empty-sub">
+          探针每 5 分钟真实采样一次，<span data-chart-empty-count>{first.sum.count === 0 ? '这段时间还没有采样点' : `目前只有 ${first.sum.count} 个采样点`}</span>，至少 2 个才会画线，绝不补造曲线。
+        </p>
+        <p class="chart-empty-now" data-health={reading.health}>
+          <span class="led" aria-hidden="true"></span>
+          当前读数：
+          {
+            live ? (
+              <span class="num">
+                在线 {fmtInt(reading.players)} / {fmtInt(reading.max)}
+                {isNum(reading.latency) && ` · ${fmtInt(reading.latency)} ms`}
+              </span>
+            ) : (
+              <span>{HEALTH_LABEL[reading.health]}</span>
+            )
+          }
+          {
+            isNum(reading.checkedAt) && (
+              <time datetime={isoTime(reading.checkedAt)} title={`${fmtDateTime(reading.checkedAt)}（${TZ_LABEL}）`} class="muted">
+                · {relTime(reading.checkedAt, now)}
+              </time>
+            )
+          }
+        </p>
+      </div>
+    </div>
+
+    <p class="chart-legend" id="chart-legend">
+      <span class="lg-line" aria-hidden="true"></span>在线人数
+      <span class="lg-off" aria-hidden="true"></span>离线时段
+      <span class="lg-note">时间为{TZ_LABEL}；每个点都是一次真实采样，断开处表示缺少采样，不做插值。</span>
+    </p>
+  </div>
+  <script is:inline type="application/json" data-chart-data set:html={json} />
+</section>
+
+<script>
+  import { initChart } from './chart.client.ts';
+  initChart();
+</script>
+
+<style>
+  .range {
+    display: inline-flex;
+    gap: 3px;
+    margin-left: auto;
+    padding: 3px;
+    border-radius: 8px;
+    background: var(--ink-950);
+    border: 1px solid var(--ink-750);
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.5);
+  }
+  .range-btn {
+    min-width: 3rem;
+    min-height: 2rem;
+    padding: 0 0.6rem;
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    color: var(--ink-400);
+    cursor: pointer;
+    transition: color 160ms, background-color 160ms, box-shadow 160ms;
+  }
+  .range-btn:hover { color: var(--ink-100); background: var(--ink-850); }
+  .range-btn[aria-pressed='true'] {
+    color: var(--ink-100);
+    background: linear-gradient(180deg, var(--ink-700), var(--ink-750));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 0 0 1px var(--ink-600);
+  }
+  .range-btn:focus-visible { outline-offset: 1px; }
+
+  .chart-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-radius: var(--r-md);
+    border: 1px solid var(--ink-750);
+    overflow: hidden;
+    background: var(--ink-750);
+    gap: 1px;
+  }
+  .chart-stats > div { padding: 0.6rem 0.8rem; background: var(--ink-900); min-width: 0; }
+  .chart-stats > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  @media (min-width: 640px) {
+    .chart-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .chart-stats > div:last-child:nth-child(odd) { grid-column: auto; }
+  }
+  .chart-stats dt { font-size: 0.72rem; color: var(--ink-400); }
+  .chart-stats dd { font-size: 1.05rem; font-weight: 600; color: var(--ink-100); }
+
+  .chart-frame { position: relative; min-width: 0; }
+  .chart-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    min-height: 15rem;
+    padding: 1.5rem 1rem;
+    border-radius: var(--r-md);
+    border: 1px dashed var(--ink-700);
+    text-align: center;
+    background:
+      linear-gradient(to right, rgb(255 255 255 / 0.02) 1px, transparent 1px) 0 0 / 40px 100%,
+      transparent;
+  }
+  .chart-empty-art { display: flex; align-items: flex-end; gap: 4px; height: 2.2rem; margin-bottom: 0.25rem; }
+  .chart-empty-art span { width: 8px; height: 8px; border-radius: 2px; background: var(--ink-700); }
+  .chart-empty-art span:last-child { background: var(--pulse); box-shadow: 0 0 10px rgb(79 224 166 / 0.6); }
+  @media (prefers-reduced-motion: no-preference) {
+    .chart-empty-art span:last-child { animation: empty-blink 1.6s steps(2, jump-none) infinite; }
+  }
+  @keyframes empty-blink { 50% { opacity: 0.25; } }
+  .chart-empty-title { font-weight: 600; color: var(--ink-100); }
+  .chart-empty-sub { max-width: 46ch; font-size: 0.85rem; color: var(--ink-400); }
+  .chart-empty-now {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    margin-top: 0.25rem;
+    padding: 0.4rem 0.75rem;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--ink-750);
+    background: var(--ink-950);
+    font-size: 0.82rem;
+    color: var(--ink-300);
+  }
+  .chart-empty-now .num { color: var(--ink-100); }
+
+  .chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.5rem;
+    font-size: 0.75rem;
+    color: var(--ink-400);
+  }
+  .lg-line { width: 14px; height: 2px; border-radius: 2px; background: var(--pulse); }
+  .lg-off { width: 10px; height: 10px; margin-left: 0.6rem; border-radius: 2px; background: rgb(255 122 107 / 0.25); box-shadow: inset 0 -3px 0 var(--coral); }
+  .lg-note { flex-basis: 100%; color: var(--ink-500); }
+  @media (min-width: 768px) { .lg-note { flex-basis: auto; margin-left: auto; } }
+</style>

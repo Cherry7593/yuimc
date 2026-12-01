@@ -1,0 +1,52 @@
+---
+/** Renders richtext.ts blocks; every string goes through Astro's escaping. Hook: [data-richtext]. */
+import { blocks } from './richtext.ts';
+
+interface Props {
+  text: string | null | undefined;
+}
+const list = blocks(Astro.props.text);
+---
+
+<div class="rich" data-richtext>
+  {
+    list.map((b) =>
+      b.type === 'h' ? (
+        <h3>{b.inl.map((s) => (s.t === 'b' ? <strong>{s.v}</strong> : s.t === 'code' ? <code>{s.v}</code> : s.v))}</h3>
+      ) : b.type === 'p' ? (
+        <p>
+          {b.lines.map((line, i) => (
+            <>
+              {i > 0 && <br />}
+              {line.map((s) => (s.t === 'b' ? <strong>{s.v}</strong> : s.t === 'code' ? <code>{s.v}</code> : s.v))}
+            </>
+          ))}
+        </p>
+      ) : b.type === 'ul' ? (
+        <ul>
+          {b.items.map((item) => (
+            <li>{item.map((s) => (s.t === 'b' ? <strong>{s.v}</strong> : s.t === 'code' ? <code>{s.v}</code> : s.v))}</li>
+          ))}
+        </ul>
+      ) : (
+        <ol>
+          {b.items.map((item) => (
+            <li>{item.map((s) => (s.t === 'b' ? <strong>{s.v}</strong> : s.t === 'code' ? <code>{s.v}</code> : s.v))}</li>
+          ))}
+        </ol>
+      ),
+    )
+  }
+</div>
+
+<style>
+  .rich { display: flex; flex-direction: column; gap: 0.85rem; max-width: 72ch; color: var(--ink-300); font-size: 0.925rem; line-height: 1.8; overflow-wrap: anywhere; }
+  .rich h3 { margin-top: 0.4rem; font-size: 0.98rem; font-weight: 650; color: var(--ink-100); }
+  .rich strong { color: var(--ink-100); font-weight: 600; }
+  .rich code { padding: 0.05rem 0.35rem; border-radius: 4px; background: var(--ink-800); border: 1px solid var(--ink-700); font-size: 0.85em; color: var(--ink-200); }
+  .rich ul, .rich ol { display: flex; flex-direction: column; gap: 0.35rem; padding-left: 1.1rem; }
+  .rich ul li { list-style: none; position: relative; }
+  .rich ul li::before { content: ''; position: absolute; left: -0.95rem; top: 0.72em; width: 5px; height: 5px; border-radius: 1px; background: var(--pulse); opacity: 0.8; }
+  .rich ol { list-style: decimal; }
+  .rich ol li::marker { color: var(--ink-500); font-family: var(--mono); font-size: 0.85em; }
+</style>

@@ -1,0 +1,139 @@
+---
+/**
+ * 24h mini player curve for server cards. Real samples only: gaps stay gaps, offline samples
+ * are coral ticks on the baseline, fewer than two samples renders the honest "just added" state.
+ * Hooks: [data-sparkline][data-points="n"], empty state [data-sparkline-empty].
+ */
+import { geometry, HOUR, inWindow, MIN_POINTS, summarize, type Pt } from './chart.ts';
+import { fmtInt, fmtPct } from './format.ts';
+
+interface Props {
+  points: Pt[];
+  now: number;
+  id: string;
+}
+
+const { points, now, id } = Astro.props;
+const W = 240;
+const H = 52;
+const from = now - 24 * HOUR;
+const pts = inWindow(points, from, now);
+const sum = summarize(pts);
+const enough = pts.length >= MIN_POINTS;
+const g = enough ? geometry(pts, from, now, W, H, undefined, 4) : null;
+const gid = `sp-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+const label = enough
+  ? `过去 24 小时在线人数走势：峰值 ${fmtInt(sum.peak)}，在线率 ${fmtPct(sum.uptime)}，共 ${pts.length} 个采样点`
+  : '刚接入监测，24 小时走势待积累';
+---
+
+{
+  enough && g ? (
+    <figure class="spark" data-sparkline data-points={pts.length} role="group" aria-label={label}>
+      <div class="spark-plot">
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" class="spark-stop" stop-opacity=".32" />
+              <stop offset="1" class="spark-stop" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          {[0.5].map((f) => (
+            <line class="spark-grid" x1="0" x2={W} y1={H - f * (H - 4)} y2={H - f * (H - 4)} />
+          ))}
+          <line class="spark-base" x1="0" x2={W} y1={H - 0.5} y2={H - 0.5} />
+          {g.offline.map(([a, b]) => (
+            <rect class="spark-off" x={a} y={H - 3} width={Math.max(1.2, b - a)} height="3" />
+          ))}
+          {g.area && <path d={g.area} fill={`url(#${gid})`} />}
+          {g.line && <path class="spark-line" d={g.line} />}
+        </svg>
+        {g.last && <span class="spark-dot" style={`left:${((g.last[0] / W) * 100).toFixed(2)}%;top:${((g.last[1] / H) * 100).toFixed(2)}%`} />}
+      </div>
+      <figcaption class="spark-cap">
+        <span class="spark-range">24H</span>
+        <span>
+          峰值 <b class="num">{fmtInt(sum.peak)}</b>
+        </span>
+        <span>
+          在线率 <b class="num">{fmtPct(sum.uptime)}</b>
+        </span>
+      </figcaption>
+    </figure>
+  ) : (
+    <div class="spark is-empty" role="group" aria-label={label} data-sparkline data-sparkline-empty data-points={pts.length}>
+      <div class="spark-plot">
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <line class="spark-wait" x1="0" x2={W} y1={H * 0.62} y2={H * 0.62} />
+          <line class="spark-base" x1="0" x2={W} y1={H - 0.5} y2={H - 0.5} />
+        </svg>
+      </div>
+      <p class="spark-note">
+        <span class="spark-note-dot" aria-hidden="true" />
+        刚接入监测 · 等待下一次采样积累曲线
+      </p>
+    </div>
+  )
+}
+
+<style>
+  .spark { display: flex; flex-direction: column; gap: 0.4rem; margin: 0; }
+  .spark-plot {
+    position: relative;
+    height: 3.25rem;
+    border-radius: 6px;
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.012), transparent);
+  }
+  .spark-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .spark-stop { stop-color: var(--pulse); }
+  .spark-grid { stroke: var(--ink-750); stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; }
+  .spark-base { stroke: var(--ink-700); vector-effect: non-scaling-stroke; }
+  .spark-off { fill: var(--coral); opacity: 0.85; }
+  .spark-line {
+    fill: none;
+    stroke: var(--pulse);
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+  }
+  .spark-dot {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
+    border-radius: 1.5px;
+    background: var(--pulse);
+    box-shadow: 0 0 0 2px var(--ink-900), 0 0 10px rgb(79 224 166 / 0.85);
+  }
+  .spark-cap {
+    display: flex;
+    align-items: baseline;
+    gap: 0.9rem;
+    font-size: 0.72rem;
+    color: var(--ink-400);
+  }
+  .spark-cap b { font-weight: 600; color: var(--ink-200); }
+  .spark-range {
+    margin-right: auto;
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.1em;
+    color: var(--ink-500);
+  }
+  .spark-wait { stroke: var(--ink-600); stroke-dasharray: 3 5; vector-effect: non-scaling-stroke; }
+  .spark-note {
+    display: flex;
+    min-height: 1.1rem;
+    line-height: 1.1rem;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.75rem;
+    color: var(--ink-400);
+  }
+  .spark-note-dot { width: 6px; height: 6px; border-radius: 1.5px; background: var(--ink-500); flex: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .spark-note-dot { animation: wait-blink 1.6s steps(2, jump-none) infinite; }
+  }
+  @keyframes wait-blink { 50% { background: var(--pulse); } }
+</style>
