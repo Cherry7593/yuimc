@@ -34,18 +34,17 @@ async function mutate(page, path, click, status = 200) {
   return r;
 }
 
-export async function communitySmoke({ tmp, browser, startServer, stopServer, adminPassword, shots, noOverflow }) {
+export async function communitySmoke({ tmp, localContext, startServer, stopServer, adminPassword, shots, noOverflow }) {
   const dbPath = join(tmp, 'community.db'), outbox = join(tmp, 'outbox.json');
   const motd = join(tmp, 'motd.txt');
   writeFileSync(motd, '欢迎来到草原社区');
-  const srv = await startServer({ db: dbPath, preload: new URL('./smoke-mail-preload.mjs', import.meta.url).href,
+  const srv = await startServer({ db: dbPath,
     env: { ADMIN_PASSWORD: adminPassword, MAIL_FROM: 'sender@example.invalid', RESEND_API_KEY: 'smoke-not-a-key', SMOKE_OUTBOX: outbox, SMOKE_MOTD: motd } });
   let db;
   const contexts = [], errors = [];
   async function newPage() {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: 'block' });
+    const ctx = await localContext(srv, { viewport: { width: 1440, height: 960 } });
     contexts.push(ctx);
-    await ctx.route('**/*', route => new URL(route.request().url()).origin === srv.base ? route.continue() : route.abort());
     ctx.setDefaultTimeout(8000);
     const p = await ctx.newPage();
     p.on('pageerror', e => errors.push(e.message));
@@ -88,7 +87,7 @@ export async function communitySmoke({ tmp, browser, startServer, stopServer, ad
     await player.locator('[data-reviews-cold]').waitFor();
     assert.equal(await player.locator('[data-claim-form], [data-claim-action]').count(), 0, '未登录详情不应输出认领表单或操作按钮');
     for (const action of ['challenge', 'verify']) {
-      const r = await guest.request.post(`${srv.base}/api/claim/${action}`, { headers: { origin: srv.base }, data: { slug: 'smoke-community' } });
+      const r = await guest.request.post(`${srv.base}/api/claim/${action}`, { maxRedirects: 0, headers: { origin: srv.base }, data: { slug: 'smoke-community' } });
       assert.equal(r.status(), 401, `未登录 ${action}`);
     }
     assert.equal(new URL(await player.locator('[data-like-login]').getAttribute('href'), url).searchParams.get('returnTo'), target);

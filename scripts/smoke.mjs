@@ -18,6 +18,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ENTRY = join(ROOT, 'dist/server/entry.mjs');
 const SHOTS = join(ROOT, 'test-results');
 const HOST = '127.0.0.1';
+const PROBE_IP = '93.184.216.34'; // 进程内替身的字面 IP，不解析域名
 const SECRET = randomBytes(18).toString('base64url'); // 管理员口令：只在内存里，永不输出
 const SESSION = randomBytes(32).toString('hex');
 const SECRETS = [SECRET, SESSION];
@@ -55,10 +56,10 @@ function cleanEnv(extra) {
   for (const k of ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL']) if (process.env[k]) base[k] = process.env[k];
   return { ...base, ENABLE_BUILTIN_POLLER: 'false', TRUST_PROXY: '0', ...extra };
 }
-async function startServer({ db, env = {}, preload }) {
+async function startServer({ db, env = {} }) {
   const port = await freePort();
   const base = `http://${HOST}:${port}`;
-  const child = spawn(process.execPath, [...(preload ? ['--import', preload] : []), ENTRY], {
+  const child = spawn(process.execPath, ['--import', new URL('./smoke-mail-preload.mjs', import.meta.url).href, ENTRY], {
     cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
     env: cleanEnv({ HOST, PORT: String(port), SITE_URL: base, DB_PATH: db, SESSION_SECRET: SESSION, ...env }),
   });
@@ -71,7 +72,7 @@ async function startServer({ db, env = {}, preload }) {
   const t0 = Date.now();
   for (;;) {
     if (exited) throw new Error(`服务提前退出：\n${srv.log}`);
-    try { if ((await fetch(`${base}/robots.txt`)).ok) return srv; } catch { /* 还没起来 */ }
+    try { if ((await fetch(`${base}/robots.txt`, { redirect: 'error' })).ok) return srv; } catch { /* 还没起来 */ }
     if (Date.now() - t0 > 25_000) throw new Error(`服务 25s 内未就绪：\n${srv.log}`);
     await new Promise((r) => setTimeout(r, 150));
   }
@@ -112,6 +113,12 @@ async function sample(db, slugs, { online = true, latencyMs = 30, playersOnline 
 }
 
 // ------------------------------------------------------------------ 浏览器辅助
+async function localContext(srv, options = {}) {
+  const ctx = await browser.newContext({ ...options, serviceWorkers: 'block' });
+  await ctx.route('**/*', route => new URL(route.request().url()).origin === srv.base ? route.continue() : route.abort());
+  await ctx.routeWebSocket('**/*', socket => socket.close());
+  return ctx;
+}
 function watch(page, srv) {
   const bad = [];
   page.on('console', (m) => { if (m.type() === 'error') bad.push(`console.error: ${m.text()} @ ${m.location().url}`); });
@@ -156,17 +163,18 @@ async function main() {
   const tmp = mkdtempSync(join(tmpdir(), 'minepulse-e2e-'));
   tempDirs.push(tmp);
 
-  if (process.env.CHROME_PATH) browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true });
+  // 即使 Chrome 预连接或跟随重定向，非回环流量也只能走不可解析的代理。
+  const launch = { headless: true, args: ['--proxy-server=http://offline.invalid:80', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] };
+  if (process.env.CHROME_PATH) browser = await chromium.launch({ ...launch, executablePath: process.env.CHROME_PATH });
   else {
-    try { browser = await chromium.launch({ channel: 'chrome', headless: true }); }
-    catch { browser = await chromium.launch({ headless: true }); }
+    try { browser = await chromium.launch({ ...launch, channel: 'chrome' }); }
+    catch { browser = await chromium.launch(launch); }
   }
 
   phase('登录与社区');
   await step('隔离邮箱登录、玩家互动、服主回复与评价审核', () => communitySmoke({
-    tmp, browser, startServer, stopServer, adminPassword: SECRET, shots: SHOTS, noOverflow,
+    tmp, localContext, startServer, stopServer, adminPassword: SECRET, shots: SHOTS, noOverflow,
   }));
-  // 只跑本地社区链路，不进入旧版包含真实探测的 A–C 阶段。
   if (communityOnly) return;
 
   // ============================================================== A. 全新空库 + 真实投稿 + 管理流程
@@ -174,7 +182,7 @@ async function main() {
   const dbA = join(tmp, 'a', 'minepulse.db');
   const A = await startServer({ db: dbA, env: { ADMIN_PASSWORD: SECRET } });
   let id, slug;
-  const ctxA = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const ctxA = await localContext(A, { viewport: { width: 1280, height: 900 } });
   const pageA = await ctxA.newPage();
   const wA = watch(pageA, A);
 
@@ -188,24 +196,23 @@ async function main() {
     eq((await get(A, '/server/not-exist')).status, 404, '未知详情');
   });
 
-  await step('/api/probe 对 zenoxs.cn 真实读数', async () => {
-    const r = await post(A, '/api/probe', { address: 'zenoxs.cn', edition: 'java' });
+  await step('/api/probe 解析固定 Java 替身读数', async () => {
+    const r = await post(A, '/api/probe', { address: PROBE_IP, edition: 'java' });
     const j = await r.json();
     eq(r.status, 200, `/api/probe 状态（${JSON.stringify(j).slice(0, 200)}）`);
-    eq(j.ok, true, 'ok'); eq(j.target.address, 'zenoxs.cn', 'target.address'); eq(j.target.port, 25565, 'target.port');
-    eq(typeof j.reading.online, 'boolean', 'reading.online');
-    if (j.reading.online) {
-      assert(Number.isInteger(j.reading.playersOnline) && Number.isInteger(j.reading.playersMax), '在线时应有人数读数');
-      assert(Number.isFinite(j.reading.latencyMs), '在线时应有延迟读数');
-    }
-    console.log(`       zenoxs.cn 实测：online=${j.reading.online} players=${j.reading.playersOnline}/${j.reading.playersMax} latency=${j.reading.latencyMs}ms version=${j.reading.version}`);
+    eq(j.ok, true, 'ok'); eq(j.target.address, PROBE_IP, 'target.address'); eq(j.target.port, 25565, 'target.port');
+    eq(j.reading.online, true, 'reading.online');
+    eq(j.reading.playersOnline, 7, 'reading.playersOnline'); eq(j.reading.playersMax, 20, 'reading.playersMax');
+    eq(j.reading.version, '1.21', 'reading.version');
+    eq(j.reading.motd.map(run => run.text).join(''), '离线探针夹具', 'reading.motd');
+    assert(Number.isFinite(j.reading.latencyMs), '在线时应有延迟读数');
   });
 
   await step('SSRF/来源防护保持生效（环回被拒、无 Origin 被拒）', async () => {
     const r = await post(A, '/api/probe', { address: '127.0.0.1', edition: 'java' });
     const j = await r.json();
     assert([400, 422].includes(r.status) && j.ok !== true, `环回探测应被拒：${r.status} ${JSON.stringify(j).slice(0, 120)}`);
-    const r2 = await fetch(A.base + '/api/probe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"address":"zenoxs.cn"}' });
+    const r2 = await fetch(A.base + '/api/probe', { method: 'POST', headers: { 'content-type': 'application/json' }, redirect: 'error', body: JSON.stringify({ address: PROBE_IP }) });
     eq(r2.status, 403, '无 Origin 应 403');
   });
 
@@ -217,11 +224,11 @@ async function main() {
 
   await step('UI 投稿 TSL（探测预览 → 资料 → 不勾验证 → 回执）', async () => {
     await pageA.goto(A.base + '/submit');
-    await pageA.fill('#f-address', 'zenoxs.cn');
+    await pageA.fill('#f-address', PROBE_IP);
     await pageA.click('[data-action="probe"]');
     await pageA.waitForSelector('[data-preview][data-state="live"]', { timeout: 25_000 });
     const addr = await pageA.textContent('[data-pv-addr]');
-    assert(addr.includes('zenoxs.cn:25565'), `预览地址不对：${addr}`);
+    assert(addr.includes(`${PROBE_IP}:25565`), `预览地址不对：${addr}`);
     await pageA.fill('#f-name', 'TSL E2E');
     await pageA.fill('#f-summary', '端到端测试投稿，审核通过前不应公开');
     await pageA.fill('#f-tags', '纯净生存，养老建筑');
@@ -245,7 +252,7 @@ async function main() {
 
   await step('重复投稿被拒（409）', async () => {
     const r = await post(A, '/api/submit', {
-      address: 'zenoxs.cn', edition: 'java', name: 'TSL dup', summary: '重复投稿应被拒绝', region: 'cn', auth_mode: 'online',
+      address: PROBE_IP, edition: 'java', name: 'TSL dup', summary: '重复投稿应被拒绝', region: 'cn', auth_mode: 'online',
       locale: 'zh-CN', tags: [], version_range: '', contact: '', description: '', website_url: '', qq_group: '', kook_url: '', verify: false, hp: '',
     });
     eq(r.status, 409, '重复投稿');
@@ -288,7 +295,7 @@ async function main() {
   });
 
   await step('通过上架 → 公开可见', async () => {
-    await sample(dbA, [slug]); // 即使公网投稿探测离线，也只测试审核对在线投稿的影响
+    await sample(dbA, [slug]); // 固定在线样本，单独验证审核对公开状态的影响
     eq((await pub()).total, 0, '在线的待审服务器也不能公开');
     await row().locator('button[data-act="status"][data-value="approved"]').click();
     await flash('已更新');
@@ -325,16 +332,16 @@ async function main() {
   await step('在线探测按钮（后台单服）', async () => {
     await gotoTab('approved');
     await row().locator('button[data-act="probe"]').click();
-    await flash('探测');
+    await flash('探测完成');
+    eq((await pub()).servers[0]?.last_players_online, 7, '单服探测应写入替身人数');
   });
 
-  await step('全站探测按钮写入真实样本', async () => {
+  await step('全站探测按钮写入替身样本', async () => {
     await pageA.locator('button[data-act="probe-all"]').click();
     await flash('全量探测完成，写入 1 条样本');
   });
 
   await step('下架（归档）→ 公开不可见', async () => {
-    await sample(dbA, [slug]); // 后台真实探测可能得到离线，归档与重新上架测试固定为在线
     await gotoTab('approved');
     await row().locator('button[data-act="status"][data-value="archived"]').click();
     await flash('已更新');
@@ -354,7 +361,7 @@ async function main() {
     await flash('已更新');
     await gotoTab('archived');
     // 直接走 API 把归档改成拒绝，覆盖 rejected 状态的公开隔离
-    const r = await ctxA.request.post(A.base + '/api/admin/servers', { headers: { origin: A.base }, data: { id, patch: { status: 'rejected' } } });
+    const r = await ctxA.request.post(A.base + '/api/admin/servers', { maxRedirects: 0, headers: { origin: A.base }, data: { id, patch: { status: 'rejected' } } });
     eq(r.status(), 200, '拒绝 API');
     eq((await pub()).total, 0, '拒绝后公开 total');
     eq((await get(A, `/server/${slug}`)).status, 404, '拒绝后详情');
@@ -380,7 +387,8 @@ async function main() {
       eq(r.status, 401, `未登录 ${action}`);
       assert(!r.headers.has('set-cookie'), '未登录不得签发挑战 cookie');
     }
-    const page = await browser.newPage();
+    const guest = await localContext(A);
+    const page = await guest.newPage();
     try {
       await page.goto(`${A.base}/server/${slug}`);
       eq(await page.locator('[data-claim-form], [data-claim-action]').count(), 0, '未登录不渲染认领表单');
@@ -388,14 +396,14 @@ async function main() {
       const login = new URL(page.url());
       eq(login.pathname, '/login', '进入登录页');
       eq(new URL(login.searchParams.get('returnTo'), A.base).pathname, `/server/${slug}`, '登录应返回当前服');
-    } finally { await page.close(); }
+    } finally { await guest.close(); }
   });
 
 
   await step('退出登录后管理接口再次 401', async () => {
     await pageA.locator('button[data-act="logout"]').click();
     await pageA.waitForSelector('form[data-login]');
-    eq((await ctxA.request.get(A.base + '/api/admin/servers')).status(), 401, '登出后 GET');
+    eq((await ctxA.request.get(A.base + '/api/admin/servers', { maxRedirects: 0 })).status(), 401, '登出后 GET');
     wA.expectOnly('登出', /http 401/);
   });
 
@@ -412,7 +420,7 @@ async function main() {
     fixture.prepare('UPDATE servers SET updated_at = ? + id * 86400000').run(Date.UTC(2024, 0, 1, 12, 34, 56, 789));
   } finally { fixture.close(); }
   const B = await startServer({ db: dbB }); // 不设口令：验证后台禁用
-  const seo = await browser.newContext({ javaScriptEnabled: false, reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+  const seo = await localContext(B, { javaScriptEnabled: false, reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
   const page = await seo.newPage();
   page.setDefaultTimeout(5_000);
   const canonical = async (path) => eq(await page.locator('link[rel="canonical"]').getAttribute('href'), B.base + path, `${path} canonical`);
@@ -628,7 +636,7 @@ async function main() {
 
   for (const vp of [{ n: 390, w: 390, h: 844, mobile: true }, { n: 1440, w: 1440, h: 900, mobile: false }]) {
     const tag = `${vp.n}px`;
-    const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, isMobile: vp.mobile, hasTouch: vp.mobile, deviceScaleFactor: 1 });
+    const ctx = await localContext(C, { viewport: { width: vp.w, height: vp.h }, isMobile: vp.mobile, hasTouch: vp.mobile, deviceScaleFactor: 1 });
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: C.base });
     const page = await ctx.newPage();
     const w = watch(page, C);

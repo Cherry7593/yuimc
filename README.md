@@ -38,7 +38,7 @@ DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run seed:demo-history
 DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run dev
 ```
 
-验证建议顺序：`npm test` → `npm run build` → `npm run test:e2e`。E2E 默认使用本机 Chrome，也可用 `CHROME_PATH` 指定可执行文件；它启动独立临时库和回环服务，截图留在 `test-results/`。内置探针默认关闭，可先用 `npm run probe:once` 获取第一批真实读数。
+验证建议顺序：`npm test` → `npm run build` → `npm run test:e2e`。默认 E2E 全程离线：使用已安装的 Chrome（可用 `CHROME_PATH` 指定），只启动临时 SQLite 库和随机端口的回环服务；浏览器只访问当前夹具。MC 状态响应和邮件发送由服务进程内的替身提供，不查询公网 DNS，也不连接游戏服或邮件平台。探测、投稿、审核等流程仍走应用本身。截图留在 `test-results/`。
 
 ## 配置
 
