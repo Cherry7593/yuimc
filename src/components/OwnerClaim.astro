@@ -1,0 +1,252 @@
+---
+/**
+ * 服主认领小卡（仅在 verified_owner = 0 的详情页渲染）。三步：获取口令 → 可选补充资料 → 探测并完成认领。
+ * 行为在 OwnerClaim.client.ts；所有判定在服务端（POST /api/claim/challenge、/api/claim/verify）。
+ * Hooks（E2E）:
+ *   section[data-owner-claim][data-slug]（展开时带 [data-open]）
+ *   button[data-claim-toggle]（aria-expanded）→ [data-claim-panel]
+ *   button[data-claim-action="challenge"] · [data-claim-token]（口令区，hidden 直到拿到口令）
+ *     code[data-claim-token-code] · button[data-claim-copy] · [data-claim-exp] · [data-claim-target]
+ *   form[data-claim-form] 字段 name=website_url|qq_group|kook_url|summary|contact，错误槽 [data-claim-error-for=<name>]
+ *   button[data-claim-action="verify"] · [data-claim-error]（role=alert）· [data-claim-success]（成功后刷新页面）
+ *   [data-claim-step="token|info|verify"]（data-done / data-current）
+ */
+import Icon from './Icon.astro';
+import CopyButton from './CopyButton.astro';
+
+interface Props {
+  slug: string;
+  /** 展示用地址（host[:port]） */
+  address: string;
+  website?: string | null;
+  qq?: string | null;
+  kook?: string | null;
+  summary?: string | null;
+}
+
+const { slug, address, website, qq, kook, summary } = Astro.props;
+const keep = (v: string | null | undefined, fallback: string) => (v && v.trim() ? `留空保持：${v.trim()}` : fallback);
+---
+
+<section id="claim" class="claim" aria-labelledby="claim-title" data-owner-claim data-slug={slug}>
+  <div class="claim-intro">
+    <span class="claim-mark" aria-hidden="true"><Icon name="shield" size={18} /></span>
+    <div class="claim-copy">
+      <h2 id="claim-title" class="claim-title">你是这个服务器的服主？</h2>
+      <p class="claim-lede">在 MOTD 里放一个临时口令即可认领，通过后页面会显示「服主已认证」，还能顺手更新官网和社区入口。</p>
+    </div>
+  </div>
+  <button type="button" class="btn btn-sm claim-toggle" aria-expanded="false" aria-controls="claim-panel" data-claim-toggle>
+    <span class="lbl-closed">认领此服务器</span>
+    <span class="lbl-open">收起认领面板</span>
+    <Icon name="chevron-down" size={14} class="claim-chev" />
+  </button>
+
+  <div class="claim-panel" id="claim-panel" data-claim-panel hidden>
+    <noscript><p class="notice notice-warn">认领需要启用 JavaScript。</p></noscript>
+    <form class="claim-form" novalidate data-claim-form>
+      <ol class="claim-steps">
+        <!-- 01 口令 -->
+        <li class="cs" data-claim-step="token" data-current>
+          <span class="cs-num num" aria-hidden="true">1</span>
+          <div class="cs-body">
+            <h3 class="cs-title">获取认领口令</h3>
+            <p class="cs-hint">口令 30 分钟内有效，只对 <code class="num cs-addr" data-claim-target>{address}</code> 和你当前的网络有效。</p>
+            <button type="button" class="btn btn-sm cs-get" data-claim-action="challenge">
+              <Icon name="shield" size={14} />
+              <span data-claim-challenge-label>获取认领口令</span>
+            </button>
+            <p class="cs-hint" data-claim-challenge-error role="alert" hidden></p>
+            <div class="cs-token" data-claim-token hidden>
+              <div class="cs-well well">
+                <code id="claim-token-code" class="cs-code num" data-claim-token-code></code>
+                <CopyButton text="" what="认领口令" label="复制" size="sm" variant="ghost" target="claim-token-code" class="cs-copy" data-claim-copy="" />
+              </div>
+              <p class="cs-hint">
+                有效期至 <span class="num" data-claim-exp>—</span>。把口令临时放在服务端 MOTD 开头，保存并让修改生效；互通服请改 Java 端。认领完成后即可撤掉。
+              </p>
+            </div>
+          </div>
+        </li>
+
+        <!-- 02 可选资料 -->
+        <li class="cs" data-claim-step="info">
+          <span class="cs-num num" aria-hidden="true">2</span>
+          <div class="cs-body">
+            <h3 class="cs-title">补充或更新资料<span class="cs-opt">全部选填</span></h3>
+            <p class="cs-hint">留空的项目保持原样，不会被清空。</p>
+            <div class="cs-fields">
+              <div class="field">
+                <label class="field-label" for="claim-website">官网</label>
+                <input id="claim-website" name="website_url" class="input input-mono" type="url" inputmode="url" maxlength="200"
+                  autocomplete="url" spellcheck="false" placeholder={keep(website, 'https://')} aria-describedby="claim-e-website_url" />
+                <p class="field-error" id="claim-e-website_url" data-claim-error-for="website_url" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field-label" for="claim-qq">QQ 群号</label>
+                <input id="claim-qq" name="qq_group" class="input input-mono" inputmode="numeric" maxlength="12" autocomplete="off"
+                  placeholder={keep(qq, '123456789')} aria-describedby="claim-e-qq_group" />
+                <p class="field-error" id="claim-e-qq_group" data-claim-error-for="qq_group" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field-label" for="claim-kook">KOOK 邀请链接</label>
+                <input id="claim-kook" name="kook_url" class="input input-mono" type="url" inputmode="url" maxlength="200" autocomplete="off"
+                  spellcheck="false" placeholder={keep(kook, 'https://kook.top/xxxxxx')} aria-describedby="claim-e-kook_url" />
+                <p class="field-error" id="claim-e-kook_url" data-claim-error-for="kook_url" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field-label" for="claim-summary">一句话简介</label>
+                <input id="claim-summary" name="summary" class="input" maxlength="80" autocomplete="off"
+                  placeholder={keep(summary, '纯净生存，长期稳定，不删档')} aria-describedby="claim-h-summary claim-e-summary" />
+                <p class="field-hint" id="claim-h-summary">显示在列表卡片上，最多 80 字。</p>
+                <p class="field-error" id="claim-e-summary" data-claim-error-for="summary" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field-label" for="claim-contact">联系方式<span class="opt">仅管理员可见</span></label>
+                <input id="claim-contact" name="contact" class="input" maxlength="100" autocomplete="off"
+                  placeholder="QQ / 邮箱" aria-describedby="claim-e-contact" />
+                <p class="field-error" id="claim-e-contact" data-claim-error-for="contact" hidden></p>
+              </div>
+            </div>
+          </div>
+        </li>
+
+        <!-- 03 验证 -->
+        <li class="cs" data-claim-step="verify">
+          <span class="cs-num num" aria-hidden="true">3</span>
+          <div class="cs-body">
+            <h3 class="cs-title">探测并完成认领</h3>
+            <p class="cs-hint">本站会立即探测服务器，在实时 MOTD 里找到口令才算通过；探测约需几秒。</p>
+            <div class="notice notice-error cs-msg" role="alert" data-claim-error hidden>
+              <Icon name="alert" size={16} />
+              <span data-claim-error-text></span>
+            </div>
+            <div class="notice notice-ok cs-msg" role="status" data-claim-success hidden>
+              <Icon name="check-circle" size={16} />
+              <span><strong>认领成功！</strong>正在刷新页面…</span>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block" data-claim-action="verify">
+              <Icon name="pulse" size={16} />
+              <span data-claim-verify-label>立即探测并完成认领</span>
+            </button>
+          </div>
+        </li>
+      </ol>
+    </form>
+  </div>
+</section>
+
+<script>
+  import { initOwnerClaim } from './OwnerClaim.client.ts';
+  initOwnerClaim();
+</script>
+
+<style>
+  .claim {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    min-width: 0;
+    padding: 1rem 1.1rem;
+    border-radius: var(--r-lg);
+    border: 1px dashed var(--line-2);
+    background: var(--surface);
+    transition: border-color 200ms, box-shadow 200ms;
+  }
+  .claim[data-open] { border-style: solid; border-color: var(--line); box-shadow: var(--shadow-sm); }
+  .claim-intro { display: flex; align-items: flex-start; gap: 0.75rem; min-width: 0; }
+  .claim-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--r-md);
+    background: var(--brand-soft);
+    color: var(--brand-fg);
+  }
+  .claim-copy { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+  .claim-title { font-size: 0.92rem; font-weight: 700; color: var(--fg); line-height: 1.4; }
+  .claim-lede { font-size: 0.8rem; color: var(--fg-3); line-height: 1.6; }
+
+  .claim-toggle { align-self: stretch; }
+  .claim-toggle .lbl-open,
+  .claim-toggle[aria-expanded='true'] .lbl-closed { display: none; }
+  .claim-toggle[aria-expanded='true'] .lbl-open { display: inline; }
+  .claim-toggle :global(.claim-chev) { transition: transform 200ms var(--ease-out); }
+  .claim-toggle[aria-expanded='true'] :global(.claim-chev) { transform: rotate(180deg); }
+
+  .claim-panel { min-width: 0; padding-top: 0.85rem; border-top: 1px solid var(--line-soft); }
+  @media (prefers-reduced-motion: no-preference) {
+    .claim-panel:not([hidden]) { animation: claim-in 240ms var(--ease-out); }
+  }
+  @keyframes claim-in { from { opacity: 0; transform: translateY(-4px); } }
+
+  .claim-steps { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+  .cs { position: relative; display: grid; grid-template-columns: 1.6rem minmax(0, 1fr); column-gap: 0.7rem; padding-bottom: 1.1rem; }
+  .cs:last-child { padding-bottom: 0; }
+  /* 步骤之间的竖向连线 */
+  .cs:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    top: 1.85rem;
+    bottom: 0.25rem;
+    left: calc(0.8rem - 0.5px);
+    width: 1px;
+    background: var(--line);
+  }
+  .cs-num {
+    display: inline-grid;
+    place-items: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--fg-3);
+    font-size: 0.72rem;
+    font-weight: 700;
+    transition: background-color 200ms, color 200ms, border-color 200ms;
+  }
+  .cs[data-current] .cs-num { border-color: transparent; background: var(--brand); color: var(--brand-ink); }
+  .cs[data-done] .cs-num { border-color: var(--brand-line); background: var(--brand-soft); color: var(--brand-fg); }
+  .cs[data-done]:not(:last-child)::before { background: var(--brand-line); }
+  .cs-body { display: flex; flex-direction: column; gap: 0.55rem; min-width: 0; padding-top: 0.15rem; }
+  .cs-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.45rem; font-size: 0.875rem; font-weight: 700; color: var(--fg); line-height: 1.4; }
+  .cs-opt { font-size: 0.72rem; font-weight: 500; color: var(--fg-3); }
+  .cs-hint { font-size: 0.78rem; color: var(--fg-3); line-height: 1.6; overflow-wrap: anywhere; }
+  .cs-addr { color: var(--fg-2); font-size: 0.76rem; }
+  .cs-get { align-self: flex-start; }
+
+  .cs-token { display: flex; flex-direction: column; gap: 0.45rem; min-width: 0; }
+  .cs-well { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 0; padding: 0.5rem 0.5rem 0.5rem 0.8rem; }
+  .cs-code {
+    min-width: 0;
+    font-size: 1.05rem;
+    font-weight: 750;
+    letter-spacing: 0.08em;
+    color: var(--brand-fg);
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+  .cs-well :global(.cs-copy) { flex: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .cs-token:not([hidden]) { animation: claim-in 240ms var(--ease-out); }
+  }
+
+  .cs-fields { display: flex; flex-direction: column; gap: 0.75rem; }
+  .cs-fields .input { min-height: 2.5rem; font-size: 0.875rem; }
+  .cs-fields .input-mono { font-size: 0.82rem; }
+  .cs-fields .input::placeholder { text-overflow: ellipsis; }
+  .cs-fields .field-label { font-size: 0.8rem; }
+  /* 平板宽度下侧栏在主列下方、整宽排列：字段两列更紧凑 */
+  @media (min-width: 640px) and (max-width: 1023px) {
+    .cs-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1rem; }
+  }
+  .cs-msg { font-size: 0.82rem; }
+  .cs-msg > span { min-width: 0; overflow-wrap: anywhere; }
+
+  @media (forced-colors: active) {
+    .cs[data-current] .cs-num { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  }
+</style>

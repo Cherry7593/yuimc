@@ -341,6 +341,37 @@ export function validateAdminPatch(raw: unknown): Validated<AdminPatch> {
   return { ok: true, value: out };
 }
 
+// ---------------------------------------------------------------- 已收录服务器认领
+
+const CLAIM_FIELDS = ['summary', 'description', 'website_url', 'qq_group', 'kook_url', 'contact'] as const;
+export type ClaimPatch = Partial<Pick<ServerFields, (typeof CLAIM_FIELDS)[number]>>;
+
+/** 仅允许认领资料；复用管理员字段清洗，不把清洗后为空的值写回。 */
+export function validateClaimInput(raw: Record<string, unknown>, verify: boolean): Validated<{ slug: string; patch: ClaimPatch }> {
+  const allowed: readonly string[] = verify ? CLAIM_FIELDS : [];
+  const errors: FieldErrors = Object.create(null);
+  const fields: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === 'slug') continue;
+    if (!allowed.includes(key)) errors[key] = 'unknown_field';
+    else if (typeof value !== 'string') errors[key] = 'invalid';
+    else fields[key] = value;
+  }
+  const slug = raw.slug;
+  if (typeof slug !== 'string' || !SLUG_RE.test(slug)) errors.slug = 'invalid';
+  if (Object.keys(errors).length || typeof slug !== 'string') return { ok: false, errors };
+  const patch: ClaimPatch = {};
+  if (Object.keys(fields).length) {
+    const cleaned = validateAdminPatch(fields);
+    if (!cleaned.ok) return cleaned;
+    for (const key of CLAIM_FIELDS) {
+      const v = cleaned.value[key];
+      if (v) patch[key] = v;
+    }
+  }
+  return { ok: true, value: { slug, patch } };
+}
+
 // ---------------------------------------------------------------- 探测结果清洗
 
 export const MOTD_COLOR_NAMES = [

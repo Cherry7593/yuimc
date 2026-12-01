@@ -6,6 +6,8 @@ import { deriveKey, signToken, verifyToken } from './signed-token.ts';
 
 type Env = Record<string, string | undefined>;
 
+export const CLAIM_COOKIE = 'mcsl_owner_claim';
+export const CLAIM_COOKIE_PATH = '/api/claim';
 export const CHALLENGE_COOKIE = 'mcsl_challenge';
 export const CHALLENGE_TTL_MS = 30 * 60 * 1000;
 
@@ -15,7 +17,10 @@ export interface ChallengeTarget {
   edition: Edition;
 }
 
+export interface ClaimTarget extends ChallengeTarget { id: number }
+
 interface ChallengePayload {
+  id?: number; // 仅收录后认领绑定数据库身份
   v: 1;
   t: string; // token
   a: string;
@@ -34,10 +39,11 @@ export function newChallengeToken(): string {
   return `MP-${s}`;
 }
 
-export function issueChallenge(target: ChallengeTarget, userKey: string, env: Env = process.env, now = Date.now()) {
+function issue(target: ChallengeTarget, userKey: string, key: Buffer, now: number, claimId?: number) {
   const token = newChallengeToken();
   const expiresAt = now + CHALLENGE_TTL_MS;
   const payload: ChallengePayload = {
+    id: claimId,
     v: 1,
     t: token,
     a: target.address.toLowerCase(),
@@ -46,8 +52,16 @@ export function issueChallenge(target: ChallengeTarget, userKey: string, env: En
     u: userKey,
     exp: expiresAt,
   };
-  const cookie = signToken(payload as unknown as Record<string, unknown>, deriveKey('challenge', '', env));
+  const cookie = signToken({ ...payload }, key);
   return { token, expiresAt, cookie };
+}
+
+export function issueChallenge(target: ChallengeTarget, userKey: string, env: Env = process.env, now = Date.now()) {
+  return issue(target, userKey, deriveKey('challenge', '', env), now);
+}
+
+export function issueClaimChallenge(target: ClaimTarget, userKey: string, env: Env = process.env, now = Date.now()) {
+  return issue(target, userKey, deriveKey('owner-claim', '', env), now, target.id);
 }
 
 export type ChallengeCheck =
@@ -61,12 +75,24 @@ export function readChallenge(
   env: Env = process.env,
   now = Date.now(),
 ): ChallengeCheck {
-  const p = verifyToken<ChallengePayload>(cookie, deriveKey('challenge', '', env), now);
+  const result = check(cookie, target, userKey, deriveKey('challenge', '', env), now);
+  return result.ok ? { ok: true, token: result.token } : result;
+}
+
+export function readClaimChallenge(
+  cookie: string | undefined | null, target: ClaimTarget, userKey: string, env: Env = process.env, now = Date.now(),
+) {
+  return check(cookie, target, userKey, deriveKey('owner-claim', '', env), now, target.id);
+}
+
+function check(cookie: string | undefined | null, target: ChallengeTarget, userKey: string, key: Buffer, now: number, claimId?: number):
+  { ok: true; token: string; expiresAt: number } | Extract<ChallengeCheck, { ok: false }> {
+  const p = verifyToken<ChallengePayload>(cookie, key, now);
   if (!p || p.v !== 1 || typeof p.t !== 'string') return { ok: false, reason: 'challenge_missing' };
-  if (p.u !== userKey || p.a !== target.address.toLowerCase() || p.p !== target.port || p.e !== target.edition) {
+  if (p.id !== claimId || p.u !== userKey || p.a !== target.address.toLowerCase() || p.p !== target.port || p.e !== target.edition) {
     return { ok: false, reason: 'challenge_mismatch' };
   }
-  return { ok: true, token: p.t };
+  return { ok: true, token: p.t, expiresAt: p.exp };
 }
 
 /** MOTD 纯文本（去掉残留 § 格式码，合并空白）后不区分大小写包含口令。 */

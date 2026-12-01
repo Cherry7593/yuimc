@@ -72,7 +72,7 @@ test('探测输入：默认端口、地址内嵌端口、私网字面量与禁�
 });
 
 const good = {
-  name: '  桃花源  生存 ', address: 'play.example.com', edition: 'java', summary: '纯净生存，长期稳定',
+  name: '  星光  生存 ', address: 'play.example.com', edition: 'java', summary: '纯净生存，长期稳定',
   tags: ['生存', '#纯净', '生存'], website_url: 'https://example.com/a', qq_group: '123456', contact: 'qq 10001',
   description: '第一行\r\n\r\n\r\n\r\n第二行\u202e', kook_url: 'https://kook.top/abc',
 };
@@ -81,7 +81,7 @@ test('投稿校验：清洗文本、去重标签、URL 白名单、蜜罐', () =
   const r = validateSubmission(good);
   assert.ok(r.ok);
   if (!r.ok) return;
-  assert.equal(r.value.name, '桃花源 生存');
+  assert.equal(r.value.name, '星光 生存');
   assert.deepEqual(r.value.tags, ['生存', '纯净']);
   assert.equal(r.value.description, '第一行\n\n第二行');
   assert.equal(r.value.port, 25565);
@@ -131,8 +131,8 @@ test('探测结果清洗：颜色白名单、长度上限、图标仅 PNG data U
 
 test('slug 生成', () => {
   assert.equal(slugBase('Taohua Survival!', 'x.example.com'), 'taohua-survival');
-  assert.equal(slugBase('桃花源', 'play.taohua.cn'), 'taohua');
-  assert.equal(slugBase('桃花源', '1.2.3.4'), 'server');
+  assert.equal(slugBase('星光服', 'play.starlight.cn'), 'starlight');
+  assert.equal(slugBase('星光服', '1.2.3.4'), 'server');
 });
 
 test('投稿入库：参数化写入、查重、每 IP 待审上限、管理员白名单更新', () => {

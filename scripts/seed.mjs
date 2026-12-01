@@ -4,7 +4,7 @@ import { db } from '../src/lib/db.ts';
 // 编辑收录，不是服主认领。每行官网/加入指南是地址与玩法的来源；
 // 不保证当前在线，也不从第三方榜单复制人数。动态版本与人数等到实测再写。
 const entries = [
-  ['tsl','TSL 桃花源','zenoxs.cn','cn','https://zenoxs.cn',['纯净生存','养老建筑','生电红石'],'在社区里安家，与邻居一起修路、建造和研究红石。'],
+  ['tsl','TSL','zenoxs.cn','cn','https://zenoxs.cn',['纯净生存','养老建筑','生电红石'],'在社区里安家，与邻居一起修路、建造和研究红石。'],
   ['kedama','毛玉线圈物语','play.craft.moe','cn','https://craft.moe/join',['纯净生存','生电红石'],'尽量保留单机原版体验，为建筑与红石创作留出空间。'],
   ['nyaacat','喵窝 NyaaCat','play.nyaacat.com','cn','https://wiki.nyaa.cat/',['纯净生存','养老建筑'],'需要申请白名单的中文玩家社区。加入前请先阅读新人指南。'],
   ['mua','MUA 高校联合大厅','mc.mualliance.cn','cn','https://docs.mualliance.cn/zh/dev/union/lobby',['高校社区'],'使用高校联盟皮肤站或成员校账号，从大厅前往各校世界。各校准入要求以官方说明为准。','java','littleskin'],

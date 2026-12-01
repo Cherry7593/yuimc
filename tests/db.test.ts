@@ -10,7 +10,7 @@ const dir = mkdtempSync(join(tmpdir(), 'minepulse-test-'));
 process.env.DB_PATH = join(dir, 'real.db');
 after(() => { db().close(); rmSync(dir, { recursive: true, force: true }); });
 const hour = 3_600_000;
-const result = { online: true, playersOnline: 12, playersMax: 50, latencyMs: 37, version: '1.21', motd: [{ text: '桃花源', bold: true }], icon: null };
+const result = { online: true, playersOnline: 12, playersMax: 50, latencyMs: 37, version: '1.21', motd: [{ text: '星光服', bold: true }], icon: null };
 
 test('采样原子更新、按窗口计算、乱序不倒退、默认仅列出已发布服', () => {
   const d = db();

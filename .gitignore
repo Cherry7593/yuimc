@@ -7,5 +7,6 @@ dist/
 data/*.db*
 data/.minepulse-preview-*/
 test-results/
+/logs/preview.log
 .DS_Store
 *.tsbuildinfo

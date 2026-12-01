@@ -1,6 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
+import type { ClaimPatch } from './validation.ts';
+import type { ClaimTarget } from './challenge.ts';
 import type { Edition, ProbeReading, Sample, Server, Status } from './model.ts';
 
 export const DEMO_APPLICATION_ID = 0x4d50444d; // MPDM, survives renames and SQLite backup
@@ -86,7 +88,6 @@ export interface SampleGuard { token: string; address: string; port: number; edi
 /** Returns false (and writes nothing) when the guard no longer matches under the write lock. */
 export function recordSample(id: number, r: ProbeReading, at = Date.now(), guard?: SampleGuard): boolean {
   const d = db(), now = Date.now();
-  const online = Number(r.online), n = r.online ? r.playersOnline : 0, max = r.online ? r.playersMax : null, ms = r.online ? r.latencyMs : null;
   d.exec('BEGIN IMMEDIATE');
   try {
     if (guard && !d.prepare(`SELECT 1 FROM servers s JOIN probe_leases l ON l.server_id=s.id
@@ -96,15 +97,47 @@ export function recordSample(id: number, r: ProbeReading, at = Date.now(), guard
       d.exec('ROLLBACK');
       return false;
     }
-    d.prepare(`INSERT INTO server_samples VALUES (?,?,?,?,?,?) ON CONFLICT(server_id,sampled_at) DO UPDATE SET
+    writeSample(d, id, r, at, now);
+    d.exec('COMMIT');
+    return true;
+  } catch (e) { if (d.isTransaction) d.exec('ROLLBACK'); throw e; }
+}
+
+/** Caller holds the SQLite write lock. */
+function writeSample(d: DatabaseSync, id: number, r: ProbeReading, at: number, now: number) {
+  const online = Number(r.online), n = r.online ? r.playersOnline : 0, max = r.online ? r.playersMax : null, ms = r.online ? r.latencyMs : null;
+  d.prepare(`INSERT INTO server_samples VALUES (?,?,?,?,?,?) ON CONFLICT(server_id,sampled_at) DO UPDATE SET
       online=excluded.online, players_online=excluded.players_online, players_max=excluded.players_max, latency_ms=excluded.latency_ms`).run(id,at,online,n,max,ms);
-    d.prepare(`UPDATE servers SET last_checked_at=?, last_online=?, last_players_online=?, last_players_max=?, last_latency_ms=?,
+  d.prepare(`UPDATE servers SET last_checked_at=?, last_online=?, last_players_online=?, last_players_max=?, last_latency_ms=?,
       last_version=CASE WHEN $up THEN $v ELSE last_version END, last_motd_json=CASE WHEN $up THEN $motd ELSE last_motd_json END,
       last_icon_data_url=CASE WHEN $up THEN $icon ELSE last_icon_data_url END WHERE id=? AND (last_checked_at IS NULL OR last_checked_at<=?)`)
       .run({up:online,v:r.version,motd:JSON.stringify(r.motd),icon:r.icon},at,online,n,max,ms,id,at);
-    d.prepare(`UPDATE servers SET (uptime_24h,uptime_7d,peak_24h)=(SELECT ${aggregates} FROM server_samples
+  d.prepare(`UPDATE servers SET (uptime_24h,uptime_7d,peak_24h)=(SELECT ${aggregates} FROM server_samples
       WHERE server_id=$id AND sampled_at BETWEEN $week AND $now) WHERE id=$id`).run({id,day:now-DAY,week:now-7*DAY,now});
+}
+
+/** 不读历史、不取私有资料，只读取当前公开认领所需的身份和目标。 */
+export function claimTarget(slug: string) {
+  return db().prepare("SELECT id,address,port,edition,verified_owner FROM servers WHERE slug=? AND status='approved'")
+    .get(slug) as (ClaimTarget & { verified_owner: number }) | undefined;
+}
+
+/** 在同一写锁内绑定核验过的身份、目标和期限，同时更新认证、非空资料、样本。 */
+export function commitClaim(target: ClaimTarget, expiresAt: number, patch: ClaimPatch, reading: ProbeReading): 'ok' | 'changed' | 'expired' {
+  const d = db();
+  d.exec('BEGIN IMMEDIATE');
+  try {
+    const now = Date.now();
+    if (now >= expiresAt) { d.exec('ROLLBACK'); return 'expired'; }
+    const updated = d.prepare(`UPDATE servers SET verified_owner=1, updated_at=?,
+      summary=COALESCE(?,summary), description=COALESCE(?,description), website_url=COALESCE(?,website_url),
+      qq_group=COALESCE(?,qq_group), kook_url=COALESCE(?,kook_url), contact=COALESCE(?,contact)
+      WHERE id=? AND address=? AND port=? AND edition=? AND status='approved' AND verified_owner=0`)
+      .run(now, patch.summary || null, patch.description || null, patch.website_url || null,
+        patch.qq_group || null, patch.kook_url || null, patch.contact || null, target.id, target.address, target.port, target.edition);
+    if (!updated.changes) { d.exec('ROLLBACK'); return 'changed'; }
+    writeSample(d, target.id, reading, now, now);
     d.exec('COMMIT');
-    return true;
+    return 'ok';
   } catch (e) { if (d.isTransaction) d.exec('ROLLBACK'); throw e; }
 }

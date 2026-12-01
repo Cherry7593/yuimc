@@ -5,7 +5,8 @@
  * Hooks: [data-server-detail][data-slug][data-health], button[data-copy-address] "复制服务器地址 …",
  *        [data-motd], [data-live-stats] ([data-stat-now]), a[data-website], a[data-kook],
  *        button[data-copy-qq], section[data-chart], [data-info], [data-description],
- *        section[data-related], a[data-partner-cta].
+ *        section[data-related], a[data-partner-cta],
+ *        [data-badge="verified"]（服主已认证，仅 verified_owner=1）, section[data-owner-claim]（仅 verified_owner=0，见 OwnerClaim.astro）.
  */
 import Base from '../layouts/Base.astro';
 import type { Server } from '../lib/model.ts';
@@ -19,6 +20,7 @@ import PulseChart from './PulseChart.astro';
 import RichText from './RichText.astro';
 import RelatedServers from './RelatedServers.astro';
 import Icon from './Icon.astro';
+import OwnerClaim from './OwnerClaim.astro';
 import { HEALTH_LABEL } from './status.ts';
 import {
   AUTH_HINT,
@@ -100,9 +102,9 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
                 </span>
               )}
               {verified && (
-                <span class="badge badge-verified" data-badge="verified">
-                  <Icon name="check-circle" size={12} />
-                  已验服主
+                <span class="badge badge-verified" data-badge="verified" title="服主已通过 MOTD 口令验证">
+                  <Icon name="shield" size={12} />
+                  服主已认证
                 </span>
               )}
               <span class={`tag tag-${s.edition}`}>{EDITION_LABEL[s.edition] ?? s.edition}</span>
@@ -304,10 +306,14 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
 
             <p class="side-note">
               <Icon name="info" size={14} />
-              在线数据来自本站探针的真实采样；服务器信息由服主提交、经人工审核。
+              在线数据来自本站探针的真实采样；服务器可由服主或玩家投稿，也可由编辑收录。
             </p>
           </div>
         </section>
+
+        {!verified && (
+          <OwnerClaim slug={s.slug} address={addr} website={website} qq={qq} kook={kook} summary={s.summary} />
+        )}
       </aside>
     </div>
 
@@ -432,7 +438,11 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
     .detail-grid { grid-template-columns: minmax(0, 1fr) 21rem; align-items: start; gap: 1.5rem; margin-top: 1.5rem; }
     .detail-main { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
     .detail-side { position: sticky; top: calc(var(--header-h) + 1.25rem); }
+    /* 认领面板展开后侧栏会高于视口，取消吸顶以免底部内容够不着 */
+    .detail-side:has(:global([data-owner-claim][data-open])) { position: static; }
   }
+  .detail-side { display: flex; flex-direction: column; gap: 1rem; }
+  @media (min-width: 1024px) { .detail-side { gap: 1.25rem; } }
 
   .spec-sub { display: block; font-size: 0.78rem; font-weight: 400; color: var(--fg-3); margin-top: 0.1rem; }
   .side-block { display: flex; flex-direction: column; gap: 0.55rem; }

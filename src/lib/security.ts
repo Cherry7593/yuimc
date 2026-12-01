@@ -230,6 +230,8 @@ export function rateLimited(r: RateLimitResult): Response {
 
 // 进程级限流器（单实例部署）。
 export const limiters = {
+  claimChallenge: new RateLimiter({ windowMs: 60_000, perKey: 10, global: 120 }),
+  claimVerify: new RateLimiter({ windowMs: 60_000, perKey: 5, global: 60 }),
   probe: new RateLimiter({ windowMs: 60_000, perKey: 10, global: 120 }),
   submit: new RateLimiter({ windowMs: 60 * 60_000, perKey: 10, global: 120 }),
   login: new RateLimiter({ windowMs: 15 * 60_000, perKey: 5, global: 30 }),
