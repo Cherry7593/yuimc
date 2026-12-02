@@ -52,7 +52,7 @@ Modrinth 风格的 Minecraft 社区目录：**默认清爽浅色**（暖灰白�
 - **运行时**：Astro `output: 'server'` + `@astrojs/node` standalone；`astro.config.mjs` 把入口换成 `src/standalone.ts`，由它在进程启动时调用 `startPoller()`，所以空闲站点也会采样（需 `ENABLE_BUILTIN_POLLER=true`）。
 - **数据**：`src/lib/db.ts` 用 `node:sqlite`，表 `servers`、`server_samples`、`probe_leases`；`probe_leases` 防止同一服务器被并发重复探测。演示库由 `application_id` 与固定文件名识别，生产环境拒绝打开。
 - **目录读取**：`history.ts` 按成员 ID 和页面时刻批量读取有序样本；`card-row.ts` 生成的状态和 24H 摘要供卡片、排序与迷你图共用。7 天统计仍按请求时间计算；只复用采样写入的 SQL 语句，不缓存窗口结果。详情推荐只读已上架条目的排名字段，并只给入选项取图标。
-- **探测**：默认端口与名义采样周期在纯模块 `src/lib/model.ts`；`src/lib/protocol.ts` 实现 Java/基岩协议与目标地址策略（仅公网 IPv4、直填与 SRV 共用高位端口规则并排除敏感端口，详见 README「探测目标范围」）；`src/lib/poller.ts` 负责调度、并发上限与优雅停止。
+- **探测**：默认端口与名义采样周期在纯模块 `src/lib/model.ts`；`src/lib/protocol.ts` 是探测入口，`src/lib/probe/` 分管 Java/基岩协议与目标地址策略（仅公网 IPv4、直填与 SRV 共用高位端口规则并排除敏感端口，详见 README「探测目标范围」）；`src/lib/poller.ts` 负责调度、并发上限与优雅停止。
 - **安全边界**：`security.ts`/`api-guard.ts` 做同源与 JSON 校验和限流；`challenge.ts` 与 `signed-token.ts` 实现 MOTD 口令验证（签名 HttpOnly cookie 绑定用户与目标）；`auth.ts` 管后台会话。代理头只在 `TRUST_PROXY=1` 时才被信任。
 - **页面**：`index`（筛选列表）、`server/[slug]`（详情与 24h/7d 图表）、`submit`（投稿）、`admin`（审核），另有 `sitemap.xml`、`robots.txt` 与 `/api/*`。
 
@@ -73,6 +73,6 @@ URL：`/?q=&region=cn|global&tags=a,b&ver=&edition=&auth=&sort=&locale=`，默�
 ## 文档维护
 
 - 命令与环境变量以 `package.json`、`.env.example` 为准，README 只写要点。
-- 改动探测目标策略（`protocol.ts`）、轮询（`poller.ts`）或代理信任（`security.ts`）时，同步更新 README 的「探测目标范围」「配置」与本文「架构」。
+- 改动探测目标策略（`probe/target.ts`）、轮询（`poller.ts`）或代理信任（`security.ts`）时，同步更新 README 的「探测目标范围」「配置」与本文「架构」。
 - 品牌图：`public/favicon.svg` 是唯一源；`public/brand/*.svg` 改动后重新渲染 `public/apple-touch-icon.png` 与 `public/og-cover.png`。
 - 文档、示例与测试都不得包含真实密钥、生产域名或生产数据库路径以外的敏感信息。

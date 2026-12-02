@@ -129,6 +129,74 @@ test('单服任务先启动：全量轮询跳过在途探测，不冒充已确�
   assert.deepEqual(samples(id), [{ online: 0, players: 0 }]);
 });
 
+/** 按地址门控的假探测：每次调用挂起，由测试逐个放行，统计并发峰值。 */
+function gated() {
+  const pending = new Map<string, (r: ProbeReading | Error) => void>();
+  let inFlight = 0, peak = 0;
+  return {
+    pending, get peak() { return peak; },
+    probe: (address: string) => new Promise<ProbeReading>((resolve, reject) => {
+      peak = Math.max(peak, ++inFlight);
+      pending.set(address, r => { inFlight--; pending.delete(address); if (r instanceof Error) reject(r); else resolve(r); });
+    }),
+    sleep: async () => {},
+  };
+}
+
+test('全量轮询最多 4 个探测并发，放行后全部写入并释放租约', async () => {
+  const ids = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'].map(s => addServer(s)), g = gated();
+  const all = runOnce(undefined, g);
+  await until(() => g.pending.size === 4, '前 4 个探测在途');
+  for (let done = 0; done < ids.length; done++) {
+    await until(() => g.pending.size > 0, '有在途探测');
+    [...g.pending.values()][0]!(online);
+  }
+  assert.equal(await all, 6);
+  assert.equal(g.peak, 4);
+  for (const id of ids) assert.deepEqual(samples(id), [{ online: 1, players: 7 }]);
+  assert.equal(leases(), 0);
+});
+
+test('全量轮询中单台异常不阻断其他服写入，汇总为 AggregateError', async () => {
+  const bad = addServer('bad'), good = addServer('good');
+  const probe = async (address: string) => { if (address === 'bad.example') throw new Error('boom'); return online; };
+  await assert.rejects(runOnce(undefined, { probe, sleep: async () => {} }), (e: unknown) =>
+    e instanceof AggregateError && e.errors.length === 1 && /1 个探测任务失败；其余已写入 1 条/.test(e.message));
+  assert.deepEqual(samples(bad), []);
+  assert.deepEqual(samples(good), [{ online: 1, players: 7 }]);
+  assert.equal(leases(), 0);
+});
+
+test('并发调用全量轮询复用同一批次，每台只探测一次', async () => {
+  addServer('dup'); const g = gated();
+  const first = runOnce(undefined, g), second = runOnce(undefined, g);
+  await until(() => g.pending.size === 1, '探测在途');
+  g.pending.get('dup.example')!(online);
+  assert.deepEqual(await Promise.all([first, second]), [1, 1]);
+});
+
+test('他人未过期租约：跳过且不探测；已过期租约：接管、写入并释放', async () => {
+  const id = addServer('leased'), f = fake([online]);
+  db().prepare('INSERT INTO probe_leases(server_id,token,expires_at) VALUES(?,?,?)').run(id, 'other', Date.now() + 60_000);
+  assert.equal(await runOnce(id, f), 0);
+  assert.deepEqual(f.calls, []);
+  assert.equal(leases(), 1, '不能动别人的有效租约');
+  db().prepare('UPDATE probe_leases SET expires_at=? WHERE server_id=?').run(Date.now() - 1, id);
+  assert.equal(await runOnce(id, f), 1);
+  assert.deepEqual(samples(id), [{ online: 1, players: 7 }]);
+  assert.equal(leases(), 0);
+});
+
+test('手动探测不存在、已拒绝或已归档的服务器：不探测、不写入；全量轮询跳过待审', async () => {
+  const f = fake([]);
+  const ids = [addServer('rej', 'rejected'), addServer('arc', 'archived'), 999_999];
+  for (const id of ids) assert.equal(await runOnce(id, f), 0);
+  addServer('pend', 'pending');
+  assert.equal(await runOnce(undefined, f), 0);
+  assert.deepEqual(f.calls, []);
+  assert.equal(leases(), 0);
+});
+
 // 以下用例会 stop 轮询器（进入 draining），必须放在文件末尾。
 test('启动后在默认真实计时器上等待复测，stop 立即唤醒退出：不落库、释放 lease、不再探测', async () => {
   const id = addServer('i'), f = fake([offline, online]);

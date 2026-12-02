@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import dgram from 'node:dgram';
 import net from 'node:net';
+import { Duplex } from 'node:stream';
 import type { AddressInfo } from 'node:net';
 import { describe, it, after } from 'node:test';
 import zlib from 'node:zlib';
@@ -19,6 +20,7 @@ import {
   encodeVarInt,
   escapeHtml,
   framePacket,
+  LIMITS,
   isAllowedPort,
   isPublicIPv4,
   javaStatusOverStream,
@@ -270,6 +272,15 @@ describe('MOTD parsing', () => {
       { text: '!\n' },
       { text: 'it', italic: true },
     ]);
+  });
+  it('maps every legacy §0-§f code to the matching named colour', () => {
+    const hex = ['000000', '0000aa', '00aa00', '00aaaa', 'aa0000', 'aa00aa', 'ffaa00', 'aaaaaa',
+      '555555', '5555ff', '55ff55', '55ffff', 'ff5555', 'ff55ff', 'ffff55', 'ffffff'];
+    for (let i = 0; i < 16; i++) {
+      const code = i.toString(16);
+      assert.deepEqual(parseLegacyMotd(`§${code}x§${code.toUpperCase()}y`), [{ text: 'xy', color: `#${hex[i]}` }], code);
+      assert.deepEqual(parseLegacyMotd(`§${code}x`, 'bedrock'), [{ text: 'x', color: `#${hex[i]}` }], code);
+    }
   });
   it('colour codes reset bold/italic; unknown and dangling codes are dropped', () => {
     assert.deepEqual(parseLegacyMotd('§l§cA§zB§'), [{ text: 'AB', color: '#ff5555' }]);
@@ -788,5 +799,179 @@ describe('Bedrock unconnected ping (local fixture)', () => {
     } finally {
       await f.close();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fault-tolerance boundaries (in-memory streams, fake DNS, loopback UDP only)
+// ---------------------------------------------------------------------------
+
+/** In-memory Java server: `onWrite` sees each client write and may push replies onto the stream. */
+function memoryStream(onWrite: (chunk: Buffer, stream: Duplex, n: number) => void): Duplex {
+  let n = 0;
+  const stream: Duplex = new Duplex({
+    read() {},
+    write(chunk: Buffer, _enc, cb) {
+      onWrite(chunk, stream, n++);
+      cb();
+    },
+  });
+  return stream;
+}
+
+const STATUS_JSON = JSON.stringify({ players: { online: 4, max: 9 }, version: { name: 'v' } });
+const statusFrame = () => framePacket(0x00, encodeString(STATUS_JSON));
+
+describe('Java exchange fault tolerance (in-memory stream)', () => {
+  it('reassembles byte-by-byte fragments, echoes ping and always destroys the stream', async () => {
+    let echoed: Buffer | undefined;
+    const s = memoryStream((chunk, stream, n) => {
+      if (n === 0) for (const b of statusFrame()) stream.push(Buffer.from([b]));
+      else {
+        echoed = chunk;
+        stream.push(chunk); // pong = same frame as ping
+      }
+    });
+    const r = await javaStatusOverStream(s, { host: 'h.example.com', port: 25565 });
+    assert.equal(r.status.playersOnline, 4);
+    assert.equal(echoed?.length, 10); // len(1) + id(1) + 8-byte payload
+    assert.ok(s.destroyed);
+  });
+
+  it('treats the ping as optional once status arrived (silence, error, stray packet, close)', async () => {
+    const after: Array<(stream: Duplex) => void> = [
+      () => {},
+      (stream) => stream.destroy(new Error('reset')),
+      (stream) => stream.push(framePacket(0x05, Buffer.alloc(3))),
+      (stream) => stream.push(null),
+    ];
+    for (const act of after) {
+      const s = memoryStream((_c, stream, n) => (n === 0 ? stream.push(statusFrame()) : act(stream)));
+      const r = await javaStatusOverStream(s, { host: 'h.example.com', port: 25565, timeoutMs: 80 });
+      assert.equal(r.status.playersMax, 9);
+      assert.ok(Number.isInteger(r.latencyMs) && r.latencyMs >= 0);
+      assert.ok(s.destroyed);
+    }
+  });
+
+  it('rejects and destroys on errors before status', async () => {
+    const cases: Array<[(stream: Duplex) => void, RegExp]> = [
+      [(stream) => stream.destroy(new Error('reset')), /reset/],
+      [(stream) => stream.push(encodeVarInt(0)), /bad frame length/],
+      [(stream) => stream.push(encodeVarInt(-1)), /bad frame length/],
+      [(stream) => stream.push(Buffer.from([0x01, 0x05])), /unexpected packet/],
+      [() => {}, /timeout/],
+    ];
+    for (const [act, re] of cases) {
+      const s = memoryStream((_c, stream, n) => n === 0 && act(stream));
+      await assert.rejects(javaStatusOverStream(s, { host: 'h.example.com', port: 25565, timeoutMs: 60 }), re);
+      assert.ok(s.destroyed);
+    }
+  });
+
+  it('caps total bytes read per probe at exactly LIMITS.maxTotalBytes', async () => {
+    const frame = statusFrame();
+    for (const [extra, ok] of [[0, true], [1, false]] as const) {
+      const chunk = Buffer.concat([frame, Buffer.alloc(LIMITS.maxTotalBytes - frame.length + extra)]);
+      const s = memoryStream((_c, stream, n) => n === 0 && stream.push(chunk));
+      const p = javaStatusOverStream(s, { host: 'h.example.com', port: 25565, timeoutMs: 500 });
+      if (ok) assert.equal((await p).status.playersOnline, 4); // trailing junk after status is tolerated
+      else await assert.rejects(p, /response too large/);
+    }
+  });
+
+  it('rejects an over-long handshake host without leaving the stream open', async () => {
+    const s = memoryStream(() => assert.fail('nothing must be written'));
+    await assert.rejects(javaStatusOverStream(s, { host: 'a'.repeat(256), port: 25565 }), /bad host/);
+    assert.ok(s.destroyed);
+  });
+});
+
+describe('Bedrock exchange fault tolerance (loopback UDP)', () => {
+  it('clamps attempts to 1..5 and closes the socket on timeout', async () => {
+    for (const [attempts, pings] of [[0, 1], [99, 5]] as const) {
+      const f = await bedrockFixture(() => null);
+      try {
+        const sock = await f.client();
+        let closed = false;
+        sock.once('close', () => (closed = true));
+        await assert.rejects(bedrockStatusOverSocket(sock, { timeoutMs: 300, attempts }), /timeout/);
+        assert.equal(f.pings, pings);
+        assert.ok(closed);
+      } finally {
+        await f.close();
+      }
+    }
+  });
+
+  it('skips garbage datagrams and accepts the first matching pong', async () => {
+    const f = await bedrockFixture((ping) => Buffer.concat([Buffer.from([0x1c]), ping]));
+    const g = await bedrockFixture((ping) => pongPacket(ping.readBigInt64BE(1), MOTD_STR));
+    try {
+      await assert.rejects(bedrockStatusOverSocket(await f.client(), { timeoutMs: 150, attempts: 1 }), ProtocolError);
+      const r = await bedrockStatusOverSocket(await g.client(), { timeoutMs: 500, attempts: 1 });
+      assert.equal(r.status.edition, 'MCPE');
+    } finally {
+      await f.close();
+      await g.close();
+    }
+  });
+});
+
+describe('probe() fault tolerance (fake DNS, no network contact)', () => {
+  const OFFLINE = { online: false, playersOnline: null, playersMax: null, latencyMs: null, version: null, motd: [], icon: null };
+
+  it('maps empty / failed A lookups to offline and malformed answers to rejection', async () => {
+    const dns = fakeDns({ a: { 'empty.example.com': [], 'odd.example.com': [42 as unknown as string] } });
+    const p = createProber(dns);
+    assert.deepEqual(await p('empty.example.com', 19132, 'bedrock'), OFFLINE);
+    await assertRejected(p('odd.example.com', 19132, 'bedrock'), 'TARGET_REJECTED');
+  });
+
+  it('SRV: picks lowest priority then highest weight; failed lookup falls back to A; "." is offline', async () => {
+    const dns = fakeDns({
+      srv: {
+        '_minecraft._tcp.a.example.com': [
+          { name: 'slow.example.net', port: 30001, priority: 5, weight: 100 },
+          { name: 'light.example.net', port: 30002, priority: 1, weight: 1 },
+          { name: 'heavy.example.net', port: 30003, priority: 1, weight: 9 },
+        ],
+        '_minecraft._tcp.b.example.com': new Error('SERVFAIL'),
+        '_minecraft._tcp.c.example.com': [{ name: '.', port: 30004, priority: 0, weight: 0 }],
+      },
+      a: { 'heavy.example.net': ['8.8.8.8'], 'b.example.com': ['9.9.9.9'] },
+    });
+    assert.deepEqual(await resolveTarget('a.example.com', 25565, 'java', dns), { ip: '8.8.8.8', port: 30003, handshakeHost: 'a.example.com' });
+    assert.equal((await resolveTarget('b.example.com', 25565, 'java', dns)).ip, '9.9.9.9');
+    await assert.rejects(resolveTarget('c.example.com', 25565, 'java', dns), ProtocolError);
+    assert.ok(!dns.calls.includes('A c.example.com'), 'null SRV target must not fall back to A');
+    assert.deepEqual(await createProber(dns)('c.example.com', 25565, 'java'), OFFLINE);
+  });
+
+  it('releases the concurrency slot after in-slot rejections and offline results', async () => {
+    const prev = process.env.MC_PROBE_MAX_CONCURRENCY;
+    process.env.MC_PROBE_MAX_CONCURRENCY = '1';
+    try {
+      const p = createProber(fakeDns({
+        srv: { '_minecraft._tcp.srv.example.com': [{ name: 'n.example.net', port: 6379, priority: 0, weight: 0 }] },
+        a: { 'mixed.example.com': ['8.8.8.8', '10.0.0.1'] },
+      }));
+      for (let i = 0; i < 3; i++) {
+        await assertRejected(p('srv.example.com', 25565, 'java'), 'TARGET_REJECTED');
+        await assertRejected(p('mixed.example.com', 19132, 'crossplay'), 'TARGET_REJECTED');
+        assert.deepEqual(await p('nx.example.com', 25565, 'crossplay'), OFFLINE);
+      }
+    } finally {
+      if (prev === undefined) delete process.env.MC_PROBE_MAX_CONCURRENCY;
+      else process.env.MC_PROBE_MAX_CONCURRENCY = prev;
+    }
+  });
+
+  it('rejects invalid input before acquiring a slot or touching DNS', async () => {
+    const dns = fakeDns({});
+    const p = createProber(dns);
+    for (const port of [0, 65536, '25565' as unknown as number]) await assertRejected(p('a.example.com', port, 'java'), 'INVALID_INPUT');
+    await assertRejected(p('localhost', 25565, 'crossplay'), 'TARGET_REJECTED');
+    assert.deepEqual(dns.calls, []);
   });
 });
