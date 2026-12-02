@@ -51,7 +51,7 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
     p.on('pageerror', e => errors.push(e.message));
     return p;
   }
-  const adminUrl = srv.base + '/admin';
+  const url = srv.base + target, adminUrl = srv.base + '/admin';
   const headerLink = '[data-site-header] a[data-admin-link]';
   async function emailGate(p) {
     await privatePage(p, adminUrl);
@@ -77,27 +77,25 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
     await p.fill('#login-code', code);
     await mutate(p, '/api/account/verify', () => p.click('[data-login-verify]'));
   }
-  async function setTheme(p, theme) {
+  async function checkedTheme(p, theme, label) {
     if (await p.locator('html').getAttribute('data-theme') !== theme) await p.locator('[data-theme-toggle]').click();
     await p.locator(`html[data-theme="${theme}"]:not(.theme-vt)`).waitFor();
+    await noOverflow(p, label);
   }
+  const shotPath = (name, width, theme) => join(shots, `smoke-community-${name}-${width}-${theme}.png`);
   async function portraits(p, hook, name) {
     for (const [width, theme] of [[1440, 'light'], [390, 'dark']]) {
       await p.setViewportSize({ width, height: 960 });
-      await setTheme(p, theme);
-      await noOverflow(p, `${name} ${width}`);
-      await p.locator(hook).screenshot({ path: join(shots, `smoke-community-${name}-${width}-${theme}.png`) });
+      await checkedTheme(p, theme, `${name} ${width}`);
+      await p.locator(hook).screenshot({ path: shotPath(name, width, theme) });
     }
   }
-  try {
-    mkdirSync(shots, { recursive: true });
-    const player = await newPage(), guest = await newPage(), admin = await newPage();
+  async function playerLogin(player, guest) {
     await privatePage(guest, srv.base + '/'); // 通过应用自己的迁移初始化临时库
     db = new DatabaseSync(dbPath);
     fixtures(db);
     assert.equal(await guest.locator(headerLink).count(), 0, '访客不应有顶栏管理入口');
     await deniedApi(guest, '访客');
-    const url = srv.base + target;
     await privatePage(player, url);
     await player.locator('[data-review-login]').waitFor();
     assert.equal(await player.locator('[data-reviews-average], [data-reply-toggle], form[data-review-form]').count(), 0);
@@ -133,7 +131,8 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
     await player.locator('a[data-admin-email-login]').click();
     await player.locator('form[data-login-email]').waitFor(); // 已登录的普通账号也能改用管理员邮箱
     await privatePage(player, url);
-
+  }
+  async function staleClaim(player) {
     // 旧标签仍显示 A；同一浏览器在另一个标签登录 B、返回首页（不会挂载认领面板）。
     const stale = await newPage();
     await stale.context().addCookies(await player.context().cookies());
@@ -150,7 +149,8 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
     assert.ok(await stale.locator('[data-claim-action=verify]').isDisabled());
     await switcher.close();
     await stale.close();
-
+  }
+  async function playerFeedback(player) {
     for (const [active, count] of [[true, '1'], [false, '0']]) {
       await mutate(player, '/api/community/like', () => player.click('button[data-like]'));
       await player.reload(); // 不把乐观 UI 的临时变化当作持久化结果
@@ -166,6 +166,9 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
     await player.reload();
     assert.equal(await fixture.locator('[data-helpful][aria-pressed=true] [data-helpful-count]').textContent(), '1');
     assert.equal(await player.locator('[data-reply-toggle]').count(), 0);
+    return fixture;
+  }
+  async function claimAndReply(player, fixture) {
     await player.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: srv.base });
     const card = player.locator('[data-owner-claim]');
     const panel = card.locator('[data-claim-panel]');
@@ -184,9 +187,8 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
       await panel.locator('[data-claim-copy]').click();
       await player.waitForFunction(async want => await navigator.clipboard.readText() === want, token);
       for (const theme of ['light', 'dark']) {
-        await setTheme(player, theme);
-        await noOverflow(player, `${width} ${theme} 认领面板`);
-        await card.screenshot({ path: join(shots, `smoke-community-claim-${width}-${theme}.png`) });
+        await checkedTheme(player, theme, `${width} ${theme} 认领面板`);
+        await card.screenshot({ path: shotPath('claim', width, theme) });
       }
       if (width === 390) {
         // 只让挑战 cookie 过期，保留邮箱会话；仍显示的明文口令不是认领凭据。
@@ -219,16 +221,17 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
     await fixture.locator('textarea').fill(reply);
     await fixture.locator('[data-reply-form] button[type=submit]').click();
     await fixture.locator('[data-review-reply]').filter({ hasText: reply }).waitFor();
-
+  }
+  async function moderateReviews(admin, guest) {
     async function publicView(visible) {
       await privatePage(guest, url);
-      assert.equal(await guest.locator('li[data-review-id]').count(), visible ? 3 : 2);
-      assert.equal(await guest.locator('li[data-review-id]').filter({ hasText: review }).count(), visible ? 1 : 0);
-      assert.equal(await guest.locator('[data-reviews-average="4.0"]').count(), visible ? 1 : 0);
-      assert.equal(await guest.locator('[data-reviews-average]').count(), visible ? 1 : 0);
-      assert.equal(await guest.locator('[data-reviews-cold]').count(), visible ? 0 : 1);
+      const rows = guest.locator('li[data-review-id]');
+      assert.equal(await rows.count(), visible ? 3 : 2);
+      assert.equal(await rows.filter({ hasText: review }).count(), Number(visible));
+      for (const selector of ['[data-reviews-average="4.0"]', '[data-reviews-average]']) assert.equal(await guest.locator(selector).count(), Number(visible));
+      assert.equal(await guest.locator('[data-reviews-cold]').count(), Number(!visible));
       assert.equal(await guest.locator('[data-my-review], [data-reply-toggle], button[data-helpful], [data-account-toggle]').count(), 0);
-      const neighbor = guest.locator('li[data-review-id]').filter({ hasText: '邻居1' });
+      const neighbor = rows.filter({ hasText: '邻居1' });
       assert.equal(await neighbor.locator('[data-helpful-login] .num').textContent(), '1');
       await neighbor.locator('[data-review-reply]').filter({ hasText: reply }).waitFor();
     }
@@ -240,9 +243,8 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
       for (const width of [390, 1440]) {
         await guest.setViewportSize({ width, height: width === 390 ? 844 : 900 });
         for (const theme of ['light', 'dark']) {
-          await setTheme(guest, theme);
-          await noOverflow(guest, `${name} ${width} ${theme}`);
-          await guest.screenshot({ path: join(shots, `smoke-community-${name}-${width}-${theme}.png`), fullPage: true });
+          await checkedTheme(guest, theme, `${name} ${width} ${theme}`);
+          await guest.screenshot({ path: shotPath(name, width, theme), fullPage: true });
         }
       }
     }
@@ -278,6 +280,15 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
     await emailGate(admin);
     await privatePage(admin, srv.base + '/');
     assert.equal(await admin.locator(headerLink).count(), 0, '管理退出后顶栏入口不能保留');
+  }
+  try {
+    mkdirSync(shots, { recursive: true });
+    const player = await newPage(), guest = await newPage(), admin = await newPage();
+    await playerLogin(player, guest);
+    await staleClaim(player);
+    const fixture = await playerFeedback(player);
+    await claimAndReply(player, fixture);
+    await moderateReviews(admin, guest);
     await player.click('[data-account-toggle]');
     await player.click('[data-account-logout]');
     await player.locator('[data-like-login]').waitFor();
