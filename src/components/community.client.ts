@@ -156,7 +156,7 @@ function initReviewForm(root: HTMLElement, slug: string) {
     const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
     setBusy(btn, true);
     const r = await postJson('/api/community/review', { slug, rating, content: text });
-    if (isOk(r)) return reloadWithFlash('评价已保存，谢谢你的反馈。', '#reviews');
+    if (isOk(r)) return reloadWithFlash('评价已保存，谢谢你的反馈。', { hash: '#reviews' });
     setBusy(btn, false);
     if (needsLogin(r)) return toLogin('#reviews');
     if (r.data?.fields?.content) content.setAttribute('aria-invalid', 'true');
@@ -235,7 +235,7 @@ function initReplies(root: HTMLElement, slug: string) {
       const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
       setBusy(btn, true);
       const r = await postJson('/api/community/reply', { slug, reviewId, content });
-      if (isOk(r)) return reloadWithFlash('回复已发布。', `#review-${reviewId}`);
+      if (isOk(r)) return reloadWithFlash('回复已发布。', { hash: `#review-${reviewId}` });
       setBusy(btn, false);
       if (needsLogin(r)) return toLogin(`#review-${reviewId}`);
       err.textContent = failMessage(r);

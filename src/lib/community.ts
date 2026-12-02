@@ -24,7 +24,7 @@ export interface CommunityView {
 }
 export interface AdminReviewRow { id: number; server_name: string; nickname: string; rating: number; content: string; owner_reply: string | null; status: 'visible' | 'hidden' }
 export type ReviewStatus = AdminReviewRow['status'];
-export type Outcome = 'ok' | 'not_found' | 'forbidden';
+export type Outcome = 'ok' | 'not_found' | 'forbidden' | 'unauthorized';
 
 function offset(page: unknown): number {
   const p = typeof page === 'number' && Number.isSafeInteger(page) && page >= 1 ? Math.min(page, 10_000) : 1;
@@ -78,11 +78,13 @@ export function adminReviews(page = 1): AdminReviewRow[] {
 
 // ---------------------------------------------------------------- 写操作（每个都在单个写锁内完成判定与写入）
 
-function tx<T>(fn: (d: DatabaseSync) => T): T {
+type CommunityUser = { readonly id: number; readonly sessionVersion: number };
+function tx(user: CommunityUser, fn: (d: DatabaseSync) => Outcome): Outcome {
   const d = db();
   d.exec('BEGIN IMMEDIATE');
   try {
-    const out = fn(d);
+    const current = d.prepare('SELECT 1 FROM users WHERE id=? AND session_version=?').get(user.id, user.sessionVersion);
+    const out = current ? fn(d) : 'unauthorized';
     d.exec('COMMIT');
     return out;
   } catch (e) { if (d.isTransaction) d.exec('ROLLBACK'); throw e; }
@@ -95,8 +97,9 @@ const visibleReview = (d: DatabaseSync, slug: string, reviewId: number) => d.pre
   WHERE r.id=? AND s.slug=? AND s.status='approved' AND r.status='visible'`).get(reviewId, slug) as
   { id: number; verified_owner: number; owner_user_id: number | null } | undefined;
 
-export function setLike(userId: number, slug: string, active: boolean, now = Date.now()): Outcome {
-  return tx((d) => {
+export function setLike(user: CommunityUser, slug: string, active: boolean, now = Date.now()): Outcome {
+  return tx(user, (d) => {
+    const userId = user.id;
     const id = approvedId(d, slug);
     if (id === undefined) return 'not_found';
     if (active) d.prepare('INSERT INTO server_likes(server_id,user_id,created_at) VALUES (?,?,?) ON CONFLICT DO NOTHING').run(id, userId, now);
@@ -106,8 +109,9 @@ export function setLike(userId: number, slug: string, active: boolean, now = Dat
 }
 
 /** 每人每服一条；再次提交只改星级与内容，不会动 status，被隐藏的评价不能借改写恢复显示。 */
-export function upsertReview(userId: number, slug: string, rating: number, content: string, now = Date.now()): Outcome {
-  return tx((d) => {
+export function upsertReview(user: CommunityUser, slug: string, rating: number, content: string, now = Date.now()): Outcome {
+  return tx(user, (d) => {
+    const userId = user.id;
     const id = approvedId(d, slug);
     if (id === undefined) return 'not_found';
     d.prepare(`INSERT INTO server_reviews(server_id,user_id,rating,content,status,created_at,updated_at)
@@ -117,8 +121,9 @@ export function upsertReview(userId: number, slug: string, rating: number, conte
   });
 }
 
-export function setHelpful(userId: number, slug: string, reviewId: number, active: boolean, now = Date.now()): Outcome {
-  return tx((d) => {
+export function setHelpful(user: CommunityUser, slug: string, reviewId: number, active: boolean, now = Date.now()): Outcome {
+  return tx(user, (d) => {
+    const userId = user.id;
     if (!visibleReview(d, slug, reviewId)) return 'not_found';
     if (active) d.prepare('INSERT INTO review_helpful(review_id,user_id,created_at) VALUES (?,?,?) ON CONFLICT DO NOTHING').run(reviewId, userId, now);
     else d.prepare('DELETE FROM review_helpful WHERE review_id=? AND user_id=?').run(reviewId, userId);
@@ -127,8 +132,9 @@ export function setHelpful(userId: number, slug: string, reviewId: number, activ
 }
 
 /** 仅已认证（verified_owner=1）且 owner_user_id 为当前用户的服主可回复本服可见评价。 */
-export function setOwnerReply(userId: number, slug: string, reviewId: number, content: string, now = Date.now()): Outcome {
-  return tx((d) => {
+export function setOwnerReply(user: CommunityUser, slug: string, reviewId: number, content: string, now = Date.now()): Outcome {
+  return tx(user, (d) => {
+    const userId = user.id;
     const r = visibleReview(d, slug, reviewId);
     if (!r) return 'not_found';
     if (r.verified_owner !== 1 || r.owner_user_id !== userId) return 'forbidden';
@@ -172,7 +178,7 @@ export function validateReplyText(raw: unknown, errors: FieldErrors, key = 'cont
 
 export const COMMUNITY_ACTIONS = ['like', 'review', 'helpful', 'reply'] as const;
 export type CommunityAction = typeof COMMUNITY_ACTIONS[number];
-export type SessionUser = { id: number } | null | undefined;
+export type SessionUser = CommunityUser | null | undefined;
 
 // 进程级限流（单实例部署），按登录用户计数。
 export const communityLimiters = {
@@ -183,22 +189,23 @@ export const communityLimiters = {
 const isAction = (a: unknown): a is CommunityAction => COMMUNITY_ACTIONS.includes(a as CommunityAction);
 
 function outcome(o: Outcome): Response {
+  if (o === 'unauthorized') return jsonError(401, 'login_required');
   if (o === 'ok') return json({ ok: true });
   return o === 'forbidden' ? jsonError(403, 'not_owner') : jsonError(404, 'not_found');
 }
 
 /**
  * POST /api/community/{like,review,helpful,reply}
- * 顺序：动作合法 → 同源 → 会话身份 → 用户限流 → JSON 体 → 字段校验 → 原子写入。
+ * 顺序：动作合法 → 同源 → 会话身份 → 用户限流 → JSON 体 → 字段校验 → 重验会话并原子写入。
  */
 export async function handleCommunity(
   ctx: Pick<APIContext, 'request'>,
   action: string | undefined,
-  resolveUser: () => SessionUser | Promise<SessionUser>,
+  resolveUser: () => SessionUser,
 ): Promise<Response> {
   if (!isAction(action)) return jsonError(404, 'not_found');
   if (!isSameOrigin(ctx.request)) return jsonError(403, 'forbidden_origin');
-  const user = await resolveUser();
+  const user = resolveUser();
   if (!user || !validId(user.id)) return jsonError(401, 'login_required');
   const limiter = action === 'review' || action === 'reply' ? communityLimiters.write : communityLimiters.toggle;
   const limit = limiter.hit(`u:${user.id}`);
@@ -212,18 +219,20 @@ export async function handleCommunity(
   const active = () => typeof raw.active === 'boolean' ? raw.active : (errors.active = 'invalid', false);
   let run: () => Outcome;
   switch (action) {
-    case 'like': { const a = active(); run = () => setLike(user.id, slug, a); break; }
-    case 'helpful': { const id = reviewId(), a = active(); run = () => setHelpful(user.id, slug, id, a); break; }
-    case 'reply': { const id = reviewId(), text = validateReplyText(raw.content, errors); run = () => setOwnerReply(user.id, slug, id, text); break; }
+    case 'like': { const a = active(); run = () => setLike(user, slug, a); break; }
+    case 'helpful': { const id = reviewId(), a = active(); run = () => setHelpful(user, slug, id, a); break; }
+    case 'reply': { const id = reviewId(), text = validateReplyText(raw.content, errors); run = () => setOwnerReply(user, slug, id, text); break; }
     case 'review': {
       const rating = raw.rating;
       if (typeof rating !== 'number' || !Number.isInteger(rating) || rating < 1 || rating > 5) errors.rating = 'invalid';
       const text = validateReviewText(raw.content, errors);
-      run = () => upsertReview(user.id, slug, rating as number, text);
+      run = () => upsertReview(user, slug, rating as number, text);
       break;
     }
   }
   if (Object.keys(errors).length) return jsonError(400, 'invalid_input', { fields: errors });
+  const current = resolveUser();
+  if (current?.id !== user.id || current.sessionVersion !== user.sessionVersion) return jsonError(401, 'login_required');
   return outcome(run());
 }
 

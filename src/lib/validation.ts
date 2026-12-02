@@ -2,17 +2,16 @@
 // DNS 解析、SRV、公网地址固定连接等 SSRF 防护由 protocol.ts 的 probe() 内部强制执行。
 import { BlockList, isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
-import { DEFAULT_PORTS, EDITIONS, type Edition, type ProbeReading, type Run, type Status } from './model.ts';
+import { DEFAULT_PORTS, EDITIONS, LOCALES, type Edition, type ProbeReading, type Run, type Status } from './model.ts';
 import { isAllowedPort, isPublicIPv4 } from './protocol.ts';
 
 export type FieldErrors = Record<string, string>;
 export type Validated<T> = { ok: true; value: T } | { ok: false; errors: FieldErrors };
 
-export { DEFAULT_PORTS, EDITIONS };
+export { DEFAULT_PORTS, EDITIONS, LOCALES };
 export const STATUSES: readonly Status[] = ['pending', 'approved', 'rejected', 'archived'];
 export const REGIONS = ['cn', 'global'] as const;
 export const AUTH_MODES = ['online', 'littleskin', 'offline'] as const;
-export const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja'] as const;
 
 // ---------------------------------------------------------------- 通用文本
 
@@ -172,6 +171,7 @@ export interface SubmissionInput extends ServerFields {
 }
 
 export function validateUrl(raw: unknown, hosts?: readonly string[]): string | null {
+  if (raw != null && typeof raw !== 'string') return null;
   const s = cleanText(raw);
   if (!s) return '';
   if (s.length > 200) return null;
@@ -216,14 +216,19 @@ export function validateTags(raw: unknown, errors: FieldErrors): string[] {
   return out.slice(0, 8);
 }
 
+function contactField(key: 'website_url' | 'kook_url' | 'qq_group', raw: unknown, errors: FieldErrors): string {
+  if (key === 'qq_group') {
+    const qq = cleanText(raw);
+    if ((raw != null && typeof raw !== 'string') || (qq && !/^[1-9]\d{4,11}$/.test(qq))) errors[key] = 'invalid';
+    return qq;
+  }
+  const url = validateUrl(raw, key === 'kook_url' ? KOOK_HOSTS : undefined);
+  if (url === null) errors[key] = 'invalid';
+  return url ?? '';
+}
+
 function serverFields(raw: Record<string, unknown>, errors: FieldErrors): ServerFields {
   const target = validateTarget(raw, errors);
-  const website = validateUrl(raw.website_url);
-  if (website === null) errors.website_url = 'invalid';
-  const kook = validateUrl(raw.kook_url, KOOK_HOSTS);
-  if (kook === null) errors.kook_url = 'invalid';
-  const qq = cleanText(raw.qq_group);
-  if (qq && !/^[1-9]\d{4,11}$/.test(qq)) errors.qq_group = 'invalid';
   return {
     name: textField(errors, 'name', raw.name, { min: 2, max: 40 }),
     ...target,
@@ -234,9 +239,9 @@ function serverFields(raw: Record<string, unknown>, errors: FieldErrors): Server
     tags: validateTags(raw.tags, errors),
     summary: textField(errors, 'summary', raw.summary, { min: 4, max: 80 }),
     description: textField(errors, 'description', raw.description, { max: 2000, multiline: true }),
-    website_url: website ?? '',
-    qq_group: qq,
-    kook_url: kook ?? '',
+    website_url: contactField('website_url', raw.website_url, errors),
+    qq_group: contactField('qq_group', raw.qq_group, errors),
+    kook_url: contactField('kook_url', raw.kook_url, errors),
     contact: textField(errors, 'contact', raw.contact, { max: 100 }),
   };
 }
@@ -263,17 +268,17 @@ export interface AdminPatch extends Partial<ServerFields> {
 
 export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 
+export const ADMIN_PATCH_COLUMNS = [
+  'name', 'slug', 'address', 'port', 'edition', 'region', 'locale', 'auth_mode', 'version_range', 'tags', 'summary',
+  'description', 'website_url', 'qq_group', 'kook_url', 'contact', 'review_note', 'status', 'featured', 'verified_owner',
+] as const satisfies readonly (keyof AdminPatch)[];
+const patchKeys = new Set<string>(ADMIN_PATCH_COLUMNS);
+
 /** 只校验出现的字段；未知字段报错，防止任意列写入。 */
 export function validateAdminPatch(raw: unknown): Validated<AdminPatch> {
-  const errors: FieldErrors = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, errors: { patch: 'invalid' } };
   const r = raw as Record<string, unknown>;
-  const known = new Set([
-    'name', 'slug', 'address', 'port', 'edition', 'region', 'locale', 'auth_mode', 'version_range', 'tags',
-    'summary', 'description', 'website_url', 'qq_group', 'kook_url', 'contact', 'review_note', 'status',
-    'featured', 'verified_owner',
-  ]);
-  for (const k of Object.keys(r)) if (!known.has(k)) errors[k] = 'unknown_field';
+  const errors: FieldErrors = Object.fromEntries(Object.keys(r).filter(k => !patchKeys.has(k)).map(k => [k, 'unknown_field']));
   const out: AdminPatch = {};
   const has = (k: string) => Object.prototype.hasOwnProperty.call(r, k);
 
@@ -297,20 +302,8 @@ export function validateAdminPatch(raw: unknown): Validated<AdminPatch> {
   if (has('description')) out.description = textField(errors, 'description', r.description, { max: 2000, multiline: true });
   if (has('contact')) out.contact = textField(errors, 'contact', r.contact, { max: 100 });
   if (has('review_note')) out.review_note = textField(errors, 'review_note', r.review_note, { max: 1000, multiline: true });
-  if (has('website_url')) {
-    const v = validateUrl(r.website_url);
-    if (v === null) errors.website_url = 'invalid';
-    out.website_url = v ?? '';
-  }
-  if (has('kook_url')) {
-    const v = validateUrl(r.kook_url, KOOK_HOSTS);
-    if (v === null) errors.kook_url = 'invalid';
-    out.kook_url = v ?? '';
-  }
-  if (has('qq_group')) {
-    const v = cleanText(r.qq_group);
-    if (v && !/^[1-9]\d{4,11}$/.test(v)) errors.qq_group = 'invalid';
-    out.qq_group = v;
+  for (const k of ['website_url', 'kook_url', 'qq_group'] as const) {
+    if (has(k)) out[k] = contactField(k, r[k], errors);
   }
   for (const k of ['featured', 'verified_owner'] as const) {
     if (!has(k)) continue;

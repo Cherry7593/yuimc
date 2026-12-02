@@ -1,12 +1,17 @@
-// 仅由社区 smoke 的临时服务通过 node --import 加载。邮件、MC 流量均不出进程。
+// 仅由 smoke 的临时服务通过 node --import 加载。邮件、MC 流量均不出进程。
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
+import dgram from 'node:dgram';
+import { promises as dns } from 'node:dns';
 import net from 'node:net';
 import { Duplex } from 'node:stream';
 import { encodeString, framePacket } from '../src/lib/protocol.ts';
 
 const outbox = process.env.SMOKE_OUTBOX;
-if (!outbox || process.env.RESEND_API_KEY !== 'smoke-not-a-key') throw Error('缺少临时发件箱');
+if (outbox && process.env.RESEND_API_KEY !== 'smoke-not-a-key') throw Error('临时发件箱配置有误');
+const forbidden = () => { throw Error('smoke 禁止 DNS/UDP 探测'); };
+dns.Resolver.prototype.resolveSrv = dns.Resolver.prototype.resolve4 = forbidden;
+dgram.createSocket = forbidden;
 // 固定的字面 IP 不触发 DNS；保留真实路由、会话、挑战、目标校验、协议解析和事务。
 // 本进程的 net.connect 绝不调用真实 TCP，其他目的地或端口直接失败。
 net.connect = ({ host, port }) => {
@@ -18,7 +23,8 @@ net.connect = ({ host, port }) => {
     write(packet, _encoding, done) {
       if (!sentStatus) {
         sentStatus = true;
-        const status = { description: readFileSync(process.env.SMOKE_MOTD, 'utf8'), players: { online: 7, max: 20 }, version: { name: '1.21' } };
+        const description = process.env.SMOKE_MOTD ? readFileSync(process.env.SMOKE_MOTD, 'utf8') : '离线探针夹具';
+        const status = { description, players: { online: 7, max: 20 }, version: { name: '1.21' } };
         this.push(framePacket(0, encodeString(JSON.stringify(status))));
       } else this.push(Buffer.from(packet)); // 回显 Java ping 帧
       done();
@@ -27,9 +33,9 @@ net.connect = ({ host, port }) => {
 };
 
 globalThis.fetch = async (url, init) => {
-  if (url !== 'https://api.resend.com/emails' || init?.method !== 'POST' ||
+  if (!outbox || url !== 'https://api.resend.com/emails' || init?.method !== 'POST' ||
       new Headers(init.headers).get('authorization') !== 'Bearer smoke-not-a-key') {
-    throw Error('社区 smoke 禁止外部 fetch');
+    throw Error('smoke 禁止外部 fetch');
   }
   writeFileSync(outbox, init.body, { flag: 'wx', mode: 0o600 });
   return Response.json({ id: 'local-smoke' });

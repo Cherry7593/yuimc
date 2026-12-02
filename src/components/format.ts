@@ -4,7 +4,7 @@
  * server-rendered times must not depend on the host machine's timezone.
  */
 
-import { DEFAULT_PORTS } from '../lib/model.ts';
+import { DEFAULT_PORTS, type LOCALES } from '../lib/model.ts';
 
 export const TZ = 'Asia/Shanghai';
 export const TZ_LABEL = '北京时间';
@@ -92,6 +92,7 @@ export const AUTH_HINT: Record<string, string> = {
   offline: '无需正版账号，进服后通常需注册 / 登录',
 };
 
+export const LOCALE_LABEL = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English', ja: '日本語' } satisfies Record<(typeof LOCALES)[number], string>;
 export const REGION_LABEL: Record<string, string> = { cn: '国服', global: '国际服' };
 
 /** Default ports are hidden from the copied address. */
