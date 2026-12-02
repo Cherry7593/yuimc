@@ -6,7 +6,7 @@ import { CHALLENGE_TTL_MS, CLAIM_COOKIE, CLAIM_COOKIE_PATH, issueClaimChallenge,
 import { claimTarget, commitClaim } from './db.ts';
 import { clientIpFromContext, isSameOrigin, json, jsonError, limiters, rateKeyForIp, rateLimited, readJsonBody } from './security.ts';
 import { hashIp } from './signed-token.ts';
-import { currentUser } from './user-auth.ts';
+import { currentUser, sameSession } from './user-auth.ts';
 import { validateClaimInput } from './validation.ts';
 
 type ClaimContext = Pick<APIContext, 'request' | 'clientAddress' | 'cookies'>;
@@ -30,14 +30,14 @@ export async function handleClaim(ctx: ClaimContext, action: 'challenge' | 'veri
   const user = currentUser(ctx.cookies);
   if (!user) return loginRequired();
   // 读体/探测等 await 之后重验：会话被吊销、过期、删号或删号后复用 uid 重建（版本不同）均视为失效。
-  const sameSession = () => { const u = currentUser(ctx.cookies); return u?.id === user.id && u.sessionVersion === user.sessionVersion; };
+  const stillSignedIn = () => sameSession(currentUser(ctx.cookies), user);
   if (!isSameOrigin(ctx.request)) return jsonError(403, 'forbidden_origin');
   const key = rateKeyForIp(clientIpFromContext(ctx));
   const verify = action === 'verify';
   const limit = (verify ? limiters.claimVerify : limiters.claimChallenge).hit(key);
   if (!limit.ok) return rateLimited(limit);
   const body = await readJsonBody(ctx.request, verify ? 16 * 1024 : 1024);
-  if (!sameSession()) return loginRequired();
+  if (!stillSignedIn()) return loginRequired();
   const expected = ctx.request.headers.get(CLAIM_ACCOUNT_HEADER);
   if (expected !== null && expected !== claimAccountKey(user)) return accountChanged();
   if (!body.ok) return jsonError(body.status, body.error);
@@ -62,7 +62,7 @@ export async function handleClaim(ctx: ClaimContext, action: 'challenge' | 'veri
   if (!proof.ok) return invalidChallenge(proof.reason);
   // 互通服登记的是 Java 端口。普通在线监测允许基岩侧回退，但另一端点的 MOTD 不能证明此端点归属。
   const result = await probe(address, port, edition === 'crossplay' ? 'java' : edition);
-  if (!sameSession()) return loginRequired();
+  if (!stillSignedIn()) return loginRequired();
   if (!result.ok) return result.response;
   if (!result.reading.online) return jsonError(422, 'server_offline', { message: '服务器当前离线或未响应，请确认在线后再试。' });
   if (!motdContainsToken(result.reading.motd, proof.token)) {

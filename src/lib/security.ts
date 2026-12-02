@@ -228,9 +228,13 @@ export class RateLimiter {
   }
 }
 
-export function rateLimited(r: RateLimitResult): Response {
+export function rateLimited(r: RateLimitResult, message?: string): Response {
   const secs = Math.max(1, Math.ceil(r.retryAfterMs / 1000));
-  return jsonError(429, r.scope === 'global' ? 'busy' : 'rate_limited', { retryAfter: secs }, { 'retry-after': String(secs) });
+  const busy = r.scope === 'global';
+  // 只有账号接口带中文说明；公共接口不添加 message 字段。
+  return jsonError(429, busy ? 'busy' : 'rate_limited', {
+    retryAfter: secs, message: message === undefined ? undefined : busy ? '服务繁忙，请稍后再试。' : message,
+  }, { 'retry-after': String(secs) });
 }
 
 // 进程级限流器（单实例部署）。

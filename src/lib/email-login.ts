@@ -2,12 +2,12 @@
 // 新码使旧码失效、一次性使用、限错次数与有效期；按邮箱（60 秒冷却 + 每小时上限，落库计数）与 IP（内存）限流。
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { normalizeEmail } from './email.ts';
-import { clientIpFromContext, isSameOrigin, json, jsonError, RateLimiter, rateKeyForIp, readJsonBody } from './security.ts';
+import { clientIpFromContext, isSameOrigin, json, jsonError, RateLimiter, rateKeyForIp, rateLimited, readJsonBody } from './security.ts';
 import { deriveKey } from './signed-token.ts';
 import { turnstileConfig, verifyTurnstile } from './turnstile.ts';
 import {
-  bodyError, findOrCreateEmailUser, forbiddenOrigin, resolveDeps, setUserSessionCookie, tooMany,
-  type AccountContext, type UserAuthDeps,
+  bodyError, findOrCreateEmailUser, forbiddenOrigin, resolveDeps, setUserSessionCookie,
+  type AccountContext, type SessionIdentity, type UserAuthDeps,
 } from './user-auth.ts';
 
 type Env = Record<string, string | undefined>;
@@ -97,7 +97,7 @@ export function invalidateLoginCode(id: number, deps: UserAuthDeps = {}): void {
  * 正确则标记已用并找到或创建用户。同一码并发提交只有一个能成功。
  */
 export function consumeLoginCode(email: string, code: string, deps: UserAuthDeps = {}):
-  { ok: true; user: { id: number; sessionVersion: number } } | { ok: false } {
+  { ok: true; user: SessionIdentity } | { ok: false } {
   const { db, env, now } = resolveDeps(deps);
   const d = db(), t = now();
   d.exec('BEGIN IMMEDIATE');
@@ -143,7 +143,7 @@ export async function handleSendCode(ctx: AccountContext, deps: EmailLoginDeps =
 
   const ip = clientIpFromContext(ctx, env);
   const rl = emailLoginLimiters.sendIp.hit(rateKeyForIp(ip), now());
-  if (!rl.ok) return tooMany(rl, '发送验证码太频繁，请稍后再试。');
+  if (!rl.ok) return rateLimited(rl, '发送验证码太频繁，请稍后再试。');
   const body = await readJsonBody(ctx.request, 4096);
   if (!body.ok) return bodyError(body);
   const email = normalizeEmail(body.data.email);
@@ -180,7 +180,7 @@ export async function handleVerifyCode(ctx: AccountContext, deps: EmailLoginDeps
   const { env, now } = resolveDeps(deps);
   if (!isSameOrigin(ctx.request, env)) return forbiddenOrigin();
   const rl = emailLoginLimiters.verifyIp.hit(rateKeyForIp(clientIpFromContext(ctx, env)), now());
-  if (!rl.ok) return tooMany(rl, '尝试次数过多，请稍后再试。');
+  if (!rl.ok) return rateLimited(rl, '尝试次数过多，请稍后再试。');
   const body = await readJsonBody(ctx.request, 1024);
   if (!body.ok) return bodyError(body);
   const email = normalizeEmail(body.data.email);

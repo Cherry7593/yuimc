@@ -5,7 +5,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { isSecureRequest, type CookieJar } from './cookie.ts';
 import { db as defaultDb } from './db.ts';
-import { isSameOrigin, json, jsonError, RateLimiter, readJsonBody, type BodyResult, type RateLimitResult } from './security.ts';
+import { isSameOrigin, json, jsonError, RateLimiter, rateLimited, readJsonBody, type BodyResult } from './security.ts';
 import { deriveKey, signToken, verifyToken } from './signed-token.ts';
 
 type Env = Record<string, string | undefined>;
@@ -28,14 +28,20 @@ export function resolveDeps(deps: UserAuthDeps = {}) {
 
 export type AccountContext = Pick<APIContext, 'request' | 'clientAddress' | 'cookies'>;
 
-export interface CurrentUser {
-  id: number;
+export interface SessionIdentity {
+  readonly id: number;
+  readonly sessionVersion: number;
+}
+
+/** await 后重新读取的账号必须仍是原 uid 和会话版本；比较不替代读取/验签。 */
+export const sameSession = (current: SessionIdentity | null | undefined, expected: SessionIdentity) =>
+  current?.id === expected.id && current.sessionVersion === expected.sessionVersion;
+
+export interface CurrentUser extends SessionIdentity {
   email: string;
   nickname: string;
   createdAt: number;
   lastLoginAt: number | null;
-  /** 内部只读值（不可枚举，不随展开/JSON 输出）：供认领绑定 UID+版本，不能单独用于授权。 */
-  readonly sessionVersion: number;
 }
 
 interface UserSessionPayload {
@@ -49,7 +55,7 @@ interface UserSessionPayload {
 
 const sessionKey = (env: Env) => deriveKey('user-session', '', env);
 
-export function createUserSession(user: { id: number; sessionVersion: number }, env: Env = process.env, now = Date.now()): string {
+export function createUserSession(user: SessionIdentity, env: Env = process.env, now = Date.now()): string {
   const payload: UserSessionPayload = {
     v: 1, uid: user.id, sv: user.sessionVersion, iat: now, exp: now + USER_SESSION_TTL_MS, n: randomBytes(9).toString('base64url'),
   };
@@ -98,7 +104,7 @@ export function userCookieOptions(secure: boolean) {
 }
 
 export function setUserSessionCookie(
-  cookies: AstroCookies, request: Request, user: { id: number; sessionVersion: number }, env: Env = process.env, now = Date.now(),
+  cookies: AstroCookies, request: Request, user: SessionIdentity, env: Env = process.env, now = Date.now(),
 ): void {
   cookies.set(USER_COOKIE, createUserSession(user, env, now), userCookieOptions(isSecureRequest(request, env)));
 }
@@ -119,7 +125,7 @@ const initialSessionVersion = () => randomInt(2 ** 40, 2 ** 47);
  * 按已验证邮箱找到或创建用户并记录登录时间。调用方必须已持有 SQLite 写锁（BEGIN IMMEDIATE）。
  * 已有同邮箱用户但缺邮箱身份时补绑身份（邮箱已由验证码证明归属）。
  */
-export function findOrCreateEmailUser(d: DatabaseSync, email: string, now: number): { id: number; sessionVersion: number } {
+export function findOrCreateEmailUser(d: DatabaseSync, email: string, now: number): SessionIdentity {
   let row = d.prepare(`SELECT u.id,u.session_version FROM user_identities i JOIN users u ON u.id=i.user_id
     WHERE i.provider='email' AND i.provider_uid=? ORDER BY i.id LIMIT 1`).get(email);
   if (!row) {
@@ -161,13 +167,6 @@ export function forbiddenOrigin(): Response {
   return jsonError(403, 'forbidden_origin', { message: '请求来源不受信任，请刷新页面后重试。' });
 }
 
-export function tooMany(r: RateLimitResult, message = '操作太频繁，请稍后再试。'): Response {
-  const secs = Math.max(1, Math.ceil(r.retryAfterMs / 1000));
-  const busy = r.scope === 'global';
-  return jsonError(429, busy ? 'busy' : 'rate_limited', { retryAfter: secs, message: busy ? '服务繁忙，请稍后再试。' : message },
-    { 'retry-after': String(secs) });
-}
-
 export function bodyError(body: Extract<BodyResult, { ok: false }>): Response {
   const message = body.status === 415 ? '请求格式不正确。' : body.status === 413 ? '请求内容过大。' : '请求内容不是有效的 JSON。';
   return jsonError(body.status, body.error, { message });
@@ -187,15 +186,14 @@ export async function handleNickname(ctx: AccountContext, deps: UserAuthDeps = {
   const user = currentUser(ctx.cookies, deps);
   if (!user) return unauthorized();
   const rl = userAuthLimiters.nickname.hit(`u${user.id}`, now());
-  if (!rl.ok) return tooMany(rl, '昵称修改太频繁，请稍后再试。');
+  if (!rl.ok) return rateLimited(rl, '昵称修改太频繁，请稍后再试。');
   const body = await readJsonBody(ctx.request, 1024);
   if (!body.ok) return bodyError(body);
   const nick = normalizeNickname(body.data.nickname);
   if (!nick.ok) {
     return jsonError(400, 'invalid_nickname', { message: `昵称需为 ${NICKNAME_MIN}–${NICKNAME_MAX} 个字符，只能包含文字、数字、空格和 _-·.` });
   }
-  const current = currentUser(ctx.cookies, deps);
-  if (current?.id !== user.id || current.sessionVersion !== user.sessionVersion) return unauthorized();
+  if (!sameSession(currentUser(ctx.cookies, deps), user)) return unauthorized();
   const updated = db().prepare('UPDATE users SET nickname=?,updated_at=? WHERE id=? AND session_version=?')
     .run(nick.value, now(), user.id, user.sessionVersion);
   if (!updated.changes) return unauthorized();

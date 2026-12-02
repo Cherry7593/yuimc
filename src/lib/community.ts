@@ -4,6 +4,7 @@ import type { APIContext } from 'astro';
 import type { DatabaseSync } from 'node:sqlite';
 import { db } from './db.ts';
 import { isSameOrigin, json, jsonError, RateLimiter, rateLimited, readJsonBody } from './security.ts';
+import { sameSession, type SessionIdentity as CommunityUser } from './user-auth.ts';
 import { cleanText, SLUG_RE, type FieldErrors } from './validation.ts';
 
 export const PAGE_SIZE = 20;
@@ -78,7 +79,6 @@ export function adminReviews(page = 1): AdminReviewRow[] {
 
 // ---------------------------------------------------------------- 写操作（每个都在单个写锁内完成判定与写入）
 
-type CommunityUser = { readonly id: number; readonly sessionVersion: number };
 function tx(user: CommunityUser, fn: (d: DatabaseSync) => Outcome): Outcome {
   const d = db();
   d.exec('BEGIN IMMEDIATE');
@@ -231,8 +231,7 @@ export async function handleCommunity(
     }
   }
   if (Object.keys(errors).length) return jsonError(400, 'invalid_input', { fields: errors });
-  const current = resolveUser();
-  if (current?.id !== user.id || current.sessionVersion !== user.sessionVersion) return jsonError(401, 'login_required');
+  if (!sameSession(resolveUser(), user)) return jsonError(401, 'login_required');
   return outcome(run());
 }
 

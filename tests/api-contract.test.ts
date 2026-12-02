@@ -5,11 +5,12 @@ import dgram from 'node:dgram';
 import { promises as dnsPromises } from 'node:dns';
 import net from 'node:net';
 import test, { after, beforeEach, mock } from 'node:test';
+import type { APIRoute } from 'astro';
 import { createContext } from 'astro/middleware';
 import { guardAdmin } from '../src/lib/api-guard.ts';
 import { ADMIN_COOKIE, createAdminSession } from '../src/lib/auth.ts';
 import { db } from '../src/lib/db.ts';
-import { limiters } from '../src/lib/security.ts';
+import { limiters, rateLimited } from '../src/lib/security.ts';
 import { USER_COOKIE, createUserSession, findOrCreateEmailUser } from '../src/lib/user-auth.ts';
 import * as accountLogout from '../src/pages/api/account/logout.ts';
 import * as accountNickname from '../src/pages/api/account/nickname.ts';
@@ -72,10 +73,9 @@ function ctxFor(path: string, o: Opts = {}) {
   const request = new Request(`${ORIGIN}${path}${o.query ?? ''}`, { method, headers, body });
   return createContext({ request, clientAddress: o.ip ?? '192.0.2.10', defaultLocale: 'zh-CN', params: { action: 'like' } });
 }
-type Handler = (ctx: never) => Response | Promise<Response>;
-async function call(handler: unknown, path: string, o: Opts = {}) {
+async function call(handler: APIRoute, path: string, o: Opts = {}) {
   const ctx = ctxFor(path, o);
-  const res = await (handler as Handler)(ctx as never);
+  const res = await handler(ctx);
   return { res, body: await res.json() as Record<string, unknown>, cookies: [...ctx.cookies.headers()] };
 }
 async function expectError(p: ReturnType<typeof call>, status: number, error: string, label = error) {
@@ -102,7 +102,7 @@ function emailAdminToken(email: string): string {
 
 // ---------------------------------------------------------------- 405
 test('405 兜底：每个 API 路由返回 method_not_allowed、Allow 头与既有文案', async () => {
-  const routes: [string, { ALL: unknown }, string, Record<string, unknown>][] = [
+  const routes: [string, { ALL: APIRoute }, string, Record<string, unknown>][] = [
     ['/api/probe', publicProbe, 'POST', {}],
     ['/api/submit', submit, 'POST', {}],
     ['/api/admin/login', adminLogin, 'POST', {}],
@@ -113,7 +113,7 @@ test('405 兜底：每个 API 路由返回 method_not_allowed、Allow 头与既�
     ['/api/claim/challenge', claimChallenge, 'POST', {}],
     ['/api/claim/verify', claimVerify, 'POST', {}],
     ['/api/community/like', community, 'POST', {}],
-    ...(['logout', 'nickname', 'send', 'verify'] as const).map((name, i): [string, { ALL: unknown }, string, Record<string, unknown>] => [
+    ...(['logout', 'nickname', 'send', 'verify'] as const).map((name, i): [string, { ALL: APIRoute }, string, Record<string, unknown>] => [
       `/api/account/${name}`, [accountLogout, accountNickname, accountSend, accountVerify][i], 'POST', { message: '仅支持 POST。' },
     ]),
   ];
@@ -128,6 +128,18 @@ test('405 兜底：每个 API 路由返回 method_not_allowed、Allow 头与既�
   }
   const a = await call(publicProbe.ALL, '/api/probe'), b = await call(publicProbe.ALL, '/api/probe');
   assert.notEqual(a.res, b.res, '每次请求新建响应');
+});
+
+test('限流响应：公共接口无文案；账号接口区分用户与全站限流，Retry-After 向上取整', async () => {
+  for (const scope of ['key', 'global'] as const) {
+    for (const message of [undefined, '昵称修改太频繁，请稍后再试。']) {
+      const res = rateLimited({ ok: false, retryAfterMs: 1001, scope }, message);
+      assert.equal(res.status, 429);
+      assert.equal(res.headers.get('retry-after'), '2');
+      assert.deepEqual(await res.json(), { ok: false, error: scope === 'key' ? 'rate_limited' : 'busy', retryAfter: 2,
+        ...(message ? { message: scope === 'key' ? message : '服务繁忙，请稍后再试。' } : {}) });
+    }
+  }
 });
 
 // ---------------------------------------------------------------- 公开写接口
