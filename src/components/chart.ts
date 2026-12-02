@@ -9,7 +9,7 @@
  */
 
 import { PROBE_INTERVAL_MS } from '../lib/model.ts';
-import { fmtDay, fmtHour, isNum } from './format.ts';
+import { fmtDay, fmtHour, fmtInt, fmtPct, isNum } from './format.ts';
 
 export const HOUR = 3_600_000;
 export const MIN_POINTS = 2;
@@ -72,6 +72,17 @@ export function summarize(pts: Pt[]): Summary {
     latency: latencyCount ? latencyTotal / latencyCount : null,
   };
 }
+
+export type StatKey = 'peak' | 'avg' | 'uptime' | 'latency' | 'count';
+
+/** Text of the detail chart's dd[data-stat] cells; SSR first paint and the range switch share it. */
+export const statTexts = (s: Summary): Record<StatKey, string> => ({
+  peak: fmtInt(s.peak),
+  avg: isNum(s.avg) ? (s.avg < 10 ? s.avg.toFixed(1) : fmtInt(s.avg)) : '—',
+  uptime: fmtPct(s.uptime),
+  latency: isNum(s.latency) ? `${fmtInt(s.latency)} ms` : '—',
+  count: fmtInt(s.count),
+});
 
 /** Nominal probe cadence (poller runs every 5 minutes). Drives gap breaks, offline band width and hover reach. */
 export const STEP = PROBE_INTERVAL_MS;

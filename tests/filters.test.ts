@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compareFacets, facetMatcher, parseState, stateToQuery, supportedVersions, versionLabel, type Facet } from '../src/components/filters.ts';
+import { DEFAULT_STATE, activeFilterCount, compareFacets, facetMatcher, isFiltered, parseState, stateToQuery, supportedVersions, versionLabel, type Facet } from '../src/components/filters.ts';
 
 test('按服务端声明解析新旧版本、范围、离散版本与 URL 筛选', () => {
   const list = (s: string) => supportedVersions(s,[108,120,121,2601,2603]).map(versionLabel);
@@ -29,4 +29,26 @@ test('复合筛选：互通可双端加入、玩法取并集、关键词取交�
   for (const key of ['featured','players','peak','uptime','newest'] as const) {
     assert.equal(compareFacets(key)(base, tie), 0);
   }
+});
+
+test('筛选徽标只数面板内条件：搜索、地区、排序、locale 不计数，标签逐个计数', () => {
+  assert.equal(activeFilterCount(DEFAULT_STATE), 0);
+  const outside = parseState(new URLSearchParams('q=sky&region=global&sort=peak&locale=en'));
+  assert.equal(activeFilterCount(outside), 0);
+  assert.equal(isFiltered(outside), true, '面板外条件仍算已筛选，重置入口可见');
+  const sortOnly = parseState(new URLSearchParams('sort=newest'));
+  assert.equal(isFiltered(sortOnly), false);
+  assert.equal(stateToQuery(sortOnly), '?sort=newest');
+  const all = parseState(new URLSearchParams('tags=RPG,空岛&tag=RPG&ver=1.21&edition=java&auth=offline'));
+  assert.deepEqual(all.tags, ['RPG', '空岛'], '?tags= 与无 JS 的 ?tag= 合并去重');
+  assert.equal(activeFilterCount(all), 5);
+});
+
+test('URL 解析边界：非法值回落默认、超长搜索截断、不认识的标签丢弃', () => {
+  const s = parseState(new URLSearchParams({ q: 'x'.repeat(100), ver: '1.21.4', edition: 'pe', auth: 'cracked', sort: 'random', locale: 'zh_CN', tags: '不存在, ,RPG' }));
+  assert.equal(s.q.length, 80);
+  assert.deepEqual({ ...s, q: '' }, { ...DEFAULT_STATE, tags: ['RPG'] });
+  assert.equal(parseState(new URLSearchParams('ver=0.9')).ver, '');
+  assert.equal(parseState(new URLSearchParams('locale=zh-TW')).locale, 'zh-TW');
+  assert.equal(stateToQuery({ ...DEFAULT_STATE, q: '  ' }), '', '纯空白搜索不写进 URL');
 });

@@ -2,8 +2,8 @@
  * Detail chart interactivity: 24H / 7D switch, pointer / touch hover and keyboard stepping.
  * Re-renders with the same renderPlot() used for the SSR first paint. Tooltip text uses textContent.
  */
-import { hitTest, MIN_POINTS, renderPlot, STEP, unpack, yPercent, type Pt, type RangeKey, type Summary, type Tuple } from './chart.ts';
-import { fmtDateTime, fmtInt, fmtPct, isNum, TZ_LABEL } from './format.ts';
+import { hitTest, MIN_POINTS, renderPlot, statTexts, STEP, unpack, yPercent, type Pt, type RangeKey, type Summary, type Tuple } from './chart.ts';
+import { fmtDateTime, fmtInt, isNum, TZ_LABEL } from './format.ts';
 import { announce } from './copy.client.ts';
 
 interface Payload {
@@ -42,11 +42,6 @@ export function initChart() {
   let yMax = 1;
   let idx = -1;
 
-  const setStat = (key: string, text: string) => {
-    const el = root.querySelector<HTMLElement>(`[data-stat="${key}"]`);
-    if (el) el.textContent = text;
-  };
-
   const render = (r: RangeKey) => {
     range = r;
     root.dataset.range = r;
@@ -56,11 +51,10 @@ export function initChart() {
     buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.range === r)));
 
     const s = d.sum;
-    setStat('peak', fmtInt(s.peak));
-    setStat('avg', isNum(s.avg) ? (s.avg < 10 ? s.avg.toFixed(1) : fmtInt(s.avg)) : '—');
-    setStat('uptime', fmtPct(s.uptime));
-    setStat('latency', isNum(s.latency) ? `${fmtInt(s.latency)} ms` : '—');
-    setStat('count', fmtInt(s.count));
+    for (const [key, text] of Object.entries(statTexts(s))) {
+      const el = root.querySelector<HTMLElement>(`[data-stat="${key}"]`);
+      if (el) el.textContent = text;
+    }
 
     plot.hidden = !enough;
     plot.tabIndex = enough ? 0 : -1;
@@ -77,11 +71,12 @@ export function initChart() {
     hide();
   };
 
+  const players = (p: Pt) => `${fmtInt(p.p)}${isNum(p.max) ? ` / ${fmtInt(p.max)}` : ''}`;
   const describe = (p: Pt) => {
     const when = fmtDateTime(p.t);
     if (!p.on) return `${when}，离线`;
     const lat = isNum(p.ms) ? `，延迟 ${fmtInt(p.ms)} 毫秒` : '';
-    return `${when}，在线 ${fmtInt(p.p)}${isNum(p.max) ? ` / ${fmtInt(p.max)}` : ''} 人${lat}`;
+    return `${when}，在线 ${players(p)} 人${lat}`;
   };
 
   const show = (i: number) => {
@@ -110,7 +105,7 @@ export function initChart() {
       tip.append(div);
     };
     if (p.on) {
-      row('在线', `${fmtInt(p.p)}${isNum(p.max) ? ` / ${fmtInt(p.max)}` : ''}`);
+      row('在线', players(p));
       row('延迟', isNum(p.ms) ? `${fmtInt(p.ms)} ms` : '—');
     } else {
       row('状态', '离线', 'is-off');

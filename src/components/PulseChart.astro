@@ -5,8 +5,8 @@
  *        [data-plot] (focusable, ←/→/Home/End), [data-plot-tip], [data-chart-empty],
  *        dd[data-stat="peak|avg|uptime|latency|count"], script[data-chart-data].
  */
-import { MIN_POINTS, pack, renderPlot, seriesFor, summarize, type Pt, type RangeKey, type Summary } from './chart.ts';
-import { fmtInt, fmtPct, isNum, relTime, isoTime, fmtDateTime, TZ_LABEL } from './format.ts';
+import { MIN_POINTS, pack, renderPlot, seriesFor, statTexts, summarize, type Pt, type RangeKey, type Summary } from './chart.ts';
+import { fmtInt, isNum, relTime, isoTime, fmtDateTime, TZ_LABEL } from './format.ts';
 import type { Health } from './status.ts';
 import { HEALTH_LABEL, isLive } from './status.ts';
 
@@ -30,8 +30,7 @@ const initial: RangeKey = '24h';
 const first = data[initial];
 const enough = first.sum.count >= MIN_POINTS;
 const plot = renderPlot(series[initial], initial, now);
-
-const fmtAvg = (v: number | null) => (isNum(v) ? (v < 10 ? v.toFixed(1) : fmtInt(v)) : '—');
+const stats = statTexts(first.sum);
 const json = JSON.stringify({ now, data }).replace(/</g, '\\u003c');
 const live = isLive(reading.health);
 ---
@@ -49,23 +48,23 @@ const live = isLive(reading.health);
     <dl class="chart-stats">
       <div>
         <dt>峰值</dt>
-        <dd class="num" data-stat="peak">{fmtInt(first.sum.peak)}</dd>
+        <dd class="num" data-stat="peak">{stats.peak}</dd>
       </div>
       <div>
         <dt>平均在线</dt>
-        <dd class="num" data-stat="avg">{fmtAvg(first.sum.avg)}</dd>
+        <dd class="num" data-stat="avg">{stats.avg}</dd>
       </div>
       <div>
         <dt>在线率</dt>
-        <dd class="num" data-stat="uptime">{fmtPct(first.sum.uptime)}</dd>
+        <dd class="num" data-stat="uptime">{stats.uptime}</dd>
       </div>
       <div>
         <dt>平均延迟</dt>
-        <dd class="num" data-stat="latency">{isNum(first.sum.latency) ? `${fmtInt(first.sum.latency)} ms` : '—'}</dd>
+        <dd class="num" data-stat="latency">{stats.latency}</dd>
       </div>
       <div>
         <dt>采样点</dt>
-        <dd class="num" data-stat="count">{fmtInt(first.sum.count)}</dd>
+        <dd class="num" data-stat="count">{stats.count}</dd>
       </div>
     </dl>
 

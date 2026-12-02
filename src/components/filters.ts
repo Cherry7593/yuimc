@@ -109,6 +109,9 @@ export function stateToQuery(s: FilterState): string {
 export const isFiltered = (s: FilterState) =>
   Boolean(s.q.trim() || s.region !== DEFAULT_STATE.region || s.tags.length || s.ver || s.edition || s.auth || s.locale);
 
+/** Badge on the mobile 「筛选」 toggle: panel filters only (search, region, sort and locale live outside it). */
+export const activeFilterCount = (s: FilterState) => s.tags.length + Number(!!s.ver) + Number(!!s.edition) + Number(!!s.auth);
+
 /* ------------------------------------------------------------------ versions */
 
 // Group patches by release line; support both 1.21.x and year-based 26.3.x.

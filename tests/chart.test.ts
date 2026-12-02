@@ -103,3 +103,15 @@ test('renderPlot 不画出窗口之外的读数', () => {
   assert.equal(from, NOW - 24 * HOUR);
   assert.match(html, /class="plot-line"/);
 });
+
+test('统计文案：SSR 首屏与范围切换共用，缺数据显示破折号，平均值 10 以下保留一位小数', () => {
+  const empty = chart.summarize([]);
+  assert.deepEqual(chart.statTexts(empty), { peak: '—', avg: '—', uptime: '—', latency: '—', count: '0' });
+  const base = { count: 2016, peak: 12345, peakAt: NOW, uptime: 0.9996, latency: 12.5, avg: 9.94 };
+  assert.deepEqual(chart.statTexts(base), { peak: '12,345', avg: '9.9', uptime: '99.9%', latency: '13 ms', count: '2,016' });
+  assert.equal(chart.statTexts({ ...base, avg: 9.96 }).avg, '10.0', '低于 10 时按一位小数四舍五入');
+  assert.equal(chart.statTexts({ ...base, avg: 10.4 }).avg, '10');
+  assert.equal(chart.statTexts({ ...base, avg: 0 }).avg, '0.0');
+  assert.equal(chart.statTexts({ ...base, uptime: 1, latency: 0 }).uptime, '100%');
+  assert.equal(chart.statTexts({ ...base, latency: 0 }).latency, '0 ms');
+});

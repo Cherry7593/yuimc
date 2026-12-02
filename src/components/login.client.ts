@@ -6,7 +6,7 @@
  * Turnstile 仅在表单带 data-turnstile-key 时按需加载（显式渲染，token 一次一用，每次发送后重置）。
  */
 import { announce } from './copy.client.ts';
-import { apiError, isOk, postJson, setBusy } from './api.client.ts';
+import { apiError, bindLogout, isOk, postJson, setBusy } from './api.client.ts';
 import { safeReturnTo } from './return-to.ts';
 
 type Turnstile = {
@@ -272,21 +272,7 @@ function initAccount(page: HTMLElement) {
     });
   }
 
-  const logout = page.querySelector<HTMLButtonElement>('[data-login-logout]');
-  const logoutErr = page.querySelector<HTMLElement>('[data-logout-error]');
-  logout?.addEventListener('click', async () => {
-    setBusy(logout, true);
-    const r = await postJson('/api/account/logout', {});
-    if (isOk(r)) {
-      location.reload();
-      return;
-    }
-    setBusy(logout, false);
-    if (logoutErr) {
-      logoutErr.textContent = apiError(r);
-      logoutErr.hidden = false;
-    }
-  });
+  bindLogout(page.querySelector<HTMLButtonElement>('[data-login-logout]'), page.querySelector<HTMLElement>('[data-logout-error]'));
 }
 
 /** 改名后同步顶栏，不必刷新。 */

@@ -62,6 +62,20 @@ export function setBusy(btn: HTMLButtonElement | null | undefined, on: boolean) 
   btn.setAttribute('aria-busy', String(on));
 }
 
+/** 「退出登录」按钮（顶栏账号菜单 / 账号页共用）：成功后整页刷新，失败把原因写进 err。 */
+export function bindLogout(btn: HTMLButtonElement | null, err: HTMLElement | null) {
+  btn?.addEventListener('click', async () => {
+    setBusy(btn, true);
+    const r = await postJson('/api/account/logout', {});
+    if (isOk(r)) return location.reload();
+    setBusy(btn, false);
+    if (err) {
+      err.textContent = apiError(r);
+      err.hidden = false;
+    }
+  });
+}
+
 /** 刷新后在页面上展示一次提示（社区区 / 账号页共用）。 */
 const FLASH_KEY = 'mp-flash';
 export function reloadWithFlash(message: string, { hash, key = FLASH_KEY }: { hash?: string; key?: string } = {}) {

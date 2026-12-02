@@ -74,6 +74,12 @@ export function relTime(ms: number | null | undefined, now: number): string {
 
 export const isoTime = (ms: number) => new Date(ms).toISOString();
 
+/** 1-based page from a query value (?rpage=): integers above 1 pass, capped at 10 000; anything else is page 1. */
+export function pageNumber(raw: string | null | undefined): number {
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n > 1 ? Math.min(n, 10_000) : 1;
+}
+
 export const EDITION_LABEL: Record<string, string> = {
   java: 'Java 版',
   bedrock: '基岩版',
@@ -94,6 +100,8 @@ export const AUTH_HINT: Record<string, string> = {
 
 export const LOCALE_LABEL = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English', ja: '日本語' } satisfies Record<(typeof LOCALES)[number], string>;
 export const REGION_LABEL: Record<string, string> = { cn: '国服', global: '国际服' };
+/** 评分 1–5 的文字说明（下标即星数），评价表单 SSR 与 community.client.ts 共用。 */
+export const RATING_TEXT = ['', '很差', '较差', '一般', '不错', '很棒'];
 
 /** Default ports are hidden from the copied address. */
 export const DEFAULT_PORT: Readonly<Record<string, number>> = DEFAULT_PORTS;

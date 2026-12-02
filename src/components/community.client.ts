@@ -9,8 +9,8 @@
 import { announce } from './copy.client.ts';
 import { apiError, isOk, postJson, reloadWithFlash, setBusy, takeFlash, type ApiResult } from './api.client.ts';
 import { loginHref } from './return-to.ts';
+import { RATING_TEXT, fmtInt } from './format.ts';
 
-const RATING_TEXT = ['', '很差', '较差', '一般', '不错', '很棒'];
 const FIELD_MSG: Record<string, string> = {
   'rating:invalid': '请选择 1–5 星评分。',
   'content:required': '请写几句短评。',
@@ -29,12 +29,22 @@ function failMessage(r: ApiResult): string {
   }
   return apiError(r);
 }
-const fmt = (n: number) => new Intl.NumberFormat('zh-CN').format(n);
 
 function toLogin(hash: string) {
   location.assign(loginHref(`${location.pathname}${location.search}${hash}`));
 }
 const needsLogin = (r: ApiResult) => r.status === 401 || r.data?.error === 'unauthorized' || r.data?.error === 'login_required';
+/** 乐观更新回滚后：播报原因，按钮短暂标红并用 title 说明。 */
+function flagFailure(btn: HTMLButtonElement, r: ApiResult) {
+  const msg = apiError(r);
+  announce(msg);
+  btn.dataset.state = 'fail';
+  btn.title = msg;
+  window.setTimeout(() => {
+    delete btn.dataset.state;
+    btn.removeAttribute('title');
+  }, 2400);
+}
 
 export function initCommunity() {
   initLike();
@@ -67,7 +77,7 @@ function initLike() {
   const paint = (active: boolean, count: number) => {
     btn.setAttribute('aria-pressed', String(active));
     btn.dataset.count = String(count);
-    if (countEl) countEl.textContent = fmt(count);
+    if (countEl) countEl.textContent = fmtInt(count);
     if (label) label.textContent = active ? '已点赞' : '点赞';
   };
   let inflight = false;
@@ -88,13 +98,7 @@ function initLike() {
     }
     paint(was, before);
     if (needsLogin(r)) return toLogin('');
-    announce(apiError(r));
-    btn.dataset.state = 'fail';
-    btn.title = apiError(r);
-    window.setTimeout(() => {
-      delete btn.dataset.state;
-      btn.removeAttribute('title');
-    }, 2400);
+    flagFailure(btn, r);
   });
 }
 
@@ -179,7 +183,7 @@ function initHelpful(root: HTMLElement, slug: string) {
     const before = Number((countEl?.textContent ?? '').replace(/\D/g, '')) || 0;
     const paint = (active: boolean, n: number) => {
       btn.setAttribute('aria-pressed', String(active));
-      if (countEl) countEl.textContent = n > 0 ? fmt(n) : '';
+      if (countEl) countEl.textContent = n > 0 ? fmtInt(n) : '';
     };
     busy.add(btn);
     paint(!was, Math.max(0, before + (was ? -1 : 1)));
@@ -192,13 +196,7 @@ function initHelpful(root: HTMLElement, slug: string) {
     }
     paint(was, before);
     if (needsLogin(r)) return toLogin(`#review-${reviewId}`);
-    announce(apiError(r));
-    btn.dataset.state = 'fail';
-    btn.title = apiError(r);
-    window.setTimeout(() => {
-      delete btn.dataset.state;
-      btn.removeAttribute('title');
-    }, 2400);
+    flagFailure(btn, r);
   });
 }
 

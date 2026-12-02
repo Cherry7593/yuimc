@@ -47,6 +47,7 @@ import {
   hostOf,
   isNum,
   isoTime,
+  pageNumber,
   relTime,
 } from './format.ts';
 
@@ -82,8 +83,7 @@ const { now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, vers
 
 // 社区：点赞与评价（个性化内容，页面缓存策略由页面 / 中间件负责）
 const user = currentUser(Astro.cookies);
-const rpageRaw = Number(Astro.url.searchParams.get('rpage'));
-const rpage = Number.isSafeInteger(rpageRaw) && rpageRaw > 1 ? Math.min(rpageRaw, 10_000) : 1;
+const rpage = pageNumber(Astro.url.searchParams.get('rpage'));
 const community = communityView(s.id, user?.id ?? null, rpage);
 const here = `${Astro.url.pathname}${Astro.url.search}`;
 const likeLogin = loginHref(here);

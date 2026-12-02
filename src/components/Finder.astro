@@ -11,7 +11,7 @@
  */
 import Icon from './Icon.astro';
 import { TAG_CHIPS } from '../lib/play-styles.ts';
-import { AUTHS, EDITIONS, REGIONS, SORTS, isFiltered, type FilterState } from './filters.ts';
+import { AUTHS, EDITIONS, REGIONS, SORTS, activeFilterCount, isFiltered, type FilterState } from './filters.ts';
 
 interface Props {
   state: FilterState;
@@ -22,7 +22,7 @@ interface Props {
 }
 
 const { state, versions, regionCounts, total, shown } = Astro.props;
-const activeCount = state.tags.length + (state.ver ? 1 : 0) + (state.edition ? 1 : 0) + (state.auth ? 1 : 0);
+const activeCount = activeFilterCount(state);
 const filtered = isFiltered(state);
 ---
 

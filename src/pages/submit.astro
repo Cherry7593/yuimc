@@ -6,9 +6,8 @@
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import { AUTH_HINT, AUTH_LABEL, EDITION_LABEL, LOCALE_LABEL } from '../components/format.ts';
-
 import { DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib/model.ts';
-const authModes = ['online', 'littleskin', 'offline'] as const;
+import { AUTH_MODES } from '../lib/validation.ts';
 ---
 
 <Base title="提交服务器" description="提交 Minecraft 服务器：探测预览 MOTD 与在线人数，可选服主验证，人工审核后上架。">
@@ -148,7 +147,7 @@ const authModes = ['online', 'littleskin', 'offline'] as const;
               <div class="field">
                 <label class="field-label" for="f-auth">登录方式</label>
                 <select id="f-auth" name="auth_mode" class="select" aria-describedby="h-auth">
-                  {authModes.map((m) => <option value={m}>{AUTH_LABEL[m]}</option>)}
+                  {AUTH_MODES.map((m) => <option value={m}>{AUTH_LABEL[m]}</option>)}
                 </select>
                 <p class="field-hint" id="h-auth" data-auth-hint>{AUTH_HINT.online}</p>
               </div>
@@ -459,7 +458,7 @@ const authModes = ['online', 'littleskin', 'offline'] as const;
 </style>
 
 <script>
-  import { motdColor, motdColorLight } from '../components/motd.ts';
+  import { motdVars } from '../components/motd.ts';
   import { AUTH_HINT, EDITION_LABEL, fmtDateTime } from '../components/format.ts';
 
   import { DEFAULT_PORTS, type Edition, type ProbeReading as Reading, type Run } from '../lib/model.ts';
@@ -565,12 +564,8 @@ const authModes = ['online', 'littleskin', 'offline'] as const;
         if (!r || typeof r.text !== 'string') continue;
         const span = document.createElement('span');
         span.textContent = r.text;
-        const dark = motdColor(r.color);
-        const light = motdColorLight(r.color);
-        if (dark && light) {
-          span.style.setProperty('--mc', dark);
-          span.style.setProperty('--mcl', light);
-        }
+        const vars = motdVars(r.color); // 白名单内的 --mc / --mcl，只含十六进制色值
+        if (vars) span.style.cssText = vars;
         if (r.bold) span.classList.add('b');
         if (r.italic) span.classList.add('i');
         pre.append(span);

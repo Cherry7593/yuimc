@@ -10,10 +10,10 @@ import { adminReviews, PAGE_SIZE as REVIEW_PAGE_SIZE, type AdminReviewRow } from
 import { adminEmails, adminPassword, isAdmin } from '../lib/auth.ts';
 import { listForAdmin } from '../lib/db.ts';
 import { parseStatusFilter, statusCounts, type AdminStatusFilter } from '../lib/actions.ts';
-import { LOCALES } from '../lib/validation.ts';
+import { AUTH_MODES, EDITIONS, LOCALES, REGIONS } from '../lib/validation.ts';
 import type { Server, Status } from '../lib/model.ts';
 import { motdVars, normalizeRuns } from '../components/motd.ts';
-import { AUTH_LABEL, EDITION_LABEL, EDITION_SHORT, LOCALE_LABEL, REGION_LABEL, fmtDateTime, fmtInt, relTime, safeHttpUrl } from '../components/format.ts';
+import { AUTH_LABEL, EDITION_LABEL, EDITION_SHORT, LOCALE_LABEL, REGION_LABEL, fmtDateTime, fmtInt, pageNumber, relTime, safeHttpUrl } from '../components/format.ts';
 import { HEALTH_LABEL, health } from '../components/status.ts';
 
 export const prerender = false;
@@ -30,8 +30,7 @@ const configured = emailLogin || passwordLogin;
 const authed = configured && isAdmin(Astro.cookies);
 const filter: AdminStatusFilter = parseStatusFilter(Astro.url.searchParams.get('status'));
 const view: 'servers' | 'reviews' = Astro.url.searchParams.get('view') === 'reviews' ? 'reviews' : 'servers';
-const rpageRaw = Number(Astro.url.searchParams.get('rpage'));
-const rpage = Number.isSafeInteger(rpageRaw) && rpageRaw > 1 ? Math.min(rpageRaw, 10_000) : 1;
+const rpage = pageNumber(Astro.url.searchParams.get('rpage'));
 const servers: Server[] = authed && view === 'servers' ? listForAdmin(filter) : [];
 const reviews: AdminReviewRow[] = authed && view === 'reviews' ? adminReviews(rpage) : [];
 const reviewHref = (n: number) => (n <= 1 ? '/admin?view=reviews' : `/admin?view=reviews&rpage=${n}`);
@@ -272,14 +271,14 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
                         <div class="field"><label class="field-label" for={`p-${s.id}`}>端口</label><input id={`p-${s.id}`} class="input input-mono" name="port" value={String(s.port)} inputmode="numeric" maxlength="5" /></div>
                         <div class="field"><label class="field-label" for={`e-${s.id}`}>版本</label>
                           <select id={`e-${s.id}`} class="select" name="edition">
-                            {(['java', 'bedrock', 'crossplay'] as const).map((e) => <option value={e} selected={s.edition === e}>{EDITION_SHORT[e]}</option>)}
+                            {EDITIONS.map((e) => <option value={e} selected={s.edition === e}>{EDITION_SHORT[e]}</option>)}
                           </select>
                         </div>
                       </div>
                       <div class="field two">
                         <div class="field"><label class="field-label" for={`r-${s.id}`}>地区</label>
                           <select id={`r-${s.id}`} class="select" name="region">
-                            {(['cn', 'global'] as const).map((r) => <option value={r} selected={s.region === r}>{REGION_LABEL[r]}</option>)}
+                            {REGIONS.map((r) => <option value={r} selected={s.region === r}>{REGION_LABEL[r]}</option>)}
                           </select>
                         </div>
                         <div class="field"><label class="field-label" for={`l-${s.id}`}>语言</label>
@@ -291,7 +290,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
                       <div class="field two">
                         <div class="field"><label class="field-label" for={`m-${s.id}`}>登录</label>
                           <select id={`m-${s.id}`} class="select" name="auth_mode">
-                            {(['online', 'littleskin', 'offline'] as const).map((m) => <option value={m} selected={s.auth_mode === m}>{AUTH_LABEL[m]}</option>)}
+                            {AUTH_MODES.map((m) => <option value={m} selected={s.auth_mode === m}>{AUTH_LABEL[m]}</option>)}
                           </select>
                         </div>
                         <div class="field"><label class="field-label" for={`v-${s.id}`}>支持版本</label><input id={`v-${s.id}`} class="input input-mono" name="version_range" value={s.version_range} maxlength="40" /></div>
@@ -339,22 +338,27 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
   .page { padding-block: 2rem 1rem; display: grid; gap: 1.25rem; }
   .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; }
   .views { margin-right: auto; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--bg-soft); }
-  .view-tab {
+  /* 视图切换（.view-tab）与状态筛选（.tab）共用同一套分段样式，只有间距、圆角和选中色不同 */
+  .view-tab,
+  .tab {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
     min-height: 2.25rem;
-    padding: 0 0.9rem;
-    border-radius: var(--r-pill);
     font-size: 0.85rem;
     font-weight: 600;
     color: var(--fg-3);
     white-space: nowrap;
     transition: background-color 160ms, color 160ms;
   }
-  .view-tab:hover { color: var(--fg); }
-  .view-tab[aria-current='page'] { color: var(--brand-fg); background: var(--surface); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
-  :global(:root[data-theme='dark']) .view-tab[aria-current='page'] { background: var(--surface-2); }
+  .view-tab { gap: 0.4rem; padding: 0 0.9rem; border-radius: var(--r-pill); }
+  .tab { gap: 0.5rem; padding: 0.25rem 0.85rem; border-radius: 9px; }
+  .view-tab:hover,
+  .tab:hover { color: var(--fg); }
+  .view-tab[aria-current='page'],
+  .tab[aria-current='page'] { color: var(--fg); background: var(--surface); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
+  .view-tab[aria-current='page'] { color: var(--brand-fg); }
+  :global(:root[data-theme='dark']) .view-tab[aria-current='page'],
+  :global(:root[data-theme='dark']) .tab[aria-current='page'] { background: var(--surface-2); }
   @media (forced-colors: active) { .view-tab[aria-current='page'] { outline: 2px solid Highlight; } }
 
   .reviews { display: grid; gap: 1rem; }
@@ -387,22 +391,6 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
     width: fit-content;
     max-width: 100%;
   }
-  .tab {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 2.25rem;
-    padding: 0.25rem 0.85rem;
-    border-radius: 9px;
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--fg-3);
-    white-space: nowrap;
-    transition: background-color 160ms, color 160ms;
-  }
-  .tab:hover { color: var(--fg); }
-  .tab[aria-current='page'] { color: var(--fg); background: var(--surface); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
-  :global(:root[data-theme='dark']) .tab[aria-current='page'] { background: var(--surface-2); }
   .tab-n {
     min-width: 1.4rem;
     padding: 0 0.35rem;

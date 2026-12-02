@@ -1,7 +1,7 @@
 /**
  * 顶栏账号菜单（AccountMenu.astro）：展开 / 收起（Esc、点外部、焦点移出时关闭），退出登录。
  */
-import { apiError, isOk, postJson, setBusy } from './api.client.ts';
+import { bindLogout } from './api.client.ts';
 
 export function initAccountMenu() {
   const root = document.querySelector<HTMLElement>('[data-account]');
@@ -46,18 +46,5 @@ export function initAccountMenu() {
     if (open() && to && !root.contains(to)) setOpen(false);
   });
 
-  const logout = root.querySelector<HTMLButtonElement>('[data-account-logout]');
-  logout?.addEventListener('click', async () => {
-    setBusy(logout, true);
-    const r = await postJson('/api/account/logout', {});
-    if (isOk(r)) {
-      location.reload();
-      return;
-    }
-    setBusy(logout, false);
-    if (err) {
-      err.textContent = apiError(r);
-      err.hidden = false;
-    }
-  });
+  bindLogout(root.querySelector<HTMLButtonElement>('[data-account-logout]'), err);
 }

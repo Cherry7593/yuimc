@@ -4,7 +4,7 @@
  * Keyboard: "/" focuses search (outside text fields), Esc clears it (then blurs).
  * Controls are read through form.elements, so a filter can be a <select> or a radio group.
  */
-import { DEFAULT_STATE, compareFacets, isFiltered, facetMatcher, stateToQuery, type Auth, type Edition, type Facet, type FilterState, type SortKey } from './filters.ts';
+import { DEFAULT_STATE, activeFilterCount, compareFacets, isFiltered, facetMatcher, stateToQuery, type Auth, type Edition, type Facet, type FilterState, type SortKey } from './filters.ts';
 
 export function initFinder() {
   const form = document.querySelector<HTMLFormElement>('[data-finder]');
@@ -87,7 +87,7 @@ export function initFinder() {
     resets.forEach((r) => (r.hidden = !isFiltered(s)));
     if (clear) clear.hidden = !s.q;
     verQuick.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.verQuick === s.ver)));
-    const active = s.tags.length + (s.ver ? 1 : 0) + (s.edition ? 1 : 0) + (s.auth ? 1 : 0);
+    const active = activeFilterCount(s);
     if (badge) {
       badge.hidden = active === 0;
       badge.textContent = String(active);
