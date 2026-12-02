@@ -9,13 +9,13 @@ import { cleanText, SLUG_RE, type FieldErrors } from './validation.ts';
 
 export const PAGE_SIZE = 20;
 /** 可见评价少于该条数时不公布平均分，避免一两条评价左右观感。 */
-export const MIN_RATED_REVIEWS = 3;
+const MIN_RATED_REVIEWS = 3;
 export const REVIEW_MIN = 5;
 export const REVIEW_MAX = 500;
 export const REPLY_MAX = 500;
 const MAX_BODY_BYTES = 8 * 1024;
 
-export interface CommunityReview {
+interface CommunityReview {
   id: number; nickname: string; rating: number; content: string; owner_reply: string | null;
   helpful: number; helped: boolean; created_at: number;
 }
@@ -24,8 +24,8 @@ export interface CommunityView {
   reviews: CommunityReview[]; mine: { rating: number; content: string; hidden: boolean } | null; canReply: boolean;
 }
 export interface AdminReviewRow { id: number; server_name: string; nickname: string; rating: number; content: string; owner_reply: string | null; status: 'visible' | 'hidden' }
-export type ReviewStatus = AdminReviewRow['status'];
-export type Outcome = 'ok' | 'not_found' | 'forbidden' | 'unauthorized';
+type ReviewStatus = AdminReviewRow['status'];
+type Outcome = 'ok' | 'not_found' | 'forbidden' | 'unauthorized';
 
 function offset(page: unknown): number {
   const p = typeof page === 'number' && Number.isSafeInteger(page) && page >= 1 ? Math.min(page, 10_000) : 1;
@@ -97,7 +97,7 @@ const visibleReview = (d: DatabaseSync, slug: string, reviewId: number) => d.pre
   WHERE r.id=? AND s.slug=? AND s.status='approved' AND r.status='visible'`).get(reviewId, slug) as
   { id: number; verified_owner: number; owner_user_id: number | null } | undefined;
 
-export function setLike(user: CommunityUser, slug: string, active: boolean, now = Date.now()): Outcome {
+function setLike(user: CommunityUser, slug: string, active: boolean, now = Date.now()): Outcome {
   return tx(user, (d) => {
     const userId = user.id;
     const id = approvedId(d, slug);
@@ -109,7 +109,7 @@ export function setLike(user: CommunityUser, slug: string, active: boolean, now 
 }
 
 /** 每人每服一条；再次提交只改星级与内容，不会动 status，被隐藏的评价不能借改写恢复显示。 */
-export function upsertReview(user: CommunityUser, slug: string, rating: number, content: string, now = Date.now()): Outcome {
+function upsertReview(user: CommunityUser, slug: string, rating: number, content: string, now = Date.now()): Outcome {
   return tx(user, (d) => {
     const userId = user.id;
     const id = approvedId(d, slug);
@@ -121,7 +121,7 @@ export function upsertReview(user: CommunityUser, slug: string, rating: number, 
   });
 }
 
-export function setHelpful(user: CommunityUser, slug: string, reviewId: number, active: boolean, now = Date.now()): Outcome {
+function setHelpful(user: CommunityUser, slug: string, reviewId: number, active: boolean, now = Date.now()): Outcome {
   return tx(user, (d) => {
     const userId = user.id;
     if (!visibleReview(d, slug, reviewId)) return 'not_found';
@@ -132,7 +132,7 @@ export function setHelpful(user: CommunityUser, slug: string, reviewId: number, 
 }
 
 /** 仅已认证（verified_owner=1）且 owner_user_id 为当前用户的服主可回复本服可见评价。 */
-export function setOwnerReply(user: CommunityUser, slug: string, reviewId: number, content: string, now = Date.now()): Outcome {
+function setOwnerReply(user: CommunityUser, slug: string, reviewId: number, content: string, now = Date.now()): Outcome {
   return tx(user, (d) => {
     const userId = user.id;
     const r = visibleReview(d, slug, reviewId);
@@ -144,7 +144,7 @@ export function setOwnerReply(user: CommunityUser, slug: string, reviewId: numbe
 }
 
 /** 管理员显式设定目标状态（而非翻转），重复点击与并发请求结果一致。 */
-export function setReviewStatus(reviewId: number, status: ReviewStatus): Outcome {
+function setReviewStatus(reviewId: number, status: ReviewStatus): Outcome {
   return db().prepare('UPDATE server_reviews SET status=? WHERE id=?').run(status, reviewId).changes ? 'ok' : 'not_found';
 }
 
@@ -156,7 +156,7 @@ export function isLowEffort(text: string): boolean {
   return new Set(core).size < 3 || /^(.{1,8}?)\1{2,}$/su.test(core);
 }
 
-export function validateReviewText(raw: unknown, errors: FieldErrors, key = 'content'): string {
+function validateReviewText(raw: unknown, errors: FieldErrors, key = 'content'): string {
   if (typeof raw !== 'string') { errors[key] = 'invalid'; return ''; }
   const s = cleanText(raw, true), n = [...s].length;
   if (n === 0) errors[key] = 'required';
@@ -166,7 +166,7 @@ export function validateReviewText(raw: unknown, errors: FieldErrors, key = 'con
   return s;
 }
 
-export function validateReplyText(raw: unknown, errors: FieldErrors, key = 'content'): string {
+function validateReplyText(raw: unknown, errors: FieldErrors, key = 'content'): string {
   if (typeof raw !== 'string') { errors[key] = 'invalid'; return ''; }
   const s = cleanText(raw, true), n = [...s].length;
   if (n === 0) errors[key] = 'required';
@@ -176,8 +176,8 @@ export function validateReplyText(raw: unknown, errors: FieldErrors, key = 'cont
 
 // ---------------------------------------------------------------- HTTP 处理
 
-export const COMMUNITY_ACTIONS = ['like', 'review', 'helpful', 'reply'] as const;
-export type CommunityAction = typeof COMMUNITY_ACTIONS[number];
+const COMMUNITY_ACTIONS = ['like', 'review', 'helpful', 'reply'] as const;
+type CommunityAction = typeof COMMUNITY_ACTIONS[number];
 export type SessionUser = CommunityUser | null | undefined;
 
 // 进程级限流（单实例部署），按登录用户计数。

@@ -73,7 +73,7 @@ export function summarize(pts: Pt[]): Summary {
   };
 }
 
-export type StatKey = 'peak' | 'avg' | 'uptime' | 'latency' | 'count';
+type StatKey = 'peak' | 'avg' | 'uptime' | 'latency' | 'count';
 
 /** Text of the detail chart's dd[data-stat] cells; SSR first paint and the range switch share it. */
 export const statTexts = (s: Summary): Record<StatKey, string> => ({
@@ -87,7 +87,7 @@ export const statTexts = (s: Summary): Record<StatKey, string> => ({
 /** Nominal probe cadence (poller runs every 5 minutes). Drives gap breaks, offline band width and hover reach. */
 export const STEP = PROBE_INTERVAL_MS;
 /** Consecutive samples further apart than this are treated as missing data (allows slow probe rounds). */
-export const GAP = 2 * STEP;
+const GAP = 2 * STEP;
 
 /**
  * Index of the sample nearest to t when it lies within tol (ms) of t, else -1.
@@ -107,7 +107,7 @@ export function hitTest(pts: Pt[], t: number, tol: number): number {
 }
 
 /** Round the axis ceiling up to 1 / 2 / 2.5 / 5 × 10^k with ~12% headroom. */
-export function niceMax(v: number): number {
+function niceMax(v: number): number {
   if (!isNum(v) || v <= 0) return 4;
   const target = v * 1.12;
   const mag = 10 ** Math.floor(Math.log10(target));
@@ -115,7 +115,7 @@ export function niceMax(v: number): number {
   return 10 * mag;
 }
 
-export interface Geometry {
+interface Geometry {
   line: string;
   area: string;
   /** offline spans in x units */
@@ -201,7 +201,7 @@ export const RANGES: Record<RangeKey, { hours: number; label: string; tick: numb
 };
 
 export const PLOT_W = 1000;
-export const PLOT_H = 260;
+const PLOT_H = 260;
 const PAD_TOP = 14;
 
 /** Vertical position (% from top) of a value in the detail plot; matches renderPlot(). */

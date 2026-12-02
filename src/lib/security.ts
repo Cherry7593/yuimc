@@ -32,7 +32,7 @@ export type BodyResult =
   | { ok: true; data: Record<string, unknown> }
   | { ok: false; status: 400 | 413 | 415; error: string };
 
-export const DEFAULT_MAX_BODY_BYTES = 16 * 1024;
+const DEFAULT_MAX_BODY_BYTES = 16 * 1024;
 
 /** 只接受 application/json、普通对象、字节数 ≤ maxBytes（流式计数，不信任 content-length）。 */
 export async function readJsonBody(request: Request, maxBytes = DEFAULT_MAX_BODY_BYTES): Promise<BodyResult> {
@@ -83,7 +83,7 @@ function originOf(value: string | undefined | null): string | null {
 }
 
 /** 允许的源：SITE_URL / PUBLIC_SITE_URL / ALLOWED_ORIGINS（逗号分隔）、请求 URL 源、Host 头（浏览器不可伪造）。 */
-export function allowedOrigins(request: Request, env: Env = process.env): Set<string> {
+function allowedOrigins(request: Request, env: Env = process.env): Set<string> {
   const set = new Set<string>();
   for (const v of [env.SITE_URL, env.PUBLIC_SITE_URL, ...(env.ALLOWED_ORIGINS ?? '').split(',')]) {
     const o = originOf(v?.trim());
@@ -175,14 +175,14 @@ export function clientIpFromContext(ctx: { clientAddress?: string; request: Requ
 
 // ---------------------------------------------------------------- 限流
 
-export interface RateLimitOptions {
+interface RateLimitOptions {
   windowMs: number;
   perKey: number;
   global: number;
   maxKeys?: number;
 }
 
-export interface RateLimitResult {
+interface RateLimitResult {
   ok: boolean;
   scope?: 'key' | 'global';
   retryAfterMs: number;

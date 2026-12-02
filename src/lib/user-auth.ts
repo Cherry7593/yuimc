@@ -63,7 +63,7 @@ export function createUserSession(user: SessionIdentity, env: Env = process.env,
 }
 
 /** 只校验签名/结构/期限，不查库；需要判断是否仍有效请用 currentUser。 */
-export function readUserSession(token: string | undefined | null, env: Env = process.env, now = Date.now()): { uid: number; sv: number } | null {
+function readUserSession(token: string | undefined | null, env: Env = process.env, now = Date.now()): { uid: number; sv: number } | null {
   const p = verifyToken<UserSessionPayload>(token, sessionKey(env), now);
   if (!p || p.v !== 1 || !Number.isSafeInteger(p.uid) || p.uid <= 0 || !Number.isSafeInteger(p.sv)) return null;
   if (typeof p.iat !== 'number' || p.iat > now + 60_000) return null;
@@ -99,7 +99,7 @@ export function hasVerifiedEmailIdentity(userId: number, deps: UserAuthDeps = {}
     WHERE u.id=? AND i.provider='email' AND i.provider_uid=u.email LIMIT 1`).get(userId);
 }
 
-export function userCookieOptions(secure: boolean) {
+function userCookieOptions(secure: boolean) {
   return { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: Math.floor(USER_SESSION_TTL_MS / 1000) } as const;
 }
 
@@ -149,7 +149,7 @@ export function revokeUserSessions(uid: number, sv: number, deps: UserAuthDeps =
   return db().prepare('UPDATE users SET session_version=session_version+1,updated_at=? WHERE id=? AND session_version=?').run(t, uid, sv).changes > 0;
 }
 
-export type NicknameResult = { ok: true; value: string } | { ok: false };
+type NicknameResult = { ok: true; value: string } | { ok: false };
 
 /** NFKC 规范化、合并空白；只允许文字/数字/组合符与 `_-·.` 和单个空格，长度 2–24 个字符。 */
 export function normalizeNickname(input: unknown): NicknameResult {

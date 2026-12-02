@@ -32,9 +32,9 @@ export async function guardJsonWrite(ctx: { request: Request; clientAddress?: st
   return body.ok ? { ok: true, rateKey, data: body.data } : { ok: false, response: jsonError(body.status, body.error) };
 }
 
-export type SafeReading = ReturnType<typeof sanitizeReading>;
+type SafeReading = ReturnType<typeof sanitizeReading>;
 
-export const PROBE_DEADLINE_MS = 15_000;
+const PROBE_DEADLINE_MS = 15_000;
 
 /** 调用协议模块探测，结果统一清洗；拒绝目标/繁忙/超时映射为 JSON 错误响应。 */
 export async function safeProbe(

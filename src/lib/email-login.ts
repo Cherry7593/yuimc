@@ -23,10 +23,10 @@ export interface EmailLoginDeps extends UserAuthDeps {
 
 export const LOGIN_CODE_TTL_MS = 10 * 60_000;
 export const RESEND_COOLDOWN_MS = 60_000;
-export const EMAIL_WINDOW_MS = 60 * 60_000;
+const EMAIL_WINDOW_MS = 60 * 60_000;
 export const MAX_CODES_PER_EMAIL_PER_HOUR = 5;
 export const MAX_CODE_ATTEMPTS = 5;
-export const CODE_RETENTION_MS = 24 * 60 * 60_000;
+const CODE_RETENTION_MS = 24 * 60 * 60_000;
 
 export const emailLoginLimiters = {
   sendIp: new RateLimiter({ windowMs: 60 * 60_000, perKey: 10, global: 300 }),
@@ -53,12 +53,12 @@ function sameHash(a: string, b: unknown): boolean {
   return timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
 }
 
-export type IssueResult =
+type IssueResult =
   | { ok: true; id: number; code: string; expiresAt: number }
   | { ok: false; reason: 'cooldown' | 'hourly_limit'; retryAfterMs: number };
 
 /** 写锁内：清理过期记录 → 按邮箱冷却/小时上限 → 作废旧码 → 插入新码哈希。 */
-export function issueLoginCode(email: string, deps: UserAuthDeps = {}): IssueResult {
+function issueLoginCode(email: string, deps: UserAuthDeps = {}): IssueResult {
   const { db, env, now } = resolveDeps(deps);
   const d = db(), t = now();
   d.exec('BEGIN IMMEDIATE');
@@ -87,7 +87,7 @@ export function issueLoginCode(email: string, deps: UserAuthDeps = {}): IssueRes
   }
 }
 
-export function invalidateLoginCode(id: number, deps: UserAuthDeps = {}): void {
+function invalidateLoginCode(id: number, deps: UserAuthDeps = {}): void {
   const { db, now } = resolveDeps(deps);
   db().prepare('UPDATE email_login_codes SET consumed_at=? WHERE id=? AND consumed_at IS NULL').run(now(), id);
 }
@@ -96,7 +96,7 @@ export function invalidateLoginCode(id: number, deps: UserAuthDeps = {}): void {
  * 写锁内核销该邮箱最新的未用码：过期/超次数即失效；错码累加次数（到上限作废）；
  * 正确则标记已用并找到或创建用户。同一码并发提交只有一个能成功。
  */
-export function consumeLoginCode(email: string, code: string, deps: UserAuthDeps = {}):
+function consumeLoginCode(email: string, code: string, deps: UserAuthDeps = {}):
   { ok: true; user: SessionIdentity } | { ok: false } {
   const { db, env, now } = resolveDeps(deps);
   const d = db(), t = now();

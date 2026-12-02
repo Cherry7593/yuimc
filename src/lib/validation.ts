@@ -107,7 +107,7 @@ function parsePort(raw: unknown): number | null | undefined {
   return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : null;
 }
 
-export function validateTarget(raw: Record<string, unknown>, errors: FieldErrors = {}): ProbeTarget {
+function validateTarget(raw: Record<string, unknown>, errors: FieldErrors = {}): ProbeTarget {
   const edition = oneOf(errors, 'edition', raw.edition, EDITIONS, 'java');
   const addrRaw = typeof raw.address === 'string' ? raw.address : '';
   const split = splitAddress(addrRaw.slice(0, 300));
@@ -152,7 +152,7 @@ export interface ServerFields extends ProbeTarget {
   contact: string;
 }
 
-export interface SubmissionInput extends ServerFields {
+interface SubmissionInput extends ServerFields {
   verify: boolean;
 }
 
@@ -175,9 +175,9 @@ export function validateUrl(raw: unknown, hosts?: readonly string[]): string | n
   return u.href;
 }
 
-export const KOOK_HOSTS = ['kook.top', 'kookapp.cn', 'kaihei.co'] as const;
+const KOOK_HOSTS = ['kook.top', 'kookapp.cn', 'kaihei.co'] as const;
 
-export function validateTags(raw: unknown, errors: FieldErrors): string[] {
+function validateTags(raw: unknown, errors: FieldErrors): string[] {
   if (raw === undefined || raw === null || raw === '') return [];
   const list = typeof raw === 'string' ? raw.split(/[,，、\s]+/) : raw;
   if (!Array.isArray(list) || list.length > 20) {
@@ -335,7 +335,7 @@ export function validateClaimInput(raw: Record<string, unknown>, verify: boolean
 
 // ---------------------------------------------------------------- 探测结果清洗
 
-export function safeColor(c: unknown): string | undefined {
+function safeColor(c: unknown): string | undefined {
   if (typeof c !== 'string') return undefined;
   const s = c.trim().toLowerCase();
   if (Object.hasOwn(NAMED_COLORS, s)) return s;
@@ -372,7 +372,7 @@ export function sanitizeIcon(icon: unknown): string | null {
   return typeof icon === 'string' && icon.length <= 96 * 1024 && ICON_RE.test(icon) ? icon : null;
 }
 
-export function sanitizeVersion(v: unknown): string | null {
+function sanitizeVersion(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const s = cleanText(v.replace(/§./g, ''));
   return s ? s.slice(0, 64) : null;
