@@ -888,19 +888,15 @@ describe('Java exchange fault tolerance (in-memory stream)', () => {
 });
 
 describe('Bedrock exchange fault tolerance (loopback UDP)', () => {
-  it('clamps attempts to 1..5 and closes the socket on timeout', async () => {
+  it('clamps attempts to 1..5 and closes the socket on timeout', async (t) => {
     for (const [attempts, pings] of [[0, 1], [99, 5]] as const) {
-      const f = await bedrockFixture(() => null);
-      try {
-        const sock = await f.client();
-        let closed = false;
-        sock.once('close', () => (closed = true));
-        await assert.rejects(bedrockStatusOverSocket(sock, { timeoutMs: 300, attempts }), /timeout/);
-        assert.equal(f.pings, pings);
-        assert.ok(closed);
-      } finally {
-        await f.close();
-      }
+      const sock = dgram.createSocket('udp4');
+      // Count sends, not packets delivered before the timer fires. No peer or DNS is needed.
+      const send = t.mock.method(sock, 'send', () => {});
+      const close = t.mock.method(sock, 'close');
+      await assert.rejects(bedrockStatusOverSocket(sock, { timeoutMs: 60, attempts }), /timeout/);
+      assert.equal(send.mock.callCount(), pings);
+      assert.equal(close.mock.callCount(), 1);
     }
   });
 
