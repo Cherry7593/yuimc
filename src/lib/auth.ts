@@ -86,16 +86,8 @@ export function verifyAdminSession(
   return !!p && p.v === 1 && p.sub === 'admin' && typeof p.iat === 'number' && p.iat <= now + 60_000;
 }
 
-export interface CookieOptions {
-  httpOnly: true;
-  sameSite: 'lax' | 'strict';
-  secure: boolean;
-  path: string;
-  maxAge: number;
-}
-
-export function adminCookieOptions(secure: boolean): CookieOptions {
-  return { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: Math.floor(ADMIN_SESSION_TTL_MS / 1000) };
+export function adminCookieOptions(secure: boolean) {
+  return { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: Math.floor(ADMIN_SESSION_TTL_MS / 1000) } as const;
 }
 
 /**

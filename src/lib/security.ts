@@ -21,6 +21,11 @@ export function jsonError(status: number, error: string, extra: Record<string, u
   return json({ ok: false, error, ...extra }, status, headers);
 }
 
+/** 路由 ALL 兜底：每次请求新建 405 响应并带 Allow 头。 */
+export function methodNotAllowed(allow: string, extra: Record<string, unknown> = {}): () => Response {
+  return () => jsonError(405, 'method_not_allowed', extra, { allow });
+}
+
 // ---------------------------------------------------------------- JSON 请求体
 
 export type BodyResult =

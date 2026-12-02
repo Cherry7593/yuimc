@@ -1,8 +1,8 @@
-// API 路由共用守卫：管理员鉴权、同源、探测调用封装。
+// API 路由共用守卫：管理员鉴权、同源 + 限流 + JSON 体前置、探测调用封装。
 import { adminConfigured, isAdmin, type CookieJar } from './auth.ts';
 import type { Edition } from './model.ts';
 import { probe, ProbeRejectedError } from './protocol.ts';
-import { isSameOrigin, jsonError } from './security.ts';
+import { clientIpFromContext, isSameOrigin, jsonError, rateKeyForIp, rateLimited, readJsonBody, type RateLimiter } from './security.ts';
 import { sanitizeReading } from './validation.ts';
 
 type Env = Record<string, string | undefined>;
@@ -19,6 +19,17 @@ export function guardAdmin(
   if (write && !isSameOrigin(ctx.request, env)) return jsonError(403, 'forbidden_origin');
   if (!isAdmin(ctx.cookies, env)) return jsonError(401, 'unauthorized');
   return null;
+}
+
+/** 按 IP 限流的 JSON 写前置：非同源 403 → 超限 429（跨源不计数）→ 请求体 415/413/400；放行时带回限流键与 JSON 对象。 */
+export async function guardJsonWrite(ctx: { request: Request; clientAddress?: string }, limiter: RateLimiter, maxBytes: number):
+  Promise<{ ok: true; rateKey: string; data: Record<string, unknown> } | { ok: false; response: Response }> {
+  if (!isSameOrigin(ctx.request)) return { ok: false, response: jsonError(403, 'forbidden_origin') };
+  const rateKey = rateKeyForIp(clientIpFromContext(ctx));
+  const rl = limiter.hit(rateKey);
+  if (!rl.ok) return { ok: false, response: rateLimited(rl) };
+  const body = await readJsonBody(ctx.request, maxBytes);
+  return body.ok ? { ok: true, rateKey, data: body.data } : { ok: false, response: jsonError(body.status, body.error) };
 }
 
 export type SafeReading = ReturnType<typeof sanitizeReading>;

@@ -4,7 +4,7 @@ import type { APIRoute } from 'astro';
 import { listForAdmin } from '../../../lib/db.ts';
 import { parseStatusFilter, statusCounts, updateServer } from '../../../lib/actions.ts';
 import { guardAdmin } from '../../../lib/api-guard.ts';
-import { json, jsonError, readJsonBody } from '../../../lib/security.ts';
+import { json, jsonError, methodNotAllowed, readJsonBody } from '../../../lib/security.ts';
 import { validateAdminPatch } from '../../../lib/validation.ts';
 
 export const prerender = false;
@@ -30,4 +30,4 @@ export const POST: APIRoute = async (ctx) => {
   return json({ ok: true, server: { ...r.server, last_icon_data_url: null } });
 };
 
-export const ALL: APIRoute = () => jsonError(405, 'method_not_allowed', {}, { allow: 'GET, POST' });
+export const ALL: APIRoute = methodNotAllowed('GET, POST');

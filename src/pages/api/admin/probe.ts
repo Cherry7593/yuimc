@@ -3,7 +3,7 @@ import type { APIRoute } from 'astro';
 import { db, serverById } from '../../../lib/db.ts';
 import { guardAdmin } from '../../../lib/api-guard.ts';
 import { runOnce } from '../../../lib/poller.ts';
-import { json, jsonError, limiters, rateLimited, readJsonBody } from '../../../lib/security.ts';
+import { json, jsonError, limiters, methodNotAllowed, rateLimited, readJsonBody } from '../../../lib/security.ts';
 
 export const prerender = false;
 
@@ -52,4 +52,4 @@ export const POST: APIRoute = async (ctx) => {
   return json({ ok: true, written, server: server ? { ...server, last_icon_data_url: null } : null });
 };
 
-export const ALL: APIRoute = () => jsonError(405, 'method_not_allowed', {}, { allow: 'POST' });
+export const ALL: APIRoute = methodNotAllowed('POST');

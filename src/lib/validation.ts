@@ -50,9 +50,6 @@ function oneOf<T extends string>(errors: FieldErrors, key: string, raw: unknown,
 
 // ---------------------------------------------------------------- 地址 / 端口策略
 
-// 与实际探针共用端口判断，保留校验模块的既有导出。
-export { isAllowedPort as isAllowedProbePort };
-
 const BLOCKED_SUFFIXES = [
   'localhost', 'local', 'localdomain', 'internal', 'intranet', 'lan', 'home', 'corp', 'private',
   'arpa', 'test', 'invalid', 'example', 'onion',

@@ -2,10 +2,10 @@
 import type { APIRoute } from 'astro';
 import { guardAdmin } from '../../../lib/api-guard.ts';
 import { handleAdminReview } from '../../../lib/community.ts';
-import { jsonError } from '../../../lib/security.ts';
+import { methodNotAllowed } from '../../../lib/security.ts';
 
 export const prerender = false;
 
 export const POST: APIRoute = async (ctx) => guardAdmin(ctx, { write: true }) ?? handleAdminReview(ctx.request);
 
-export const ALL: APIRoute = () => jsonError(405, 'method_not_allowed', {}, { allow: 'POST' });
+export const ALL: APIRoute = methodNotAllowed('POST');

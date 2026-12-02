@@ -2,29 +2,22 @@
 // verify=true 时用签名 cookie 中的口令核对实时 MOTD，通过才标记 verified_owner。
 import type { APIRoute } from 'astro';
 import { createSubmission } from '../../lib/actions.ts';
-import { safeProbe } from '../../lib/api-guard.ts';
+import { guardJsonWrite, safeProbe } from '../../lib/api-guard.ts';
 import { CHALLENGE_COOKIE, motdContainsToken, readChallenge } from '../../lib/challenge.ts';
 import { recordSample } from '../../lib/db.ts';
-import {
-  clientIpFromContext, isSameOrigin, json, jsonError, limiters, rateKeyForIp, rateLimited, readJsonBody,
-} from '../../lib/security.ts';
+import { json, jsonError, limiters, methodNotAllowed } from '../../lib/security.ts';
 import { hashIp } from '../../lib/signed-token.ts';
 import { validateSubmission } from '../../lib/validation.ts';
 
 export const prerender = false;
 
 export const POST: APIRoute = async (ctx) => {
-  if (!isSameOrigin(ctx.request)) return jsonError(403, 'forbidden_origin');
-  const rateKey = rateKeyForIp(clientIpFromContext(ctx));
-  const rl = limiters.submit.hit(rateKey);
-  if (!rl.ok) return rateLimited(rl);
-
-  const body = await readJsonBody(ctx.request, 16 * 1024);
-  if (!body.ok) return jsonError(body.status, body.error);
-  const v = validateSubmission(body.data);
+  const req = await guardJsonWrite(ctx, limiters.submit, 16 * 1024);
+  if (!req.ok) return req.response;
+  const v = validateSubmission(req.data);
   if (!v.ok) return jsonError(400, 'invalid_input', { fields: v.errors });
   const input = v.value;
-  const userKey = hashIp(rateKey);
+  const userKey = hashIp(req.rateKey);
   const target = { address: input.address, port: input.port, edition: input.edition };
 
   // 先核对 challenge 绑定（便宜），再探测。
@@ -74,4 +67,4 @@ export const POST: APIRoute = async (ctx) => {
   );
 };
 
-export const ALL: APIRoute = () => jsonError(405, 'method_not_allowed', {}, { allow: 'POST' });
+export const ALL: APIRoute = methodNotAllowed('POST');

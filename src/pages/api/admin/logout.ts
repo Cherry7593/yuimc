@@ -3,7 +3,7 @@
 // 与管理员无关的普通用户会话（仅口令登录 + 普通账号）保留不动。
 import type { APIRoute } from 'astro';
 import { ADMIN_COOKIE, currentEmailAdmin } from '../../../lib/auth.ts';
-import { isSameOrigin, json, jsonError } from '../../../lib/security.ts';
+import { isSameOrigin, json, jsonError, methodNotAllowed } from '../../../lib/security.ts';
 import { revokeUserSessions, USER_COOKIE } from '../../../lib/user-auth.ts';
 
 export const prerender = false;
@@ -19,4 +19,4 @@ export const POST: APIRoute = ({ request, cookies }) => {
   return json({ ok: true });
 };
 
-export const ALL: APIRoute = () => jsonError(405, 'method_not_allowed', {}, { allow: 'POST' });
+export const ALL: APIRoute = methodNotAllowed('POST');
