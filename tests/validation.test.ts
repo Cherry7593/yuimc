@@ -175,13 +175,14 @@ test('管理员改目标：撤销验证并清空探测/聚合/样本/租约；�
   if (!c.ok) return;
   const id = c.id, at = Date.now() - 1000;
   const seed = () => {
-    recordSample(id, onlineReading, at);
+    recordSample(id, onlineReading, at - 1);
+    recordSample(id, { ...onlineReading, online: false }, at);
     db().prepare('INSERT OR REPLACE INTO probe_leases VALUES (?,?,?)').run(id, 'inflight', Date.now() + 60_000);
   };
   const assertKept = (label: string) => {
     const s = serverById(id)!;
-    assert.deepEqual([s.verified_owner, s.last_checked_at, s.last_online, s.uptime_24h, s.peak_24h], [1, at, 1, 100, 7], label);
-    assert.deepEqual([count('server_samples', id), count('probe_leases', id)], [1, 1], label);
+    assert.deepEqual([s.verified_owner, s.last_checked_at, s.last_online, s.consecutive_failures, s.uptime_24h, s.peak_24h], [1, at, 1, 1, 50, 7], label);
+    assert.deepEqual([count('server_samples', id), count('probe_leases', id)], [2, 1], label);
   };
   seed();
   assert.ok(updateServer(id, { address: 'TARGET.example.com', port: 25565, edition: 'java', name: '改名后' }).ok);
@@ -207,6 +208,7 @@ test('管理员改目标：撤销验证并清空探测/聚合/样本/租约；�
       [s.verified_owner, s.last_checked_at, s.last_online, s.last_players_online, s.last_players_max, s.last_latency_ms,
         s.last_version, s.last_icon_data_url, s.uptime_24h, s.uptime_7d, s.peak_24h],
       [0, null, null, null, null, null, null, null, null, null, null], JSON.stringify(patch));
+    assert.equal(s.consecutive_failures, 0, '新目标不继承失败轮数');
     assert.deepEqual(s.last_motd_json, []);
     const raw = db().prepare('SELECT uptime_24h,uptime_7d,peak_24h FROM servers WHERE id=?').get(id);
     assert.deepEqual({ ...raw }, { uptime_24h: null, uptime_7d: null, peak_24h: null }, '存储的聚合列也清空');

@@ -49,7 +49,8 @@ DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run dev
 - 默认站点名与域名来自 `src/config/site.ts`；`SITE_URL` 在**运行时**覆盖域名（canonical、sitemap 等），改域名无需重新构建。
 - `ADMIN_PASSWORD` 留空则无法登录后台；`SESSION_SECRET` 建议 `openssl rand -hex 32`，不配则会话只在本次进程有效。
 - `DB_PATH` 默认 `data/minepulse.db`；`data/*.db*` 与 `.env*` 已被 git 忽略。
-- `ENABLE_BUILTIN_POLLER=true` 才启用内置轮询：进程启动后立即扫描一轮已通过审核的服务器，之后每 5 分钟一轮；探针调度同时最多 4 台；协议模块共享并发上限由 `MC_PROBE_MAX_CONCURRENCY` 配置。关闭时只有手动探测（后台或 `probe:once`）。关停信号会等待在途探测结束。
+- `ENABLE_BUILTIN_POLLER=true` 才启用内置轮询：进程启动后立即扫描一轮已通过审核的服务器，之后每 5 分钟一轮；探针调度同时最多 4 台；协议模块共享并发上限由 `MC_PROBE_MAX_CONCURRENCY` 配置。关闭时只有手动探测（后台或 `probe:once`）。关停时立即取消复测等待，只等已经发出的探测结束。
+- 后台全量轮询遇到离线读数，间隔 2.2 秒再测，最多复测两次；任一次在线就采信该次读数，整轮只写一个样本。安全拒绝不复测。投稿、认领和单服即时探测不额外复测。
 - `TRUST_PROXY=1` 仅在应用只监听回环、前面是会覆写代理头的 Caddy 时开启（见 [deploy/Caddyfile.example](deploy/Caddyfile.example)），此时用 Caddy 设置的 `X-Real-IP` 识别真实客户端并限流。直接暴露公网时必须保持 `0`。
 
 ### 邮箱登录与社区评价
@@ -64,7 +65,7 @@ DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run dev
 
 `GET /badge/<slug>.svg` 提供已上架服务器的外链状态图。`style=pill|card`，`theme=light|dark`，默认紧凑浅色；未知或未上架条目返回 404 SVG。徽章读取最近一次探测（不触发新探测），缓存 60 秒。详情页可复制链接回本服的 Markdown、HTML 或 BBCode；外站是否展示 SVG 及刷新频率取决于该站的图片策略。
 
-`GET /api/servers?page=1&limit=24` 返回 `{ok, page, limit, total, servers}`，只含已上架的公开字段。默认与首页、专题及相关推荐一样，只列出最近 20 分钟内探测在线的服务器（含高延迟；精选不例外）。`include_offline=1` 可查询所有已上架条目，包括离线、待探测和读数过期的服务器。它们的详情直链与历史不变，探针继续轮询，恢复后下次加载列表即可看到。首页地区只可选国服（默认）和国际服；独立 API 的 `region` 仍支持 `cn`（默认）、`global` 和 `all`；可选 `locale`，每页最多 100 条。最近一次读数的时间是 Unix 毫秒，`null` 代表未知。在线率是时间窗内「在线采样数 / 实际采样数」，不是运行保障；漏采既不补零也不计作离线。
+`GET /api/servers?page=1&limit=24` 返回 `{ok, page, limit, total, servers}`，只含已上架的公开字段。默认与首页、专题及相关推荐一样，只列出最近 20 分钟内检查过、公开状态为在线的服务器（含高延迟；精选不例外）。原本在线的服首轮失败时保留上次在线人数和延迟，连续两轮失败才从列表移除；成功一轮即恢复。历史图表和在线率始终按每轮的实际结果计算，不把保留的人数当成新样本。`include_offline=1` 可查询所有已上架条目，包括离线、待探测和读数过期的服务器。它们的详情直链与历史不变，探针继续轮询，恢复后下次加载列表即可看到。首页地区只可选国服（默认）和国际服；独立 API 的 `region` 仍支持 `cn`（默认）、`global` 和 `all`；可选 `locale`，每页最多 100 条。最近一次读数的时间是 Unix 毫秒，`null` 代表未知。在线率是时间窗内「在线采样数 / 实际采样数」，不是运行保障；漏采既不补零也不计作离线。
 
 ### 探测目标范围
 

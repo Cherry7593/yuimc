@@ -92,7 +92,7 @@ export type UpdateResult =
 const RESET_TARGET_SETS = [
   'verified_owner=0', 'last_online=NULL', 'last_players_online=NULL', 'last_players_max=NULL', 'last_latency_ms=NULL',
   'last_version=NULL', "last_motd_json='[]'", 'last_icon_data_url=NULL', 'last_checked_at=NULL',
-  'uptime_24h=NULL', 'uptime_7d=NULL', 'peak_24h=NULL',
+  'consecutive_failures=0', 'uptime_24h=NULL', 'uptime_7d=NULL', 'peak_24h=NULL',
 ];
 
 /**

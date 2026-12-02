@@ -563,9 +563,9 @@ async function main() {
     const rb = await (await get(B, '/robots.txt')).text();
     assert(rb.includes('Disallow: /admin') && rb.includes(`Sitemap: ${B.base}/sitemap.xml`), 'robots.txt');
   });
-  await step('精选 TSL：离线退出公开目录；只写新探针即可恢复', async () => {
-    for (const state of ['slow', 'offline', 'online']) {
-      if (state === 'offline') await sample(dbB, ['tsl'], { online: false });
+  await step('精选 TSL：首轮失败仍可见，连续两轮离线后退出，恢复即重新可见', async () => {
+    for (const state of ['slow', 'grace', 'offline', 'online']) {
+      if (state === 'grace' || state === 'offline') await sample(dbB, ['tsl'], { online: false });
       if (state === 'online') await sample(dbB, ['tsl'], { ...tslReading, latencyMs: 30 });
       const live = state !== 'offline';
       for (const path of ['/', '/tag/redstone', '/edition/java']) {
@@ -597,12 +597,15 @@ async function main() {
       eq(all.total, 12, '显式包含离线的总数');
       const target = all.servers.find(s => s.slug === 'tsl');
       eq(target?.featured, 1, '离线不撤销精选'); eq(target.last_online, Number(live), '最新读数');
+      const badge = await (await get(B, '/badge/tsl.svg')).text();
+      eq(badge.includes('17 / 100'), live, `${state} 状态徽章人数`);
+      eq(badge.includes('离线'), !live, `${state} 状态徽章离线提示`);
       eq((await page.goto(B.base + '/server/tsl')).status(), 200, '精选详情直链');
-      eq(await page.locator('[data-server-detail]').getAttribute('data-health'), state, '详情健康状态');
+      eq(await page.locator('[data-server-detail]').getAttribute('data-health'), state === 'grace' ? 'slow' : state, '详情健康状态');
       if (!live) {
         assert((await page.locator('[data-server-detail] [data-status]').textContent()).includes('离线'), '详情离线徽标');
         const pts = JSON.parse(await page.locator('[data-chart-data]').textContent()).data['24h'].pts;
-        sameList(pts.map(p => Number(p[1])), [1, 0], '历史保留先前在线样本，并记录本次离线');
+        sameList(pts.map(p => Number(p[1])), [1, 0, 0], '历史如实记录两轮失败，不复制上次的在线人数');
       }
     }
   });
@@ -623,7 +626,7 @@ async function main() {
     assert(existsSync(dbC), '演示库未创建');
   });
   // 在临时演示库固定一个国际服离线，保留 TSL 的 MOTD 和图表样本。
-  await sample(dbC, ['earthmc'], { online: false }, demoEnv);
+  for (let round = 0; round < 2; round++) await sample(dbC, ['earthmc'], { online: false }, demoEnv);
   const C = await startServer({ db: dbC, env: { ...demoEnv, ADMIN_PASSWORD: SECRET } });
 
   for (const vp of [{ n: 390, w: 390, h: 844, mobile: true }, { n: 1440, w: 1440, h: 900, mobile: false }]) {

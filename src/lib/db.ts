@@ -62,6 +62,9 @@ export function db(): DatabaseSync {
     d.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
     d.exec('BEGIN IMMEDIATE');
     d.exec(schema);
+    if (!d.prepare("SELECT 1 FROM pragma_table_info('servers') WHERE name='consecutive_failures'").get()) {
+      d.exec('ALTER TABLE servers ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0');
+    }
     migrateCommunity(d);
     d.exec('COMMIT');
     connection = d;
@@ -98,32 +101,46 @@ export function listForAdmin(status: Status | 'all'): Server[] {
 }
 /** In-flight probe identity: the write is valid only if lease, target and review status still match. */
 export interface SampleGuard { token: string; address: string; port: number; edition: Edition; manual: boolean }
-/** Returns false (and writes nothing) when the guard no longer matches under the write lock. */
+// Used both before starting a delayed retry and inside the final write transaction.
+export function sampleGuardMatches(d: DatabaseSync, id: number, guard: SampleGuard, now: number): boolean {
+  return !!d.prepare(`SELECT 1 FROM servers s JOIN probe_leases l ON l.server_id=s.id
+    WHERE s.id=? AND l.token=? AND l.expires_at>? AND s.address=? AND s.port=? AND s.edition=?
+    AND (s.status='approved' OR (? AND s.status='pending'))`)
+    .get(id, guard.token, now, guard.address, guard.port, guard.edition, Number(guard.manual));
+}
+/** Returns false when the guard is stale or an online observation already won the timestamp. */
 export function recordSample(id: number, r: ProbeReading, at = Date.now(), guard?: SampleGuard): boolean {
   const d = db(), now = Date.now();
   d.exec('BEGIN IMMEDIATE');
   try {
-    if (guard && !d.prepare(`SELECT 1 FROM servers s JOIN probe_leases l ON l.server_id=s.id
-      WHERE s.id=? AND l.token=? AND l.expires_at>? AND s.address=? AND s.port=? AND s.edition=?
-      AND (s.status='approved' OR (? AND s.status='pending'))`)
-      .get(id, guard.token, now, guard.address, guard.port, guard.edition, Number(guard.manual))) {
+    if (guard && !sampleGuardMatches(d, id, guard, now)) {
       d.exec('ROLLBACK');
       return false;
     }
-    writeSample(d, id, r, at, now);
+    const written = writeSample(d, id, r, at, now);
     d.exec('COMMIT');
-    return true;
+    return written;
   } catch (e) { if (d.isTransaction) d.exec('ROLLBACK'); throw e; }
 }
 
-// Three fixed statements for the single database connection. Cache SQL, never readings or cutoffs.
+// Cache statements, not readings. Backfilled samples affect history but never rewind public status.
 function prepareSampleWrites(d: DatabaseSync) {
+  const latest = 'WHERE id=$id AND (last_checked_at IS NULL OR last_checked_at<=$at)';
+  const hold = 'last_online=1 AND consecutive_failures=0';
   return {
     sample: d.prepare(`INSERT INTO server_samples VALUES (?,?,?,?,?,?) ON CONFLICT(server_id,sampled_at) DO UPDATE SET
-      online=excluded.online, players_online=excluded.players_online, players_max=excluded.players_max, latency_ms=excluded.latency_ms`),
-    latest: d.prepare(`UPDATE servers SET last_checked_at=?, last_online=?, last_players_online=?, last_players_max=?, last_latency_ms=?,
-      last_version=CASE WHEN $up THEN $v ELSE last_version END, last_motd_json=CASE WHEN $up THEN $motd ELSE last_motd_json END,
-      last_icon_data_url=CASE WHEN $up THEN $icon ELSE last_icon_data_url END WHERE id=? AND (last_checked_at IS NULL OR last_checked_at<=?)`),
+      online=excluded.online, players_online=excluded.players_online, players_max=excluded.players_max, latency_ms=excluded.latency_ms
+      WHERE excluded.online>=server_samples.online`),
+    online: d.prepare(`UPDATE servers SET last_checked_at=$at, consecutive_failures=0, last_online=1,
+      last_players_online=$n, last_players_max=$max, last_latency_ms=$ms, last_version=$v,
+      last_motd_json=$motd, last_icon_data_url=$icon ${latest}`),
+    // All SET expressions see the pre-update row. A duplicate timestamp is one round, not two failures.
+    offline: d.prepare(`UPDATE servers SET last_checked_at=$at, consecutive_failures=consecutive_failures+1,
+      last_online=CASE WHEN ${hold} THEN 1 ELSE 0 END,
+      last_players_online=CASE WHEN ${hold} THEN last_players_online ELSE 0 END,
+      last_players_max=CASE WHEN ${hold} THEN last_players_max END,
+      last_latency_ms=CASE WHEN ${hold} THEN last_latency_ms END
+      ${latest} AND (last_checked_at IS NOT $at OR consecutive_failures=0)`),
     windows: d.prepare(`UPDATE servers SET (uptime_24h,uptime_7d,peak_24h)=(SELECT ${aggregates} FROM server_samples
       WHERE server_id=$id AND sampled_at BETWEEN $week AND $now) WHERE id=$id`),
   };
@@ -134,9 +151,12 @@ let sampleWrites: ReturnType<typeof prepareSampleWrites> | undefined;
 function writeSample(d: DatabaseSync, id: number, r: ProbeReading, at: number, now: number) {
   const stmts = sampleWrites ??= prepareSampleWrites(d);
   const online = Number(r.online), n = r.online ? r.playersOnline : 0, max = r.online ? r.playersMax : null, ms = r.online ? r.latencyMs : null;
-  stmts.sample.run(id,at,online,n,max,ms);
-  stmts.latest.run({up:online,v:r.version,motd:JSON.stringify(r.motd),icon:r.icon},at,online,n,max,ms,id,at);
+  // Same millisecond = one observation; a successful response wins over a timeout, in either order.
+  if (!stmts.sample.run(id,at,online,n,max,ms).changes) return false;
+  if (r.online) stmts.online.run({ id, at, n, max, ms, v: r.version, motd: JSON.stringify(r.motd), icon: r.icon });
+  else stmts.offline.run({ id, at });
   stmts.windows.run({id,day:now-DAY,week:now-7*DAY,now});
+  return true;
 }
 
 /** 不读历史、不取私有资料，只读取当前公开认领所需的身份和目标。 */
