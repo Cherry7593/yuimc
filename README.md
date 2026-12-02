@@ -49,7 +49,9 @@ DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run dev
 - 首页和已上架详情可收录；非默认筛选指向首页 canonical，标记 `noindex, follow`。页脚「热门分类」链接到 8 个玩法专题和 3 个端类型专题，标签匹配与首页筛选一致。
 - `/sitemap.xml` 收录首页、投稿、专题和已上架详情。详情日期取 `updated_at`（UTC）；列表取成员最近编辑或移出日期，不因爬取或常规探测而刷新。
 - 默认站点名与域名来自 `src/config/site.ts`；`SITE_URL` 在**运行时**覆盖域名（canonical、sitemap 等），改域名无需重新构建。
-- `ADMIN_PASSWORD` 留空则无法登录后台；`SESSION_SECRET` 建议 `openssl rand -hex 32`，不配则会话只在本次进程有效。
+- `/admin` 支持邮箱验证码和独立口令，任选其一或同时启用。`ADMIN_EMAILS=admin@example.com,ops@example.com` 只匹配完整邮箱，忽略首尾空白、大小写及空项或无效项；使用邮箱登录还需配置下方发信服务。`ADMIN_PASSWORD` 至少 8 位。两项都无效时后台关闭。
+- 白名单账号验证邮箱后直接拥有后台权限，不另发管理员口令会话。更新白名单并重启后，移出的账号即失去邮箱管理员权限。后台退出会清除本机口令会话；若当前账号也是邮箱管理员，还会退出该账号所有设备。
+- `SESSION_SECRET` 建议用 `openssl rand -hex 32` 生成；不配则会话只在本次进程有效。
 - `DB_PATH` 默认 `data/minepulse.db`；`data/*.db*` 与 `.env*` 已被 git 忽略。
 - `ENABLE_BUILTIN_POLLER=true` 才启用内置轮询：进程启动后立即扫描一轮已通过审核的服务器，之后每 5 分钟一轮；探针调度同时最多 4 台；协议模块共享并发上限由 `MC_PROBE_MAX_CONCURRENCY` 配置。关闭时只有手动探测（后台或 `probe:once`）。关停时立即取消复测等待，只等已经发出的探测结束。
 - 后台全量轮询遇到离线读数，间隔 2.2 秒再测，最多复测两次；任一次在线就采信该次读数，整轮只写一个样本。安全拒绝不复测。投稿、认领和单服即时探测不额外复测。
@@ -88,7 +90,7 @@ DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run dev
 
 1. 服务器装 Node 24、Caddy、`sqlite3`；创建系统用户 `minepulse`，代码放 `/opt/minepulse`。
 2. 在目标主机项目目录运行 `npm ci && npm run build`；预先创建 `data/`，并让 `minepulse` 用户可读写该目录。不要跨平台复制 `node_modules`。
-3. 写 `/etc/minepulse.env`（权限 600，不入库），至少包含：`SITE_URL=https://你的域名`、`HOST=127.0.0.1`、`PORT=4321`、`DB_PATH=/opt/minepulse/data/minepulse.db`、`ADMIN_PASSWORD`、`SESSION_SECRET`、`TRUST_PROXY=1`、`ENABLE_BUILTIN_POLLER=true`、`DEMO_DATA_BANNER=false`。
+3. 写 `/etc/minepulse.env`（权限 600，不入库），至少包含：`SITE_URL=https://你的域名`、`HOST=127.0.0.1`、`PORT=4321`、`DB_PATH=/opt/minepulse/data/minepulse.db`、`SESSION_SECRET`、`TRUST_PROXY=1`、`ENABLE_BUILTIN_POLLER=true`、`DEMO_DATA_BANNER=false`。要启用后台，另配 `ADMIN_EMAILS`（及发信服务）或 `ADMIN_PASSWORD`。
 4. 启动前先初始化：让 `minepulse` 用户在项目目录执行 `DB_PATH=/opt/minepulse/data/minepulse.db npm run seed`。数据库路径必须与服务配置一致。
 5. 安装 [minepulse.service.example](deploy/minepulse.service.example)（它设置 `NODE_ENV=production`）与 [Caddyfile.example](deploy/Caddyfile.example)，核对 `ExecStart` 的 Node 24 路径后，`systemctl daemon-reload && systemctl enable --now minepulse`，校验 Caddy 配置并 reload。
 6. 应用只监听回环，防火墙只放行 80/443，这样 `X-Real-IP` 只可能由 Caddy 设置。

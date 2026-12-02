@@ -175,7 +175,7 @@ async function main() {
 
   phase('登录与社区');
   await step('隔离邮箱登录、玩家互动、服主回复与评价审核', () => communitySmoke({
-    tmp, localContext, startServer, stopServer, adminPassword: SECRET, shots: SHOTS, noOverflow,
+    tmp, localContext, startServer, stopServer, shots: SHOTS, noOverflow,
   }));
   if (communityOnly) return;
 
@@ -652,7 +652,7 @@ async function main() {
   });
   // 在临时演示库固定一个国际服离线，保留 TSL 的 MOTD 和图表样本。
   for (let round = 0; round < 2; round++) await sample(dbC, ['earthmc'], { online: false }, demoEnv);
-  const C = await startServer({ db: dbC, env: { ...demoEnv, ADMIN_PASSWORD: SECRET } });
+  const C = await startServer({ db: dbC, env: { ...demoEnv, ADMIN_PASSWORD: SECRET, ADMIN_EMAILS: 'admin@example.invalid' } });
 
   for (const vp of [{ n: 390, w: 390, h: 844, mobile: true }, { n: 1440, w: 1440, h: 900, mobile: false }]) {
     const tag = `${vp.n}px`;
@@ -874,12 +874,16 @@ async function main() {
 
       await page.goto(C.base + '/admin', { waitUntil: 'networkidle' });
       await page.locator('form[data-login]').waitFor();
+      await page.locator('a.btn-primary[data-admin-email-login]').waitFor();
       await noOverflow(page, `${tag} 后台登录`);
       await shot(page, `c-${vp.n}-admin-login`);
       await page.fill('#a-pw', SECRET);
       await Promise.all([page.waitForEvent('load'), page.click('form[data-login] button[type="submit"]')]);
       await page.goto(C.base + '/admin?status=approved', { waitUntil: 'networkidle' });
       await page.locator('[data-admin] li.srv').first().waitFor();
+      await page.locator('[data-account-toggle]').click();
+      await page.locator('[data-site-header] a[data-admin-link]').waitFor(); // 单独的口令会话也有入口
+      await page.keyboard.press('Escape');
       await noOverflow(page, `${tag} 后台列表`);
       await page.locator('li.srv details.edit > summary').first().click();
       await noOverflow(page, `${tag} 后台编辑展开`);

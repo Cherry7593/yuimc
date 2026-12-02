@@ -1,6 +1,7 @@
 // 邮箱验证码登录：6 位 CSPRNG 数字码，库里只存 HMAC(邮箱+码)；签发与核销都在 SQLite 写锁内完成，
 // 新码使旧码失效、一次性使用、限错次数与有效期；按邮箱（60 秒冷却 + 每小时上限，落库计数）与 IP（内存）限流。
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
+import { normalizeEmail } from './email.ts';
 import { clientIpFromContext, isSameOrigin, json, jsonError, RateLimiter, rateKeyForIp, readJsonBody } from './security.ts';
 import { deriveKey } from './signed-token.ts';
 import { turnstileConfig, verifyTurnstile } from './turnstile.ts';
@@ -37,16 +38,7 @@ async function defaultMailer(): Promise<LoginMailer | null> {
   return getLoginMailer();
 }
 
-const EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
-
-/** 去空白、转小写；只接受 ASCII 常规地址（杜绝换行等邮件头注入），总长 ≤254、本地部分 ≤64。 */
-export function normalizeEmail(input: unknown): string | null {
-  if (typeof input !== 'string' || input.length > 320) return null;
-  const email = input.trim().toLowerCase();
-  if (email.length > 254 || !EMAIL_RE.test(email)) return null;
-  if (email.indexOf('@') > 64) return null;
-  return email;
-}
+export { normalizeEmail };
 
 export function generateLoginCode(): string {
   return String(randomInt(0, 1_000_000)).padStart(6, '0');

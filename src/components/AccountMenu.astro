@@ -9,19 +9,20 @@ import Icon from './Icon.astro';
 import { loginHref } from './return-to.ts';
 
 interface Props {
+  admin: boolean;
   user: { nickname: string } | null;
   /** 当前页（pathname + search），作为登录 / 改昵称后的返回地址 */
   here: string;
 }
-const { user, here } = Astro.props;
+const { user, here, admin } = Astro.props;
 const href = loginHref(here);
 const onLogin = Astro.url.pathname.replace(/\/+$/, '') === '/login';
-const nick = user?.nickname?.trim() || '玩家';
+const nick = user?.nickname?.trim() || (admin ? '管理员' : '玩家');
 const initial = Array.from(nick)[0]?.toUpperCase() ?? '?';
 ---
 
 {
-  !user ? (
+  !user && !admin ? (
     <a href={href} class="btn btn-ghost acct-login" aria-current={onLogin ? 'page' : undefined} data-account-login>
       <Icon name="user" size={16} />
       <span class="acct-login-text">登录</span>
@@ -46,18 +47,19 @@ const initial = Array.from(nick)[0]?.toUpperCase() ?? '?';
           <span class="acct-who-name">{nick}</span>
         </p>
         <ul class="acct-list">
+          {admin && <li><a href="/admin" class="acct-item" data-admin-link><Icon name="shield" size={15} />后台</a></li>}
           <li>
-            <a href={href} class="acct-item" data-account-nickname>
-              <Icon name="edit" size={15} />
-              修改昵称
+            <a href={href} class="acct-item" data-account-nickname={user ? '' : undefined} data-account-login={!user ? '' : undefined}>
+              <Icon name={user ? 'edit' : 'user'} size={15} />
+              {user ? '修改昵称' : '登录玩家账号'}
             </a>
           </li>
-          <li>
+          {user && <li>
             <button type="button" class="acct-item acct-logout" data-account-logout>
               <Icon name="logout" size={15} />
-              退出登录
+              退出账号
             </button>
-          </li>
+          </li>}
         </ul>
         <p class="acct-error" data-account-error role="alert" hidden></p>
       </div>

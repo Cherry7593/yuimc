@@ -3,7 +3,7 @@
 import type { APIContext, AstroCookies } from 'astro';
 import { randomBytes, randomInt } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { isSecureRequest, type CookieJar } from './auth.ts';
+import { isSecureRequest, type CookieJar } from './cookie.ts';
 import { db as defaultDb } from './db.ts';
 import { isSameOrigin, json, jsonError, RateLimiter, readJsonBody, type BodyResult, type RateLimitResult } from './security.ts';
 import { deriveKey, signToken, verifyToken } from './signed-token.ts';
@@ -81,6 +81,16 @@ export function currentUser(cookies: CookieJar, deps: UserAuthDeps = {}): Curren
     lastLoginAt: row.last_login_at == null ? null : Number(row.last_login_at),
   };
   return Object.defineProperty(user, 'sessionVersion', { value: s.sv, enumerable: false, writable: false }) as CurrentUser;
+}
+
+/**
+ * 该用户的 users.email 是否由邮箱验证码证明过归属：必须存在 provider='email' 且 provider_uid 等于当前 users.email 的身份。
+ * 仅 findOrCreateEmailUser（验证码核销成功后）写入该身份；将来其他 provider 写入的未验证 users.email 不会通过。
+ */
+export function hasVerifiedEmailIdentity(userId: number, deps: UserAuthDeps = {}): boolean {
+  const { db } = resolveDeps(deps);
+  return !!db().prepare(`SELECT 1 FROM users u JOIN user_identities i ON i.user_id=u.id
+    WHERE u.id=? AND i.provider='email' AND i.provider_uid=u.email LIMIT 1`).get(userId);
 }
 
 export function userCookieOptions(secure: boolean) {

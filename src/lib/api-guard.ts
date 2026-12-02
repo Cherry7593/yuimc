@@ -8,7 +8,7 @@ import { sanitizeReading } from './validation.ts';
 type Env = Record<string, string | undefined>;
 
 /**
- * 管理接口守卫：未设置口令 → 503；写操作非同源 → 403；无有效会话 → 401。返回 null 表示放行。
+ * 管理接口守卫：未配置任何管理方式 → 503；写操作非同源 → 403；无有效会话 → 401。返回 null 表示放行。
  */
 export function guardAdmin(
   ctx: { request: Request; cookies: CookieJar },

@@ -4,6 +4,7 @@
  * (aria-pressed = dark), a[data-nav-submit]; 账号入口见 AccountMenu.astro（a[data-account-login] / [data-account]）.
  */
 import { site } from '../config/site.ts';
+import { isAdmin } from '../lib/auth.ts';
 import { currentUser } from '../lib/user-auth.ts';
 import Logo from './Logo.astro';
 import Icon from './Icon.astro';
@@ -15,8 +16,10 @@ interface Props {
 const { demo = false } = Astro.props;
 const path = Astro.url.pathname.replace(/\/+$/, '') || '/';
 let user: { nickname: string } | null = null;
+let admin = false;
 try {
   user = currentUser(Astro.cookies);
+  admin = isAdmin(Astro.cookies);
 } catch {
   user = null; // 账号存储不可用时顶栏降级为未登录，不影响页面主体
 }
@@ -51,7 +54,7 @@ const current = (href: string) => ((href === '/' ? path === '/' || path.startsWi
         <Icon name="moon" size={17} class="ic-moon" />
         <Icon name="sun" size={17} class="ic-sun" />
       </button>
-      <AccountMenu user={user} here={here} />
+      <AccountMenu user={user} here={here} admin={admin} />
       <a href="/submit" class="btn btn-primary header-submit" data-nav-submit>
         <Icon name="plus" size={15} />
         <span class="submit-long">提交服务器</span>

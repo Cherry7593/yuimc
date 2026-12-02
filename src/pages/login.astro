@@ -15,6 +15,7 @@
  */
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
+import { adminEmails, isAdmin } from '../lib/auth.ts';
 import { currentUser, NICKNAME_MAX, NICKNAME_MIN } from '../lib/user-auth.ts';
 import { turnstileConfig } from '../lib/turnstile.ts';
 import { DEFAULT_RETURN, safeReturnTo } from '../components/return-to.ts';
@@ -28,6 +29,7 @@ Astro.response.headers.set('referrer-policy', 'same-origin');
 
 const user = currentUser(Astro.cookies);
 const returnTo = safeReturnTo(Astro.url.searchParams.get('returnTo'));
+const switchAdmin = !!user && returnTo === '/admin' && adminEmails().size > 0 && !isAdmin(Astro.cookies);
 const backLabel = returnTo === DEFAULT_RETURN ? '返回首页' : '返回刚才的页面';
 
 // 两个 key 同时配置才启用；页面只拿 site key，secret 不出服务端
@@ -37,17 +39,17 @@ const siteKey = ts.mode === 'enabled' ? ts.siteKey : '';
 const tsBroken = ts.mode === 'misconfigured';
 ---
 
-<Base title={user ? '账号设置' : '登录'} description="用邮箱验证码登录 YuiMC，为服务器点赞和写评价。" noindex>
+<Base title={user && !switchAdmin ? '账号设置' : '登录'} description="用邮箱验证码登录 YuiMC，为服务器点赞和写评价。" noindex>
   <div class="shell login" data-login-page data-return-to={returnTo}>
     {
-      !user ? (
+      !user || switchAdmin ? (
         <section class="module login-card" aria-labelledby="login-title">
           <div class="module-head">
             <span class="login-mark" aria-hidden="true"><Icon name="user" size={16} /></span>
             <h1 id="login-title" class="module-title">登录 YuiMC</h1>
           </div>
           <div class="module-body">
-            <p class="login-lede">输入邮箱获取验证码，无需密码。新邮箱会自动创建账号，登录后可以给服务器点赞、写评价。</p>
+            <p class="login-lede">{switchAdmin ? '当前账号没有后台权限。请使用管理员邮箱接收验证码，验证后切换账号。' : '输入邮箱获取验证码，无需密码。新邮箱会自动创建账号，登录后可以给服务器点赞、写评价。'}</p>
             {tsBroken && (
               <p class="notice notice-warn" data-turnstile-misconfigured>
                 <Icon name="alert" size={16} />

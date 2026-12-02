@@ -1,7 +1,8 @@
-// POST /api/admin/login {password} —— 未配置 ADMIN_PASSWORD 时一律 503 拒绝。
+// POST /api/admin/login {password} —— 口令登录。管理员全未配置 → 503 admin_disabled；
+// 仅配置了 ADMIN_EMAILS（无有效 ADMIN_PASSWORD）→ 503 password_login_disabled，邮箱管理员走前台邮箱登录。
 import type { APIRoute } from 'astro';
 import {
-  ADMIN_COOKIE, adminConfigured, adminCookieOptions, createAdminSession, isSecureRequest, verifyAdminPassword,
+  ADMIN_COOKIE, adminConfigured, adminCookieOptions, adminPassword, createAdminSession, isSecureRequest, verifyAdminPassword,
 } from '../../../lib/auth.ts';
 import {
   clientIpFromContext, isSameOrigin, json, jsonError, limiters, rateKeyForIp, rateLimited, readJsonBody,
@@ -11,6 +12,7 @@ export const prerender = false;
 
 export const POST: APIRoute = async (ctx) => {
   if (!adminConfigured()) return jsonError(503, 'admin_disabled');
+  if (!adminPassword()) return jsonError(503, 'password_login_disabled');
   if (!isSameOrigin(ctx.request)) return jsonError(403, 'forbidden_origin');
   const rl = limiters.login.hit(rateKeyForIp(clientIpFromContext(ctx)));
   if (!rl.ok) return rateLimited(rl);

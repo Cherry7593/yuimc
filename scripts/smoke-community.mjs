@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const email = 'player@example.invalid';
+const adminEmail = 'admin@example.invalid';
 const nickname = '草原旅人';
 const review = '出生点指引很清楚，和朋友一起开荒很开心。';
 const reply = '谢谢反馈，欢迎再来玩。';
@@ -34,12 +35,12 @@ async function mutate(page, path, click, status = 200) {
   return r;
 }
 
-export async function communitySmoke({ tmp, localContext, startServer, stopServer, adminPassword, shots, noOverflow }) {
+export async function communitySmoke({ tmp, localContext, startServer, stopServer, shots, noOverflow }) {
   const dbPath = join(tmp, 'community.db'), outbox = join(tmp, 'outbox.json');
   const motd = join(tmp, 'motd.txt');
   writeFileSync(motd, '欢迎来到草原社区');
   const srv = await startServer({ db: dbPath,
-    env: { ADMIN_PASSWORD: adminPassword, MAIL_FROM: 'sender@example.invalid', RESEND_API_KEY: 'smoke-not-a-key', SMOKE_OUTBOX: outbox, SMOKE_MOTD: motd } });
+    env: { ADMIN_EMAILS: adminEmail, MAIL_FROM: 'sender@example.invalid', RESEND_API_KEY: 'smoke-not-a-key', SMOKE_OUTBOX: outbox, SMOKE_MOTD: motd } });
   let db;
   const contexts = [], errors = [];
   async function newPage() {
@@ -49,6 +50,21 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
     const p = await ctx.newPage();
     p.on('pageerror', e => errors.push(e.message));
     return p;
+  }
+  const adminUrl = srv.base + '/admin';
+  const headerLink = '[data-site-header] a[data-admin-link]';
+  async function emailGate(p) {
+    await privatePage(p, adminUrl);
+    await p.locator('a[data-admin-email-login]').waitFor();
+    assert.equal(await p.locator('[data-admin], [data-admin-reviews-tab], [data-act=logout], input[type=password]').count(), 0,
+      '仅邮箱配置时，未获授权的页面不能包含管理控件或密码框');
+  }
+  async function deniedApi(p, role) {
+    const r = await p.request.get(srv.base + '/api/admin/servers', { maxRedirects: 0 });
+    assert.equal(r.status(), 401, `${role}不能读取管理列表`);
+    const w = await p.request.post(srv.base + '/api/admin/reviews', { maxRedirects: 0, headers: { origin: srv.base },
+      data: { reviewId: 1, status: 'hidden' } });
+    assert.equal(w.status(), 401, `${role}不能审核评价`);
   }
   async function signIn(p, address) {
     await p.fill('#login-email', address);
@@ -79,6 +95,8 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
     await privatePage(guest, srv.base + '/'); // 通过应用自己的迁移初始化临时库
     db = new DatabaseSync(dbPath);
     fixtures(db);
+    assert.equal(await guest.locator(headerLink).count(), 0, '访客不应有顶栏管理入口');
+    await deniedApi(guest, '访客');
     const url = srv.base + target;
     await privatePage(player, url);
     await player.locator('[data-review-login]').waitFor();
@@ -109,6 +127,12 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
     await player.waitForURL(url);
     await privatePage(player, url);
     assert.equal(await player.locator('[data-account-name]').textContent(), nickname);
+    assert.equal(await player.locator(headerLink).count(), 0, '普通用户不应有顶栏管理入口');
+    await deniedApi(player, '普通用户');
+    await emailGate(player);
+    await player.locator('a[data-admin-email-login]').click();
+    await player.locator('form[data-login-email]').waitFor(); // 已登录的普通账号也能改用管理员邮箱
+    await privatePage(player, url);
 
     // 旧标签仍显示 A；同一浏览器在另一个标签登录 B、返回首页（不会挂载认领面板）。
     const stale = await newPage();
@@ -223,9 +247,22 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
       }
     }
 
-    await privatePage(admin, srv.base + '/admin');
-    await admin.fill('#a-pw', adminPassword);
-    await admin.click('[data-login] button[type=submit]');
+    await emailGate(admin);
+    await admin.locator('a[data-admin-email-login]').click();
+    const adminLogin = new URL(admin.url());
+    assert.equal(adminLogin.origin + adminLogin.pathname, srv.base + '/login');
+    assert.equal(adminLogin.searchParams.get('returnTo'), '/admin');
+    await signIn(admin, adminEmail);
+    await admin.waitForURL(adminUrl);
+    await admin.locator('[data-admin]').waitFor();
+    const list = await admin.request.get(srv.base + '/api/admin/servers?status=approved', { maxRedirects: 0 });
+    assert.equal(list.status(), 200);
+    assert.ok((await list.json()).servers.some(s => s.slug === 'smoke-community'));
+    await privatePage(admin, srv.base + '/');
+    const entry = admin.locator(headerLink);
+    if (await entry.isHidden()) await admin.click('[data-account-toggle]');
+    await entry.click();
+    await admin.waitForURL(adminUrl);
     await admin.click('[data-admin-reviews-tab]');
     const row = admin.locator('[data-admin-reviews] li[data-review-id]').filter({ hasText: review });
     await row.waitFor();
@@ -235,6 +272,12 @@ export async function communitySmoke({ tmp, localContext, startServer, stopServe
       await row.and(admin.locator(`[data-status="${status}"]`)).waitFor();
       await publicView(status === 'visible');
     }
+    await mutate(admin, '/api/admin/logout', () => admin.click('[data-act=logout]'));
+    await admin.locator('a[data-admin-email-login]').waitFor(); // 退出触发当前页刷新，等待服务端重新鉴权
+    await deniedApi(admin, '已退出的管理员');
+    await emailGate(admin);
+    await privatePage(admin, srv.base + '/');
+    assert.equal(await admin.locator(headerLink).count(), 0, '管理退出后顶栏入口不能保留');
     await player.click('[data-account-toggle]');
     await player.click('[data-account-logout]');
     await player.locator('[data-like-login]').waitFor();

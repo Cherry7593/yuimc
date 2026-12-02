@@ -1,13 +1,13 @@
 ---
 /**
- * /admin —— 管理后台。未配置 ADMIN_PASSWORD 时禁用；会话为签名 HttpOnly cookie。
+ * /admin —— 管理后台，接受有效的管理员口令会话或白名单邮箱账号会话。
  * 所有写操作走 /api/admin/*（同源校验 + 会话校验），页面只做展示与调用。
  */
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import Stars from '../components/Stars.astro';
 import { adminReviews, PAGE_SIZE as REVIEW_PAGE_SIZE, type AdminReviewRow } from '../lib/community.ts';
-import { adminConfigured, isAdmin } from '../lib/auth.ts';
+import { adminEmails, adminPassword, isAdmin } from '../lib/auth.ts';
 import { listForAdmin } from '../lib/db.ts';
 import { parseStatusFilter, statusCounts, type AdminStatusFilter } from '../lib/actions.ts';
 import { LOCALES } from '../lib/validation.ts';
@@ -24,7 +24,9 @@ Astro.response.headers.set('x-frame-options', 'DENY');
 Astro.response.headers.set('content-security-policy', "frame-ancestors 'none'");
 Astro.response.headers.set('referrer-policy', 'same-origin');
 
-const configured = adminConfigured();
+const emailLogin = adminEmails().size > 0;
+const passwordLogin = adminPassword() !== null;
+const configured = emailLogin || passwordLogin;
 const authed = configured && isAdmin(Astro.cookies);
 const filter: AdminStatusFilter = parseStatusFilter(Astro.url.searchParams.get('status'));
 const view: 'servers' | 'reviews' = Astro.url.searchParams.get('view') === 'reviews' ? 'reviews' : 'servers';
@@ -58,7 +60,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
         <div class="module-body">
           <div class="notice notice-warn">
             <Icon name="alert" size={16} />
-            <span>服务器没有配置管理员口令，所有管理操作都会被拒绝。请设置环境变量 <code>ADMIN_PASSWORD</code>（至少 8 位），建议同时设置 <code>SESSION_SECRET</code>（至少 32 位）后重启服务。</span>
+            <span>请配置管理员邮箱白名单 <code>ADMIN_EMAILS</code> 或管理员口令 <code>ADMIN_PASSWORD</code> 后重启服务。</span>
           </div>
           <a href="/" class="btn btn-ghost"><Icon name="arrow-left" size={14} />返回首页</a>
         </div>
@@ -68,19 +70,22 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
 
   {configured && !authed && (
     <div class="gate">
-      <form class="module gate-card" method="post" data-login novalidate aria-labelledby="g-login">
+      <section class="module gate-card" aria-labelledby="g-login">
         <div class="module-head"><span class="gate-mark" aria-hidden="true"><Icon name="shield" size={16} /></span><h1 id="g-login" class="module-title">管理员登录</h1></div>
         <div class="module-body">
-          <div class="field">
-            <label class="field-label" for="a-pw">管理员口令</label>
-            <input id="a-pw" name="password" type="password" class="input" required autocomplete="current-password" maxlength="1024" aria-describedby="a-err" />
-          </div>
-          <p class="field-error" id="a-err" data-login-error role="alert" hidden></p>
-          <button type="submit" class="btn btn-primary btn-block">登录</button>
-          <noscript><p class="field-hint">登录需要启用 JavaScript。</p></noscript>
-          <p class="field-hint">会话 12 小时后过期。连续输错会被临时限制。</p>
+          {emailLogin && <a class="btn btn-primary btn-block" href="/login?returnTo=/admin" data-admin-email-login>使用管理员邮箱登录</a>}
+          {passwordLogin && <form class="gate-password" method="post" data-login novalidate>
+            <div class="field">
+              <label class="field-label" for="a-pw">{emailLogin ? '或使用管理员口令' : '管理员口令'}</label>
+              <input id="a-pw" name="password" type="password" class="input" required autocomplete="current-password" maxlength="1024" aria-describedby="a-err" />
+            </div>
+            <p class="field-error" id="a-err" data-login-error role="alert" hidden></p>
+            <button type="submit" class:list={['btn btn-block', { 'btn-primary': !emailLogin }]}>口令登录</button>
+            <noscript><p class="field-hint">登录需要启用 JavaScript。</p></noscript>
+            <p class="field-hint">口令会话 12 小时后过期。连续输错会被临时限制。</p>
+          </form>}
         </div>
-      </form>
+      </section>
     </div>
   )}
 
@@ -319,6 +324,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
 <style>
   .gate { display: grid; place-items: center; min-height: 80dvh; padding: 2rem 1rem; }
   .gate-card { width: min(100%, 26rem); box-shadow: var(--shadow-md); }
+  .gate-password { display: grid; gap: 0.75rem; }
   .gate-card code { color: var(--fg); }
   .gate-mark {
     display: grid;
@@ -520,7 +526,8 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
     const e = r.data?.error;
     const map: Record<string, string> = {
       unauthorized: '登录已过期，请重新登录。',
-      admin_disabled: '管理后台未启用（未配置 ADMIN_PASSWORD）。',
+      admin_disabled: '管理后台未启用。',
+      password_login_disabled: '口令登录未启用，请使用管理员邮箱登录。',
       forbidden_origin: '请求来源校验失败，请刷新页面。',
       invalid_credentials: '口令不正确。',
       rate_limited: `尝试太频繁，请 ${r.data?.retryAfter ?? 60} 秒后再试。`,
@@ -589,7 +596,9 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
 
       if (act === 'logout') {
         busy(btn, true);
-        await post('/api/admin/logout', {});
+        const r = await post('/api/admin/logout', {});
+        busy(btn, false);
+        if (r.status !== 200 || !r.data.ok) return show(message(r), 'error');
         location.reload();
         return;
       }

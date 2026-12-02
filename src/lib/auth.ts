@@ -1,7 +1,15 @@
-// 管理员认证：单一口令（ADMIN_PASSWORD），签名 HttpOnly 会话 cookie。
-// 未配置口令（或口令过短）时一律拒绝登录与所有管理操作。
+// 管理员认证，两种方式任一成立即为管理员（OR）：
+// 1. 口令（ADMIN_PASSWORD ≥8 位）：/api/admin/login 签发签名 HttpOnly 会话 cookie（mcsl_admin）；
+// 2. 邮箱白名单（ADMIN_EMAILS）：当前有效的用户会话（mcsl_user，回库核对 session_version），
+//    且该用户 users.email 在白名单内并由已验证的 email 身份证明；不另签发 admin cookie，每次请求实时判定。
+// 两者都未配置时一律拒绝登录与所有管理操作。
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { CookieJar } from './cookie.ts';
+import { normalizeEmail } from './email.ts';
 import { deriveKey, signToken, verifyToken } from './signed-token.ts';
+import { currentUser, hasVerifiedEmailIdentity, type CurrentUser } from './user-auth.ts';
+
+export { isSecureRequest, type CookieJar } from './cookie.ts';
 
 type Env = Record<string, string | undefined>;
 
@@ -22,8 +30,19 @@ export function adminPassword(env: Env = process.env): string | null {
   return typeof p === 'string' && p.length >= MIN_ADMIN_PASSWORD_LENGTH ? p : null;
 }
 
+/** ADMIN_EMAILS：逗号分隔；按 normalizeEmail 规范化、去重，无效项忽略。 */
+export function adminEmails(env: Env = process.env): Set<string> {
+  const out = new Set<string>();
+  for (const part of (env.ADMIN_EMAILS ?? '').split(',')) {
+    const email = normalizeEmail(part);
+    if (email) out.add(email);
+  }
+  return out;
+}
+
+/** 任一管理员登录方式已配置（口令或至少一个有效白名单邮箱）。 */
 export function adminConfigured(env: Env = process.env): boolean {
-  return adminPassword(env) !== null;
+  return adminPassword(env) !== null || adminEmails(env).size > 0;
 }
 
 /** 定长摘要 + timingSafeEqual 比较，避免长度/时序泄露。 */
@@ -67,22 +86,6 @@ export function verifyAdminSession(
   return !!p && p.v === 1 && p.sub === 'admin' && typeof p.iat === 'number' && p.iat <= now + 60_000;
 }
 
-/** 判定是否应给 cookie 加 Secure：请求本身为 https，或站点配置为 https，或受信代理声明 https。 */
-export function isSecureRequest(request: Request, env: Env = process.env): boolean {
-  try {
-    if (new URL(request.url).protocol === 'https:') return true;
-  } catch {
-    /* ignore */
-  }
-  const site = env.SITE_URL ?? env.PUBLIC_SITE_URL;
-  if (site && /^https:\/\//i.test(site)) return true;
-  if (env.TRUST_PROXY === '1') {
-    const proto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
-    if (proto === 'https') return true;
-  }
-  return false;
-}
-
 export interface CookieOptions {
   httpOnly: true;
   sameSite: 'lax' | 'strict';
@@ -95,11 +98,22 @@ export function adminCookieOptions(secure: boolean): CookieOptions {
   return { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: Math.floor(ADMIN_SESSION_TTL_MS / 1000) };
 }
 
-/** Astro AstroCookies 的最小子集，便于测试。 */
-export interface CookieJar {
-  get(name: string): { value: string } | undefined;
+/**
+ * 邮箱白名单管理员：当前有效用户会话 + users.email 在 ADMIN_EMAILS 内 + 该邮箱有已验证的 email 身份。
+ * 未配置白名单时直接返回 null，不读用户库。
+ */
+export function currentEmailAdmin(
+  cookies: CookieJar, env: Env = process.env, now = Date.now(),
+): CurrentUser | null {
+  const emails = adminEmails(env);
+  if (emails.size === 0) return null;
+  const user = currentUser(cookies, { env, now: () => now });
+  if (!user || !emails.has(user.email)) return null;
+  return hasVerifiedEmailIdentity(user.id) ? user : null;
 }
 
+/** 口令会话有效（先判定，不查库）或为邮箱白名单管理员。 */
 export function isAdmin(cookies: CookieJar, env: Env = process.env, now = Date.now()): boolean {
-  return verifyAdminSession(cookies.get(ADMIN_COOKIE)?.value, env, now);
+  const token = cookies.get(ADMIN_COOKIE)?.value;
+  return !!token && verifyAdminSession(token, env, now) || currentEmailAdmin(cookies, env, now) !== null;
 }
