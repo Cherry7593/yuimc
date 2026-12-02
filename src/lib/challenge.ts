@@ -2,7 +2,7 @@
 // 口令通过签名 HttpOnly cookie 绑定「本次用户（IP 哈希）+ 目标（地址/端口/版本）」，不信任前端回传的任何结果。
 // 服主认领口令另外绑定服务器 id 与登录账号 uid+会话版本，只能由同一账号（未吊销/未删号重建）、同一网络、同一目标兑现。
 import { randomBytes } from 'node:crypto';
-import type { Edition, Run } from './model.ts';
+import type { Edition, ProbeTarget as ChallengeTarget, Run } from './model.ts';
 import { deriveKey, signToken, verifyToken } from './signed-token.ts';
 
 type Env = Record<string, string | undefined>;
@@ -11,12 +11,6 @@ export const CLAIM_COOKIE = 'mcsl_owner_claim';
 export const CLAIM_COOKIE_PATH = '/api/claim';
 export const CHALLENGE_COOKIE = 'mcsl_challenge';
 export const CHALLENGE_TTL_MS = 30 * 60 * 1000;
-
-export interface ChallengeTarget {
-  address: string;
-  port: number;
-  edition: Edition;
-}
 
 export interface ClaimTarget extends ChallengeTarget { id: number }
 

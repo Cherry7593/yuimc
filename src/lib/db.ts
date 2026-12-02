@@ -5,7 +5,7 @@ import { migrateCommunity } from './community-schema.ts';
 import { LIVE_READING_SQL, liveSince } from './live-directory.ts';
 import type { ClaimPatch } from './validation.ts';
 import type { ClaimTarget } from './challenge.ts';
-import type { Edition, ProbeReading, Server, Status } from './model.ts';
+import type { ProbeTarget, ProbeReading, Server, Status } from './model.ts';
 
 export const DEMO_APPLICATION_ID = 0x4d50444d; // MPDM, survives renames and SQLite backup
 export const DEMO_FILENAME = 'minepulse-demo.db';
@@ -100,7 +100,7 @@ export function listForAdmin(status: Status | 'all'): Server[] {
   return rows;
 }
 /** In-flight probe identity: the write is valid only if lease, target and review status still match. */
-export interface SampleGuard { token: string; address: string; port: number; edition: Edition; manual: boolean }
+export interface SampleGuard extends ProbeTarget { token: string; manual: boolean }
 // Used both before starting a delayed retry and inside the final write transaction.
 export function sampleGuardMatches(d: DatabaseSync, id: number, guard: SampleGuard, now: number): boolean {
   return !!d.prepare(`SELECT 1 FROM servers s JOIN probe_leases l ON l.server_id=s.id

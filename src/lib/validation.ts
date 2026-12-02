@@ -2,16 +2,14 @@
 // DNS 解析、SRV、公网地址固定连接等 SSRF 防护由 protocol.ts 的 probe() 内部强制执行。
 import { BlockList, isIP } from 'node:net';
 import { domainToASCII } from 'node:url';
-import { DEFAULT_PORTS, EDITIONS, LOCALES, type Edition, type ProbeReading, type Run, type Status } from './model.ts';
-import { isAllowedPort, isPublicIPv4 } from './protocol.ts';
+import { AUTH_MODES, DEFAULT_PORTS, EDITIONS, LOCALES, REGIONS, type ProbeReading, type ProbeTarget, type Run, type Status } from './model.ts';
+import { NAMED_COLORS } from './motd-colors.ts';
+import { isAllowedPort, isPublicIPv4 } from './probe/target.ts';
 
 export type FieldErrors = Record<string, string>;
 export type Validated<T> = { ok: true; value: T } | { ok: false; errors: FieldErrors };
 
-export { DEFAULT_PORTS, EDITIONS, LOCALES };
 export const STATUSES: readonly Status[] = ['pending', 'approved', 'rejected', 'archived'];
-export const REGIONS = ['cn', 'global'] as const;
-export const AUTH_MODES = ['online', 'littleskin', 'offline'] as const;
 
 // ---------------------------------------------------------------- 通用文本
 
@@ -103,12 +101,6 @@ export function isPublicIp(ip: string): boolean {
 
 // ---------------------------------------------------------------- 探测输入
 
-export interface ProbeTarget {
-  address: string;
-  port: number;
-  edition: Edition;
-}
-
 function parsePort(raw: unknown): number | null | undefined {
   if (raw === undefined || raw === null || raw === '') return undefined;
   const n = typeof raw === 'number' ? raw : typeof raw === 'string' && /^\d{1,5}$/.test(raw.trim()) ? Number(raw) : NaN;
@@ -145,11 +137,8 @@ export function validateProbeInput(raw: Record<string, unknown>): Validated<Prob
 
 // ---------------------------------------------------------------- 投稿
 
-export interface ServerFields {
+export interface ServerFields extends ProbeTarget {
   name: string;
-  address: string;
-  port: number;
-  edition: Edition;
   region: (typeof REGIONS)[number];
   locale: string;
   auth_mode: (typeof AUTH_MODES)[number];
@@ -346,15 +335,10 @@ export function validateClaimInput(raw: Record<string, unknown>, verify: boolean
 
 // ---------------------------------------------------------------- 探测结果清洗
 
-export const MOTD_COLOR_NAMES = [
-  'black', 'dark_blue', 'dark_green', 'dark_aqua', 'dark_red', 'dark_purple', 'gold', 'gray',
-  'dark_gray', 'blue', 'green', 'aqua', 'red', 'light_purple', 'yellow', 'white',
-] as const;
-
 export function safeColor(c: unknown): string | undefined {
   if (typeof c !== 'string') return undefined;
   const s = c.trim().toLowerCase();
-  if ((MOTD_COLOR_NAMES as readonly string[]).includes(s)) return s;
+  if (Object.hasOwn(NAMED_COLORS, s)) return s;
   if (/^#[0-9a-f]{6}$/.test(s)) return s;
   return undefined;
 }

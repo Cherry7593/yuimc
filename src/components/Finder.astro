@@ -137,33 +137,22 @@ const filtered = isFiltered(state);
         }
       </div>
 
-      <fieldset class="fgroup">
-        <legend class="fgroup-label">端类型</legend>
-        <div class="opt-list">
-          {
-            EDITIONS.map((o) => (
+      {([
+        { name: 'edition', label: '端类型', options: EDITIONS },
+        { name: 'auth', label: '验证方式', options: AUTHS },
+      ] as const).map(({ name, label, options }) => (
+        <fieldset class="fgroup">
+          <legend class="fgroup-label">{label}</legend>
+          <div class="opt-list">
+            {options.map((o) => (
               <label class="opt">
-                <input type="radio" name="edition" value={o.value} checked={state.edition === o.value} />
+                <input type="radio" name={name} value={o.value} checked={state[name] === o.value} />
                 <span>{o.label}</span>
               </label>
-            ))
-          }
-        </div>
-      </fieldset>
-
-      <fieldset class="fgroup">
-        <legend class="fgroup-label">验证方式</legend>
-        <div class="opt-list">
-          {
-            AUTHS.map((o) => (
-              <label class="opt">
-                <input type="radio" name="auth" value={o.value} checked={state.auth === o.value} />
-                <span>{o.label}</span>
-              </label>
-            ))
-          }
-        </div>
-      </fieldset>
+            ))}
+          </div>
+        </fieldset>
+      ))}
 
       <button type="submit" class="btn btn-primary btn-block finder-apply">应用筛选</button>
     </div>

@@ -1,6 +1,7 @@
 /** MOTD text: sanitising, colours, legacy `§` codes, Java chat components and safe HTML rendering. Pure. */
 
 import type { Run as MotdRun } from '../model.ts';
+import { NAMED_COLORS } from '../motd-colors.ts';
 import { LIMITS, isRecord } from './common.ts';
 
 // C0/C1 controls (except \n), DEL, bidi overrides/isolates, zero-width & BOM.
@@ -10,25 +11,7 @@ const UNSAFE_CHARS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202
 export function sanitizeText(s: string): string {
   return s.replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(UNSAFE_CHARS, '');
 }
-
-export const NAMED_COLORS: Readonly<Record<string, string>> = Object.freeze({
-  black: '#000000',
-  dark_blue: '#0000aa',
-  dark_green: '#00aa00',
-  dark_aqua: '#00aaaa',
-  dark_red: '#aa0000',
-  dark_purple: '#aa00aa',
-  gold: '#ffaa00',
-  gray: '#aaaaaa',
-  dark_gray: '#555555',
-  blue: '#5555ff',
-  green: '#55ff55',
-  aqua: '#55ffff',
-  red: '#ff5555',
-  light_purple: '#ff55ff',
-  yellow: '#ffff55',
-  white: '#ffffff',
-});
+export { NAMED_COLORS };
 
 /** Legacy `§0`–`§f` are the 16 named colours above, in declaration order. */
 const LEGACY_COLORS: Readonly<Record<string, string>> = Object.freeze(

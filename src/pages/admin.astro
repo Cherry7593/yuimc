@@ -10,8 +10,7 @@ import { adminReviews, PAGE_SIZE as REVIEW_PAGE_SIZE, type AdminReviewRow } from
 import { adminEmails, adminPassword, isAdmin } from '../lib/auth.ts';
 import { listForAdmin } from '../lib/db.ts';
 import { parseStatusFilter, statusCounts, type AdminStatusFilter } from '../lib/actions.ts';
-import { AUTH_MODES, EDITIONS, LOCALES, REGIONS } from '../lib/validation.ts';
-import type { Server, Status } from '../lib/model.ts';
+import { AUTH_MODES, EDITIONS, LOCALES, REGIONS, type Server, type Status } from '../lib/model.ts';
 import { motdVars, normalizeRuns } from '../components/motd.ts';
 import { AUTH_LABEL, EDITION_LABEL, EDITION_SHORT, LOCALE_LABEL, REGION_LABEL, fmtDateTime, fmtInt, pageNumber, relTime, safeHttpUrl } from '../components/format.ts';
 import { HEALTH_LABEL, health } from '../components/status.ts';

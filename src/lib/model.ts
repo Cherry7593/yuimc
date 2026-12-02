@@ -8,9 +8,12 @@ export const DEFAULT_PORTS = { java: JAVA_PORT, bedrock: 19132, crossplay: JAVA_
 export const PROBE_INTERVAL_MS = 5 * 60_000;
 
 export type Status = 'approved' | 'pending' | 'rejected' | 'archived';
-export interface Server {
-  id: number; slug: string; name: string; address: string; port: number; edition: Edition;
-  region: 'cn' | 'global'; locale: string; auth_mode: 'online' | 'littleskin' | 'offline';
+export const REGIONS = ['cn', 'global'] as const;
+export const AUTH_MODES = ['online', 'littleskin', 'offline'] as const;
+export interface ProbeTarget { address: string; port: number; edition: Edition }
+export interface Server extends ProbeTarget {
+  id: number; slug: string; name: string;
+  region: (typeof REGIONS)[number]; locale: string; auth_mode: (typeof AUTH_MODES)[number];
   version_range: string; tags: string[]; summary: string; description: string;
   website_url: string; qq_group: string; kook_url: string; status: Status; featured: number; verified_owner: number;
   owner_user_id?: number | null;

@@ -5,26 +5,8 @@
  */
 
 import type { Run } from '../lib/model.ts';
+import { NAMED_COLORS } from '../lib/motd-colors.ts';
 export type { Run };
-
-const NAMED: Record<string, string> = {
-  black: '#000000',
-  dark_blue: '#0000AA',
-  dark_green: '#00AA00',
-  dark_aqua: '#00AAAA',
-  dark_red: '#AA0000',
-  dark_purple: '#AA00AA',
-  gold: '#FFAA00',
-  gray: '#AAAAAA',
-  dark_gray: '#555555',
-  blue: '#5555FF',
-  green: '#55FF55',
-  aqua: '#55FFFF',
-  red: '#FF5555',
-  light_purple: '#FF55FF',
-  yellow: '#FFFF55',
-  white: '#FFFFFF',
-};
 
 const hex = (v: number) => v.toString(16).padStart(2, '0');
 
@@ -32,7 +14,7 @@ const hex = (v: number) => v.toString(16).padStart(2, '0');
 function parseColor(raw: string | undefined | null): [number, number, number] | null {
   if (!raw) return null;
   let c = String(raw).trim().toLowerCase();
-  if (Object.hasOwn(NAMED, c)) c = NAMED[c]!.toLowerCase();
+  if (Object.hasOwn(NAMED_COLORS, c)) c = NAMED_COLORS[c]!;
   const m3 = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(c);
   if (m3) c = `#${m3[1]}${m3[1]}${m3[2]}${m3[2]}${m3[3]}${m3[3]}`;
   if (!/^#[0-9a-f]{6}$/.test(c)) return null;
