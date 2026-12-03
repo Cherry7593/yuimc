@@ -16,5 +16,5 @@
     "test:e2e": "node scripts/smoke.mjs"
   },
   "dependencies": { "astro":"6.4.8", "@astrojs/node":"10.1.4", "nodemailer":"10.6.2" },
-  "devDependencies": { "@astrojs/check":"0.9.12", "@tailwindcss/vite":"4.3.5", "@types/node":"24.19.4", "tailwindcss":"4.3.5", "typescript":"5.9.3", "vite":"7.3.8", "playwright-core":"1.65.1" }
+  "devDependencies": { "@astrojs/check":"0.9.12", "@tailwindcss/vite":"4.3.5", "@types/node":"24.19.4", "tailwindcss":"4.3.5", "typescript":"5.9.3", "vite":"7.3.8", "playwright-core":"1.65.1", "sharp":"0.34.5" }
 }

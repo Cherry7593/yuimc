@@ -66,7 +66,8 @@
     --brand: #1bd96a;
     --brand-hover: #17c560;
     --brand-ink: #052e16; /* text on --brand, ≈ 10:1 */
-    --logo-pulse: #226b48;
+    --logo-line: #1b201e;
+    --logo-dot: #1e8e5a;
     --brand-fg: #15803d; /* brand as text on light surfaces, ≈ 5:1 */
     --brand-soft: #e8f8ee;
     --brand-line: #a7e3bd;
@@ -129,7 +130,8 @@
     --brand: #1bd96a;
     --brand-hover: #3ae381;
     --brand-ink: #052e16;
-    --logo-pulse: #2ee37a;
+    --logo-line: #e9efec;
+    --logo-dot: #34d388;
     --brand-fg: #3fdd82;
     --brand-soft: rgb(27 217 106 / 0.12);
     --brand-line: rgb(27 217 106 / 0.35);
@@ -271,6 +273,7 @@
     border-radius: var(--r-sm);
     flex: none;
   }
+  .logo-mark { flex: none; color: var(--logo-line); }
   .brand-name { font-weight: 750; font-size: 1.05rem; color: var(--fg); letter-spacing: -0.015em; }
   .brand-cn { font-size: 0.78rem; font-weight: 500; color: var(--fg-3); }
   .site-nav { display: flex; align-items: center; gap: 0.15rem; margin-left: 1rem; margin-right: auto; }
