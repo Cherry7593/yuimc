@@ -68,6 +68,9 @@ const current = (href: string) => ((href === '/' ? path === '/' || path.startsWi
   .theme-toggle { --btn-h: 2.5rem; border-radius: var(--r-pill); color: var(--fg-3); }
   .theme-toggle:hover { color: var(--fg); }
   .header-submit { border-radius: var(--r-pill); padding-inline: 1.05rem; }
+  @media (max-width: 374px) {
+    :global(body[data-demo]) .brand-name { display: none; }
+  }
   @media (max-width: 479px) {
     .header-submit { padding-inline: 0.8rem; }
   }
