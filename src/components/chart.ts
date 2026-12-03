@@ -127,13 +127,35 @@ interface Geometry {
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
+/** Keep segment ends and the two actual extrema in each horizontal bucket, in time order. */
+function sampleSegment(points: Pt[], budget: number, from: number, span: number): Pt[] {
+  if (points.length <= budget) return points;
+  const buckets = Math.max(1, Math.floor((budget - 2) / 2));
+  const result = [points[0]!];
+  const column = (t: number) => Math.min(buckets - 1, Math.floor((t - from) / span * buckets));
+  let i = 1;
+  while (i < points.length - 1) {
+    const bucket = column(points[i]!.t);
+    let low = i, high = i;
+    do {
+      if (points[i]!.p! < points[low]!.p!) low = i;
+      if (points[i]!.p! > points[high]!.p!) high = i;
+      i++;
+    } while (i < points.length - 1 && column(points[i]!.t) === bucket);
+    result.push(points[Math.min(low, high)]!);
+    if (low !== high) result.push(points[Math.max(low, high)]!);
+  }
+  result.push(points[points.length - 1]!);
+  return result;
+}
+
 /**
  * Paths for a w×h viewBox over the window [from, to]. Online samples are joined only when they are
  * consecutive and at most GAP apart, so missing data is shown as missing. Each offline sample covers
  * its own probe period: up to half-way to a neighbour sampled at the normal cadence, otherwise
  * STEP / 2 on that side, so a lone offline reading never paints hours of downtime.
  */
-export function geometry(pts: Pt[], from: number, to: number, w: number, h: number, yMax?: number, padTop = 0): Geometry {
+export function geometry(pts: Pt[], from: number, to: number, w: number, h: number, yMax?: number, padTop = 0, segmentBudget = Infinity): Geometry {
   const inRange = inWindow(pts, from, to);
   const span = Math.max(1, to - from);
   const ceil = yMax ?? niceMax(Math.max(0, ...inRange.map((p) => p.p ?? 0)));
@@ -160,7 +182,8 @@ export function geometry(pts: Pt[], from: number, to: number, w: number, h: numb
   const half = Math.max((STEP / 2 / span) * w, w * 0.0015);
   let line = '';
   let area = '';
-  for (const s of segs) {
+  for (const segment of segs) {
+    const s = sampleSegment(segment, segmentBudget, from, span);
     let xs = s.map((p) => xf(p.t));
     let ys = s.map((p) => y(p.p!));
     if (s.length === 1) {

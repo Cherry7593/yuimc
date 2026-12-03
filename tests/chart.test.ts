@@ -96,6 +96,24 @@ test('统计与图上读数一致：峰值/平均/样本数来自同一组原始
   assert.equal(s.latency, 50);
 });
 
+test('卡片仅简化连续线段，保留原始峰谷、首尾、缺测和离线带', () => {
+  const pts = Array.from({ length: 288 }, (_, i) => on(i * chart.STEP, 5));
+  pts[2]!.p = 0;
+  pts[3]!.p = 20;
+  pts[120] = off(pts[120]!.t);
+  pts[160]!.p = null;
+  pts.splice(200, 6);
+  const args = [0, 288 * chart.STEP, 288, 50, 25, 0] as const;
+  const full = chart.geometry(pts, ...args);
+  const mini = chart.geometry(pts, ...args, 48);
+  assert.ok(mini.line.length < full.line.length / 2);
+  assert.match(mini.line, /^M0,40L2,50L3,10/);
+  assert.match(mini.line, /L287,40$/);
+  assert.equal(segments(mini.line), 4);
+  assert.deepEqual(mini.offline, full.offline);
+  assert.deepEqual(mini.last, full.last);
+});
+
 test('renderPlot 不画出窗口之外的读数', () => {
   const pts = [on(NOW - 2 * HOUR, 3), on(NOW - 2 * HOUR + 5 * MIN, 4)];
   const { html, from, to } = chart.renderPlot(pts, '24h', NOW);

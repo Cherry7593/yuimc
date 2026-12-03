@@ -21,11 +21,12 @@ interface Props {
   now: number;
   index?: number;
   hidden?: boolean;
+  eager?: boolean;
   /** heading level inside the list section */
   level?: 2 | 3;
 }
 
-const { row: { s, pts, sum, h, facet }, now, index = 0, hidden = false, level = 3 } = Astro.props;
+const { row: { s, pts, sum, h, facet }, now, index = 0, hidden = false, eager = index < 4 && !hidden, level = 3 } = Astro.props;
 const live = isLive(h);
 const featured = truthy(s.featured);
 const verified = truthy(s.verified_owner);
@@ -51,7 +52,7 @@ const uptime = toRatio(s.uptime_7d);
   style={`--enter-i:${Math.min(index, 8)}`}
   hidden={hidden}
 >
-  <ServerIcon name={s.name} slug={s.slug} icon={s.last_icon_data_url} size={64} class="srv-ico" />
+  <ServerIcon name={s.name} slug={s.slug} icon={s.last_icon_data_url} size={64} eager={eager} class="srv-ico" />
 
   <div class="srv-main">
     <div class="srv-headline">

@@ -20,6 +20,7 @@ const cmp = compareFacets(state.sort);
 rows.sort((a, b) => cmp(a.facet, b.facet));
 const matches = facetMatcher(state);
 const visible = new Set(rows.filter(r => matches(r.facet)));
+const eagerIcons = new Set([...visible].slice(0, 4));
 
 // overview strip — real numbers only
 const hottest = rows.filter(r => isNum(r.s.last_players_online))
@@ -109,7 +110,7 @@ const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人�
           <>
             <div class="server-list" data-server-grid>
               {rows.map((r, i) => (
-                <ServerCard row={r} now={now} index={i} hidden={!visible.has(r)} />
+                <ServerCard row={r} now={now} index={i} hidden={!visible.has(r)} eager={eagerIcons.has(r)} />
               ))}
             </div>
             <div class="empty" data-filter-empty hidden={visible.size > 0}>

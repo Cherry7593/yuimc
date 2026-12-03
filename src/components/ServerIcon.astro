@@ -5,19 +5,21 @@
  * a faint mirrored pixel texture and the first character of the name. Colours come from CSS
  * (hue in --h) so the placeholder follows the light / dark theme.
  */
+import { serverIconUrl } from '../lib/server-icon.ts';
 import { hash32 } from './format.ts';
 
 interface Props {
   name: string;
   slug: string;
   icon?: string | null;
+  eager?: boolean;
+  fetchpriority?: 'high' | 'low' | 'auto';
   size?: number;
   class?: string;
 }
 
-const { name, slug, icon, size = 64, class: cls } = Astro.props;
-const DATA_IMG = /^data:image\/(png|webp|jpeg|gif);base64,[A-Za-z0-9+/]+=*$/;
-const src = icon && icon.length < 200_000 && DATA_IMG.test(icon) ? icon : null;
+const { name, slug, icon, size = 64, eager = false, fetchpriority, class: cls } = Astro.props;
+const src = serverIconUrl(slug, icon);
 
 // grass, sky, amber, coral, violet, teal, rose, moss
 const HUES = [145, 205, 38, 14, 262, 176, 335, 88];
@@ -45,7 +47,7 @@ for (let y = 0; y < 8; y++) {
 
 {
   src ? (
-    <img class:list={['srv-icon', 'is-real', cls]} src={src} width={size} height={size} alt="" decoding="async" loading="lazy" data-server-icon="real" />
+    <img class:list={['srv-icon', 'is-real', cls]} src={src} width={size} height={size} alt="" decoding="async" fetchpriority={fetchpriority} loading={eager ? 'eager' : 'lazy'} data-server-icon="real" />
   ) : (
     <svg
       class:list={['srv-icon', 'is-generated', cls]}

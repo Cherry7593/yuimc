@@ -113,7 +113,7 @@ const claimable = s.owner_user_id == null;
     <section class="dh enter" aria-labelledby="server-title" data-server-detail data-slug={s.slug} data-health={h}>
       <div class="dh-main">
         <div class="dh-top">
-          <ServerIcon name={s.name} slug={s.slug} icon={s.last_icon_data_url} size={96} class="dh-icon" />
+          <ServerIcon name={s.name} slug={s.slug} icon={s.last_icon_data_url} size={96} eager fetchpriority="high" class="dh-icon" />
           <div class="dh-id">
             <h1 id="server-title" class="dh-name">{s.name}</h1>
             <p class="dh-badges">

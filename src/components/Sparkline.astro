@@ -19,7 +19,7 @@ const W = 240;
 const H = 44;
 const from = now - 24 * HOUR;
 const enough = pts.length >= MIN_POINTS;
-const g = enough ? geometry(pts, from, now, W, H, undefined, 4) : null;
+const g = enough ? geometry(pts, from, now, W, H, undefined, 4, 48) : null;
 const gid = `sp-${id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
 const label = enough
   ? `过去 24 小时在线人数走势：峰值 ${fmtInt(sum.peak)}，在线率 ${fmtPct(sum.uptime)}，共 ${pts.length} 个采样点`
