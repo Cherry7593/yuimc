@@ -203,6 +203,16 @@ async function submissionAndModeration(tmp) {
     eq((await get(A, '/server/not-exist')).status, 404, '未知详情');
   });
 
+  await step('未知页面展示唯喵 404，并可返回首页', async () => {
+    const r = await pageA.goto(A.base + '/page-that-does-not-exist');
+    eq(r.status(), 404, '未知页面 HTTP 状态');
+    assert((await pageA.locator('meta[name="robots"]').getAttribute('content')).includes('noindex'), '404 不应收录');
+    await pageA.locator('main img[src="/brand/mascot-empty.webp"]').evaluate(img => img.decode());
+    await pageA.getByRole('link', { name: '返回首页', exact: true }).click();
+    assert(await pageA.locator('[data-catalog-empty]').isVisible(), '空库应展示目录空状态');
+    wA.expectOnly('404', /(?:http 404:|console\.error: .*404.* @) .*\/page-that-does-not-exist$/);
+  });
+
   await step('/api/probe 解析固定 Java 替身读数', async () => {
     const r = await post(A, '/api/probe', { address: PROBE_IP, edition: 'java' });
     const j = await r.json();
@@ -477,6 +487,7 @@ async function seededDirectory(tmp) {
       assert(/<title>[^<]+<\/title>/.test(h), `${p} 缺 title`);
       assert(h.includes(`rel="canonical" href="${B.base}${p}"`), `${p} 缺 canonical`);
       assert(h.includes('property="og:title"') && h.includes('name="description"'), `${p} 缺 og/description`);
+      assert(h.includes(`property="og:image" content="${B.base}/og-cover.png"`) && h.includes(`name="twitter:image" content="${B.base}/og-cover.png"`), `${p} 应共用分享封面`);
       assert(!/name="robots" content="noindex/.test(h), `${p} 不应 noindex`);
     }
   });
@@ -663,6 +674,8 @@ async function demoUi(tmp) {
         const box = await el.boundingBox();
         assert(box && box.y >= 0 && box.y < vp.h, `${tag} ${label}应在首屏露出`);
       }
+      const loadedHero = await page.evaluate(() => performance.getEntriesByType('resource').some(r => new URL(r.name).pathname.startsWith('/brand/mascot-hero')));
+      eq(loadedHero, !vp.mobile, `${tag} 仅宽屏加载首页立绘`);
       await capture('首页', 'home');
       w.expectClean(`${tag} 首页`);
     });
@@ -727,6 +740,7 @@ async function demoUi(tmp) {
       await shot(page, `c-${vp.n}-search`);
       await search('zzzz-no-such', 0);
       assert(await page.locator('[data-filter-empty]').isVisible(), '无结果应显示空状态');
+      await page.locator('[data-filter-empty] img').evaluate(img => img.decode());
       await noOverflow(page, `${tag} 无结果`);
       await search('', 5);
       eq(new URL(page.url()).search, '?region=global', '清空搜索后保留国际服');
