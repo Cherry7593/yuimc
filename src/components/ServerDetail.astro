@@ -153,7 +153,7 @@ const claimable = s.owner_user_id == null;
                   <span class="like-n num" data-like-count>{fmtInt(likes)}</span>
                 </button>
               ) : (
-                <a href={likeLogin} class="btn like" data-like-login>
+                <a data-astro-prefetch="false" data-astro-reload href={likeLogin} class="btn like" data-like-login>
                   <Icon name="heart" size={17} class="like-ic" />
                   <span>点赞</span>
                   <span class="like-n num" data-like-count>{fmtInt(likes)}</span>
@@ -553,9 +553,22 @@ const claimable = s.owner_user_id == null;
   @media (min-width: 1024px) {
     .detail-grid { grid-template-columns: minmax(0, 1fr) 21rem; align-items: start; gap: 1.5rem; margin-top: 1.5rem; }
     .detail-main { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
-    .detail-side { position: sticky; top: calc(var(--header-h) + 1.25rem); }
-    /* 认领面板展开后侧栏会高于视口，取消吸顶以免底部内容够不着 */
-    .detail-side:has(:global([data-owner-claim][data-open])) { position: static; }
+    /*
+     * 吸顶侧栏：高于视口时（如认领面板展开）在吸顶区域内滚动，不再切回 static——那样会把整栏连同刚展开的面板跳回页顶。
+     * 0.25rem 内边距 + 等量负外边距：给模块阴影和焦点环留出不被 overflow 裁掉的边，内容位置不变。
+     * 滚动到头后滚轮继续传递给页面（不设 overscroll-behavior: contain）。
+     */
+    .detail-side {
+      position: sticky;
+      top: calc(var(--header-h) + 1rem);
+      max-height: calc(100dvh - var(--header-h) - 2rem);
+      margin: -0.25rem;
+      padding: 0.25rem;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--line-2) transparent;
+    }
+    .detail-side > * { flex-shrink: 0; }
   }
   .detail-side { display: flex; flex-direction: column; gap: 1rem; }
   @media (min-width: 1024px) { .detail-side { gap: 1.25rem; } }

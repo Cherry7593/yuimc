@@ -15,7 +15,7 @@ const RANGE_LABEL: Record<RangeKey, string> = { '24h': '24 小时', '7d': '7 天
 /** Extra pointer reach (px) on top of one probe period, so a lone sample can still be picked. */
 const POINTER_SLACK_PX = 6;
 
-export function initChart() {
+export function initChart(signal: AbortSignal) {
   const root = document.querySelector<HTMLElement>('[data-chart]');
   const raw = root?.querySelector<HTMLScriptElement>('[data-chart-data]');
   if (!root || !raw) return;
@@ -31,18 +31,27 @@ export function initChart() {
   const line = root.querySelector<HTMLElement>('[data-cursor-line]')!;
   const dot = root.querySelector<HTMLElement>('[data-cursor-dot]')!;
   const tip = root.querySelector<HTMLElement>('[data-plot-tip]')!;
+  const time = tip.querySelector('time')!;
+  const online = tip.querySelector<HTMLElement>('[data-tip-online]')!;
+  const latency = tip.querySelector<HTMLElement>('[data-tip-latency]')!;
+  const offline = tip.querySelector<HTMLElement>('[data-tip-offline]')!;
+  const playerValue = online.querySelector('b')!;
+  const latencyValue = latency.querySelector('b')!;
   const empty = root.querySelector<HTMLElement>('[data-chart-empty]');
   const emptyCount = root.querySelector<HTMLElement>('[data-chart-empty-count]');
   const buttons = [...root.querySelectorAll<HTMLButtonElement>('button[data-range]')];
 
   let range: RangeKey = (root.dataset.range as RangeKey) || '24h';
-  let pts: Pt[] = [];
-  let from = 0;
-  let to = 1;
-  let yMax = 1;
+  let pts = unpack(payload.data[range].pts);
+  let from = Number(inner.dataset.from);
+  let to = Number(inner.dataset.to);
+  let yMax = Number(inner.dataset.yMax);
+  let frame: number | null = null;
+  let clientX = 0;
   let idx = -1;
 
   const render = (r: RangeKey) => {
+    hide();
     range = r;
     root.dataset.range = r;
     const d = payload.data[r];
@@ -64,11 +73,11 @@ export function initChart() {
     if (!enough) return;
 
     const out = renderPlot(pts, r, payload.now);
+    inner.dataset.switched = '';
     inner.innerHTML = out.html; // numbers + formatted dates only, built by renderPlot
     from = out.from;
     to = out.to;
     yMax = out.yMax;
-    hide();
   };
 
   const players = (p: Pt) => `${fmtInt(p.p)}${isNum(p.max) ? ` / ${fmtInt(p.max)}` : ''}`;
@@ -79,71 +88,82 @@ export function initChart() {
     return `${when}，在线 ${players(p)} 人${lat}`;
   };
 
-  const show = (i: number) => {
+  let bounds: DOMRect | undefined;
+  const rect = () => bounds ??= plot.getBoundingClientRect();
+  const invalidate = () => { bounds = undefined; };
+  const show = (i: number, box = rect()) => {
     const p = pts[i];
     if (!p) return;
+    const f = Math.max(0, Math.min(1, (p.t - from) / (to - from)));
+    const x = f * box.width;
+    const y = (p.on && isNum(p.p) ? yPercent(p.p, yMax) / 100 : 1) * box.height;
+    line.style.transform = `translate3d(${x}px,0,0)`;
+    dot.style.transform = `translate3d(${x}px,${y}px,0)`;
+    tip.style.transform = f > 0.55 ? `translateX(calc(${x - 12}px - 100%))` : `translateX(${x + 12}px)`;
+    if (i === idx) return;
     idx = i;
-    const x = Math.max(0, Math.min(100, ((p.t - from) / (to - from)) * 100));
-    const y = p.on && isNum(p.p) ? yPercent(p.p, yMax) : 100;
-    line.style.left = `${x}%`;
-    dot.style.left = `${x}%`;
-    dot.style.top = `${y}%`;
     dot.classList.toggle('is-off', !p.on);
-
-    tip.replaceChildren();
-    const time = document.createElement('time');
     time.dateTime = new Date(p.t).toISOString();
     time.textContent = `${fmtDateTime(p.t)} ${TZ_LABEL}`;
-    tip.append(time);
-    const row = (label: string, value: string, cls?: string) => {
-      const div = document.createElement('div');
-      div.append(`${label} `);
-      const b = document.createElement('b');
-      b.textContent = value;
-      if (cls) b.className = cls;
-      div.append(b);
-      tip.append(div);
-    };
+    online.hidden = latency.hidden = !p.on;
+    offline.hidden = p.on;
     if (p.on) {
-      row('在线', players(p));
-      row('延迟', isNum(p.ms) ? `${fmtInt(p.ms)} ms` : '—');
-    } else {
-      row('状态', '离线', 'is-off');
+      playerValue.textContent = players(p);
+      latencyValue.textContent = isNum(p.ms) ? `${fmtInt(p.ms)} ms` : '—';
     }
     tip.hidden = false;
-    // keep the tooltip inside the plot: anchor left of the cursor past the midpoint
-    const right = x > 55;
-    tip.style.left = right ? '' : `calc(${x}% + 12px)`;
-    tip.style.right = right ? `calc(${100 - x}% + 12px)` : '';
     plot.classList.add('is-active');
   };
 
+  function cancelFrame() {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+  }
+
   function hide() {
+    cancelFrame();
     idx = -1;
     tip.hidden = true;
     plot.classList.remove('is-active');
   }
 
-  const fromPointer = (e: PointerEvent) => {
-    const rect = plot.getBoundingClientRect();
-    if (!rect.width) return;
-    const f = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  const updatePointer = () => {
+    frame = null;
+    const box = rect();
+    if (!box.width) return;
+    const f = Math.max(0, Math.min(1, (clientX - box.left) / box.width));
     // Only a sample within one probe period (plus a few px) of the pointer counts: blank stretches show nothing.
-    const tol = STEP + (POINTER_SLACK_PX / rect.width) * (to - from);
+    const tol = STEP + (POINTER_SLACK_PX / box.width) * (to - from);
     const i = hitTest(pts, from + f * (to - from), tol);
     if (i < 0) hide();
-    else if (i !== idx) show(i);
+    else if (i !== idx) show(i, box);
+  };
+  const fromPointer = (e: PointerEvent) => {
+    clientX = e.clientX;
+    if (frame === null) frame = requestAnimationFrame(updatePointer);
   };
 
-  plot.addEventListener('pointermove', fromPointer);
-  plot.addEventListener('pointerdown', fromPointer);
+  window.addEventListener('scroll', invalidate, { signal, passive: true, capture: true });
+  plot.addEventListener('pointerenter', invalidate, { signal });
+  const resize = new ResizeObserver(() => {
+    invalidate();
+    if (idx >= 0) show(idx);
+  });
+  resize.observe(plot);
+  signal.addEventListener('abort', () => {
+    resize.disconnect();
+    cancelFrame();
+  }, { once: true });
+  plot.addEventListener('pointermove', fromPointer, { signal, passive: true });
+  plot.addEventListener('pointerdown', fromPointer, { signal, passive: true });
   plot.addEventListener('pointerleave', (e) => {
     if (e.pointerType === 'mouse' && document.activeElement !== plot) hide();
-  });
+  }, { signal });
+  plot.addEventListener('pointercancel', hide, { signal });
   plot.addEventListener('focus', () => {
-    if (idx < 0 && pts.length) show(pts.length - 1);
-  });
-  plot.addEventListener('blur', hide);
+    if (frame === null && idx < 0 && pts.length) show(pts.length - 1);
+  }, { signal });
+  plot.addEventListener('blur', hide, { signal });
   plot.addEventListener('keydown', (e) => {
     if (!pts.length) return;
     let next = idx < 0 ? pts.length - 1 : idx;
@@ -157,13 +177,14 @@ export function initChart() {
       return;
     } else return;
     e.preventDefault();
+    cancelFrame();
     show(next);
     announce(describe(pts[next]!));
-  });
+  }, { signal });
   // tap outside closes a touch tooltip
   document.addEventListener('pointerdown', (e) => {
-    if (idx >= 0 && !plot.contains(e.target as Node)) hide();
-  });
+    if ((idx >= 0 || frame !== null) && !plot.contains(e.target as Node)) hide();
+  }, { signal });
 
   buttons.forEach((b) =>
     b.addEventListener('click', () => {
@@ -171,8 +192,6 @@ export function initChart() {
       if (r === range) return;
       render(r);
       announce(`已切换到${RANGE_LABEL[r]}视图`);
-    }),
+    }, { signal }),
   );
-
-  render(range);
 }

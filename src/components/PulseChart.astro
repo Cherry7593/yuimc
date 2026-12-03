@@ -79,12 +79,17 @@ const live = isLive(reading.health);
         aria-describedby="chart-legend"
         hidden={!enough}
       >
-        <div class="plot-inner" data-plot-inner set:html={plot.html} />
+        <div class="plot-inner" data-plot-inner data-from={plot.from} data-to={plot.to} data-y-max={plot.yMax} set:html={plot.html} />
         <div class="plot-cursor" aria-hidden="true" data-plot-cursor>
           <span class="plot-cursor-line" data-cursor-line></span>
           <span class="plot-cursor-dot" data-cursor-dot></span>
         </div>
-        <div class="plot-tip" data-plot-tip hidden></div>
+        <div class="plot-tip" data-plot-tip hidden>
+          <time></time>
+          <div data-tip-online>在线 <b></b></div>
+          <div data-tip-latency>延迟 <b></b></div>
+          <div data-tip-offline hidden>状态 <b class="is-off">离线</b></div>
+        </div>
       </div>
 
       <div class="chart-empty" data-chart-empty hidden={enough}>
@@ -125,11 +130,19 @@ const live = isLive(reading.health);
 </section>
 
 <script>
+  import { onPage } from './page.client';
   import { initChart } from './chart.client.ts';
-  initChart();
+  onPage(initChart);
 </script>
 
 <style>
+  .plot-cursor-line, .plot-cursor-dot, .plot-tip { left: 0; }
+  .plot-cursor-dot { top: 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    .plot-inner[data-switched] :global(.plot-svg) { animation: range-change 160ms ease-out; }
+  }
+  @keyframes range-change { from { opacity: 0.55; } }
+
   .range {
     display: inline-flex;
     gap: 2px;

@@ -43,13 +43,13 @@ const uptime = toRatio(s.uptime_7d);
 ---
 
 <article
-  class="srv-card enter"
+  class:list={['srv-card', { enter: !hidden && index < 5 }]}
   data-server-card
   data-slug={s.slug}
   data-health={h}
   data-featured={featured ? 'true' : 'false'}
   data-facet={JSON.stringify(facet)}
-  style={`--enter-i:${Math.min(index, 8)}`}
+  style={!hidden && index < 5 ? `--enter-i:${index}` : undefined}
   hidden={hidden}
 >
   <ServerIcon name={s.name} slug={s.slug} icon={s.last_icon_data_url} size={64} eager={eager} class="srv-ico" />
@@ -143,6 +143,8 @@ const uptime = toRatio(s.uptime_7d);
 <style>
   .srv-card {
     position: relative;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 156px;
     display: grid;
     grid-template-columns: 3rem minmax(0, 1fr);
     gap: 0.75rem 0.85rem;
@@ -154,6 +156,8 @@ const uptime = toRatio(s.uptime_7d);
     box-shadow: var(--shadow-sm);
     transition: border-color 200ms, box-shadow 240ms var(--ease-out), transform 240ms var(--ease-out);
   }
+  /* History scroll restoration must measure real card heights, not the offscreen estimates. */
+  :global(html.restoring) .srv-card { content-visibility: visible; }
   /* narrow: icon + headline on the first row, everything else full width below */
   .srv-card :global(.srv-ico) { grid-column: 1; grid-row: 1; width: 3rem; height: 3rem; align-self: center; }
   .srv-main { display: contents; }

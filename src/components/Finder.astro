@@ -2,9 +2,9 @@
 /**
  * Discover layout: toolbar (search · sort · result count) + filter sidebar + results slot.
  * One real GET form wraps all of it: works without JS (apply button shown only then); with JS,
- * finder.client.ts filters live and keeps the URL in sync via replaceState.
+ * finder.client.ts filters live and keeps the URL in sync via replaceState (wired per page via onPage).
  * Desktop (≥1024px): sticky sidebar on the left. Smaller: the sidebar collapses behind the
- * 「筛选」toggle, the region switch stays visible.
+ * 「筛选」toggle (grid-row 0fr ↔ 1fr, reversible mid-way), the region switch stays visible.
  * Hooks: form[data-finder][data-ready] (set once finder.client.ts is wired), input[data-search] (label 搜索服务器), [data-search-clear],
  *        radio[name=region|edition|auth], checkbox[name=tag], select[name=ver|sort],
  *        [data-finder-toggle], [data-filter-reset], [data-result-count], [data-active-count].
@@ -87,7 +87,7 @@ const filtered = isFiltered(state);
 
     <fieldset class="fgroup is-region">
       <legend class="fgroup-label">地区</legend>
-      <div class="seg fseg" data-region-seg>
+      <div class="seg fseg" data-region-seg style={`--n:${REGIONS.length}`}>
         {
           REGIONS.map((r) => (
             <label>
@@ -103,58 +103,60 @@ const filtered = isFiltered(state);
     </fieldset>
 
     <div class="filters-more" id="finder-panel" data-finder-more>
-      <fieldset class="fgroup">
-        <legend class="fgroup-label">玩法标签</legend>
-        <div class="chip-list">
-          {
-            TAG_CHIPS.map((c) => (
-              <label class="chip">
-                <input type="checkbox" name="tag" value={c.id} checked={state.tags.includes(c.id)} />
-                <span>{c.id}</span>
-              </label>
-            ))
-          }
-        </div>
-      </fieldset>
-
-      <div class="fgroup">
-        <label class="fgroup-label" for="finder-ver">游戏版本</label>
-        <select id="finder-ver" name="ver" class="select" data-filter="ver">
-          <option value="">全部版本</option>
-          {versions.map((v) => <option value={v} selected={state.ver === v}>{v}</option>)}
-          {state.ver && !versions.includes(state.ver) && <option value={state.ver} selected>{state.ver}</option>}
-        </select>
-        {
-          versions.length > 0 && (
-            <div class="ver-quick" data-finder-js>
-              {versions.slice(0, 4).map((v) => (
-                <button type="button" class="ver-pill num" data-ver-quick={v} aria-pressed={state.ver === v ? 'true' : 'false'}>
-                  {v}
-                </button>
-              ))}
-            </div>
-          )
-        }
-      </div>
-
-      {([
-        { name: 'edition', label: '端类型', options: EDITIONS },
-        { name: 'auth', label: '验证方式', options: AUTHS },
-      ] as const).map(({ name, label, options }) => (
+      <div class="filters-more-inner">
         <fieldset class="fgroup">
-          <legend class="fgroup-label">{label}</legend>
-          <div class="opt-list">
-            {options.map((o) => (
-              <label class="opt">
-                <input type="radio" name={name} value={o.value} checked={state[name] === o.value} />
-                <span>{o.label}</span>
-              </label>
-            ))}
+          <legend class="fgroup-label">玩法标签</legend>
+          <div class="chip-list">
+            {
+              TAG_CHIPS.map((c) => (
+                <label class="chip">
+                  <input type="checkbox" name="tag" value={c.id} checked={state.tags.includes(c.id)} />
+                  <span>{c.id}</span>
+                </label>
+              ))
+            }
           </div>
         </fieldset>
-      ))}
 
-      <button type="submit" class="btn btn-primary btn-block finder-apply">应用筛选</button>
+        <div class="fgroup">
+          <label class="fgroup-label" for="finder-ver">游戏版本</label>
+          <select id="finder-ver" name="ver" class="select" data-filter="ver">
+            <option value="">全部版本</option>
+            {versions.map((v) => <option value={v} selected={state.ver === v}>{v}</option>)}
+            {state.ver && !versions.includes(state.ver) && <option value={state.ver} selected>{state.ver}</option>}
+          </select>
+          {
+            versions.length > 0 && (
+              <div class="ver-quick" data-finder-js>
+                {versions.slice(0, 4).map((v) => (
+                  <button type="button" class="ver-pill num" data-ver-quick={v} aria-pressed={state.ver === v ? 'true' : 'false'}>
+                    {v}
+                  </button>
+                ))}
+              </div>
+            )
+          }
+        </div>
+
+        {([
+          { name: 'edition', label: '端类型', options: EDITIONS },
+          { name: 'auth', label: '验证方式', options: AUTHS },
+        ] as const).map(({ name, label, options }) => (
+          <fieldset class="fgroup">
+            <legend class="fgroup-label">{label}</legend>
+            <div class="opt-list">
+              {options.map((o) => (
+                <label class="opt">
+                  <input type="radio" name={name} value={o.value} checked={state[name] === o.value} />
+                  <span>{o.label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+
+        <button type="submit" class="btn btn-primary btn-block finder-apply">应用筛选</button>
+      </div>
     </div>
     {state.locale && <input type="hidden" name="locale" value={state.locale} data-locale />}
   </aside>
@@ -164,18 +166,10 @@ const filtered = isFiltered(state);
   </div>
 </form>
 
-{/* The mobile 「筛选」 toggle is wired inline so it works even if the finder bundle fails to load. */}
-<script is:inline>
-  (function () {
-    var form = document.querySelector('[data-finder]');
-    var btn = form && form.querySelector('[data-finder-toggle]');
-    if (!btn) return;
-    btn.addEventListener('click', function () {
-      var open = !form.classList.contains('is-open');
-      form.classList.toggle('is-open', open);
-      btn.setAttribute('aria-expanded', String(open));
-    });
-  })();
+<script>
+  import { onPage } from './page.client';
+  import { initFinder } from './finder.client.ts';
+  onPage(initFinder);
 </script>
 
 <style>
@@ -273,7 +267,7 @@ const filtered = isFiltered(state);
 
   .toolbar-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; min-height: 1.5rem; }
   .finder-count { margin-right: auto; font-size: 0.85rem; color: var(--fg-3); }
-  .finder-count b { color: var(--fg); font-weight: 700; }
+  .finder-count b { display: inline-block; color: var(--fg); font-weight: 700; } /* inline-block: the count tick can translate */
   .finder-of { color: var(--fg-3); }
   .finder-reset-inline,
   .filters-reset { font-size: 0.8rem; font-weight: 600; color: var(--brand-fg); border-radius: 4px; }
@@ -302,7 +296,7 @@ const filtered = isFiltered(state);
   }
   .filters-title { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.95rem; font-weight: 700; }
   .filters-title :global(svg) { color: var(--fg-3); }
-  .filters-more { display: flex; flex-direction: column; }
+  .filters-more-inner { display: flex; flex-direction: column; }
 
   .fgroup { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; margin: 0; padding: 0.85rem 1.1rem; border: 0; border-top: 1px solid var(--line-soft); }
   .fgroup.is-region { border-top: 0; }
@@ -325,6 +319,30 @@ const filtered = isFiltered(state);
   .fseg span { justify-content: center; width: 100%; padding-inline: 0.5rem; }
   .fseg small { font-size: 0.68rem; color: var(--fg-3); font-weight: 500; }
   .fseg input:checked + span small { color: var(--brand-fg); }
+  /* Region switch: one thumb slides under the checked option (equal-width options, --n of them).
+     Without :has() the per-option highlight from global .seg stays. */
+  @supports selector(:has(*)) {
+    .fseg { position: relative; isolation: isolate; }
+    .fseg::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      inset-block: 3px;
+      left: 3px;
+      width: calc((100% - 6px - (var(--n, 2) - 1) * 2px) / var(--n, 2));
+      border-radius: 9px;
+      background: var(--surface);
+      box-shadow: var(--shadow-sm), 0 0 0 1px var(--line);
+      transform: translateX(calc(var(--i, 0) * (100% + 2px)));
+      transition: transform 280ms var(--ease-out);
+    }
+    :global(:root[data-theme='dark']) .fseg::before { background: var(--surface-2); }
+    .fseg:has(> label:nth-child(2) > input:checked) { --i: 1; }
+    .fseg:has(> label:nth-child(3) > input:checked) { --i: 2; }
+    .fseg:has(> label:nth-child(4) > input:checked) { --i: 3; }
+    :global(:root) .fseg input:checked + span { background: transparent; box-shadow: none; }
+  }
+  @media (forced-colors: active) { .fseg::before { display: none; } }
 
   .chip-list { display: flex; flex-wrap: wrap; gap: 0.4rem; }
   .chip-list :global(.chip span) { min-height: 2rem; padding-inline: 0.75rem; font-size: 0.8rem; }
@@ -377,13 +395,17 @@ const filtered = isFiltered(state);
   .opt input:checked + span::before { border-color: var(--brand-fg); box-shadow: inset 0 0 0 3px var(--field), inset 0 0 0 8px var(--brand-fg); }
   .opt input:focus-visible + span { outline: 2px solid var(--brand-fg); outline-offset: 1px; }
 
-  .filters-more > .btn { margin: 0 1.1rem 1.1rem; width: auto; }
+  .filters-more-inner > .btn { margin: 0 1.1rem 1.1rem; width: auto; }
   /* Controls that only work once finder.client.ts has attached (form[data-ready]). Until then —
      or if the bundle never loads — the native GET form and its 「应用筛选」 button keep working.
      The quick-version row keeps its space (visibility) so the sidebar does not jump. */
+  .discover:not([data-ready]) .finder-toggle,
   .discover:not([data-ready]) .finder-clear { display: none !important; }
   .discover:not([data-ready]) [data-finder-js] { visibility: hidden; }
   .discover[data-ready] .finder-apply { display: none; }
+  /* Once the user filters, finder.client.ts animates shown cards itself; stop the page-load
+     .enter animation from replaying (with stale index delays) whenever a card is un-hidden. */
+  .discover[data-live] .results :global([data-server-card]) { animation: none; }
 
   /* small screens with JS: everything but the region switch folds behind 「筛选」 */
   @media (max-width: 1023px) {
@@ -391,9 +413,22 @@ const filtered = isFiltered(state);
     .fgroup.is-region { padding: 0.5rem; }
     .fgroup.is-region > .fgroup-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .fseg { border: 0; background: var(--bg-soft); }
-    :global(html.js) .discover:not(.is-open) .filters-more { display: none; }
-    .filters-more { border-top: 1px solid var(--line-soft); }
-    .filters-more .fgroup:first-child { border-top: 0; }
+    /* Panel folds with grid rows 0fr ↔ 1fr: a CSS transition, so a second tap mid-way reverses it
+       from where it is. visibility keeps the closed panel out of tab order / a11y tree and flips
+       only after the close finishes. Its top divider is the first group's border (clipped when shut). */
+    .discover[data-ready] .filters-more {
+      display: grid;
+      grid-template-rows: 0fr;
+      visibility: hidden;
+      transition: grid-template-rows 180ms var(--ease-out), visibility 0s linear 180ms;
+    }
+    .discover[data-ready].is-open .filters-more {
+      grid-template-rows: 1fr;
+      visibility: visible;
+      transition: grid-template-rows 200ms var(--ease-out), visibility 0s;
+    }
+    .discover[data-ready] .filters-more-inner { min-height: 0; overflow: hidden; opacity: 0; transition: opacity 160ms; }
+    .discover[data-ready].is-open .filters-more-inner { opacity: 1; transition: opacity 160ms; }
     .opt-list { flex-direction: row; flex-wrap: wrap; gap: 0.35rem; }
     .opt span { min-height: 2rem; padding: 0 0.75rem 0 0.55rem; border: 1px solid var(--line); border-radius: var(--r-pill); }
     .opt input:checked + span { border-color: var(--brand-line); }

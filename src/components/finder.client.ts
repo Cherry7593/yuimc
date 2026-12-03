@@ -1,170 +1,119 @@
-/**
- * Live filtering for the home list. Same pure functions as the SSR first paint (filters.ts),
- * so a reload of the synced URL renders exactly what the user saw.
- * Keyboard: "/" focuses search (outside text fields), Esc clears it (then blurs).
- * Controls are read through form.elements, so a filter can be a <select> or a radio group.
- */
-import { DEFAULT_STATE, activeFilterCount, compareFacets, isFiltered, facetMatcher, stateToQuery, type Auth, type Edition, type Facet, type FilterState, type SortKey } from './filters.ts';
+import { DEFAULT_STATE, activeFilterCount, compareFacets, facetMatcher, isFiltered, parseState, stateToQuery, type Facet, type FilterState } from './filters.ts';
 
-export function initFinder() {
+/** Enhance the SSR GET form; keep its URL, controls and result count in sync after a swap. */
+export function initFinder(signal: AbortSignal) {
   const form = document.querySelector<HTMLFormElement>('[data-finder]');
-  const grid = document.querySelector<HTMLElement>('[data-server-grid]');
   if (!form) return;
-
-  const search = form.querySelector<HTMLInputElement>('[data-search]')!;
-  const clear = form.querySelector<HTMLButtonElement>('[data-search-clear]');
-  const badge = form.querySelector<HTMLElement>('[data-active-count]');
-  const resets = [...document.querySelectorAll<HTMLElement>('[data-filter-reset]')];
-  const shownEl = document.querySelector<HTMLElement>('[data-count-shown]');
-  const empty = document.querySelector<HTMLElement>('[data-filter-empty]');
-  const locale = form.querySelector<HTMLInputElement>('[data-locale]');
-  const verQuick = [...form.querySelectorAll<HTMLButtonElement>('[data-ver-quick]')];
-
-  const cards = [...(grid?.querySelectorAll<HTMLElement>('[data-server-card]') ?? [])].map((el) => {
-    let facet: Facet | null = null;
-    try {
-      facet = JSON.parse(el.dataset.facet ?? 'null') as Facet;
-    } catch {
-      facet = null;
-    }
-    return { el, facet };
-  });
-
-  /** <select> or radio group value ("" when nothing is checked). */
-  const field = (name: string): string => {
-    const el = form.elements.namedItem(name);
-    if (!el) return '';
-    return (el as HTMLSelectElement | RadioNodeList).value ?? '';
-  };
-  const setField = (name: string, value: string) => {
-    const el = form.elements.namedItem(name);
-    if (el) (el as HTMLSelectElement | RadioNodeList).value = value;
-  };
-
-  const read = (): FilterState => ({
-    q: search.value.slice(0, 80),
-    region: field('region') === 'global' ? 'global' : DEFAULT_STATE.region,
-    tags: [...form.querySelectorAll<HTMLInputElement>('input[name="tag"]:checked')].map((i) => i.value),
-    ver: field('ver'),
-    edition: field('edition') as Edition,
-    auth: field('auth') as Auth,
-    sort: (field('sort') || DEFAULT_STATE.sort) as SortKey,
-    locale: locale?.value ?? '',
-  });
-
+  const on = { signal };
+  const get = <T extends HTMLElement>(selector: string) => form.querySelector<T>(selector);
+  const grid = get('[data-server-grid]');
+  const search = get<HTMLInputElement>('[data-search]')!;
+  const clear = get('[data-search-clear]');
+  const badge = get('[data-active-count]');
+  const shownEl = get('[data-count-shown]');
+  const empty = get('[data-filter-empty]');
+  const toggle = get<HTMLButtonElement>('[data-finder-toggle]');
+  const panel = get('[data-finder-more]');
+  const tags = [...form.querySelectorAll<HTMLInputElement>('input[name="tag"]')];
+  const resets = [...form.querySelectorAll<HTMLElement>('[data-filter-reset], [data-filter-empty-reset]')];
+  const quick = [...form.querySelectorAll<HTMLButtonElement>('[data-ver-quick]')];
+  const cards = [...(grid?.querySelectorAll<HTMLElement>('[data-server-card]') ?? [])].map(el => ({ el, facet: JSON.parse(el.dataset.facet!) as Facet }));
+  const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | RadioNodeList | null;
+  const value = (name: string) => field(name)?.value ?? '';
   const write = (s: FilterState) => {
     search.value = s.q;
-    setField('region', s.region);
-    form.querySelectorAll<HTMLInputElement>('input[name="tag"]').forEach((i) => (i.checked = s.tags.includes(i.value)));
-    for (const k of ['ver', 'edition', 'auth', 'sort'] as const) setField(k, s[k]);
-    if (locale) locale.value = s.locale;
+    for (const k of ['region', 'ver', 'edition', 'auth', 'sort', 'locale'] as const) {
+      const control = field(k);
+      if (control) control.value = s[k];
+    }
+    tags.forEach(el => { el.checked = s.tags.includes(el.value); });
   };
+  const read = (): FilterState => ({
+    q: search.value.slice(0, 80), region: value('region') === 'global' ? 'global' : 'cn',
+    tags: tags.filter(el => el.checked).map(el => el.value), ver: value('ver'), locale: value('locale'),
+    edition: value('edition') as FilterState['edition'], auth: value('auth') as FilterState['auth'],
+    sort: (value('sort') || DEFAULT_STATE.sort) as FilterState['sort'],
+  });
 
-  let lastSort: SortKey | undefined;
-  let lastOrder = cards.map((c) => c.facet?.slug).join('|');
-  const apply = () => {
+  let lastSort = read().sort; // SSR already sorted this grid
+  let feedback: Animation | undefined;
+  let timer = 0;
+  const apply = (animate = true) => {
     const s = read();
     const matches = facetMatcher(s);
     let shown = 0;
-    for (const c of cards) {
-      const ok = c.facet ? matches(c.facet) : true;
-      c.el.hidden = !ok;
-      if (ok) shown++;
+    let changed = false;
+    for (const { el, facet } of cards) {
+      const visible = matches(facet);
+      if (el.hidden === visible) { el.hidden = !visible; changed = true; }
+      if (visible) shown++;
     }
-    if (grid && s.sort !== lastSort) {
-      lastSort = s.sort;
+    if (grid && lastSort !== s.sort) {
       const cmp = compareFacets(s.sort);
-      const sorted = cards.filter(c => c.facet).sort((a, b) => cmp(a.facet!, b.facet!));
-      const order = sorted.map(c => c.facet!.slug).join('|');
-      if (order !== lastOrder) {
-        lastOrder = order;
-        grid.append(...sorted.map(c => c.el));
-      }
+      const batch = document.createDocumentFragment();
+      for (const { el } of [...cards].sort((a, b) => cmp(a.facet, b.facet))) batch.append(el);
+      grid.append(batch);
+      lastSort = s.sort;
+      changed = true;
     }
-
+    if (animate) form.dataset.live = '';
+    if (animate && changed && grid && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      feedback?.cancel();
+      feedback = grid.animate([{ opacity: 0.84 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' });
+    }
     if (shownEl) shownEl.textContent = String(shown);
     if (empty) empty.hidden = shown > 0 || cards.length === 0;
-    resets.forEach((r) => (r.hidden = !isFiltered(s)));
+    resets.forEach(el => { if (el.hasAttribute('data-filter-reset')) el.hidden = !isFiltered(s); });
     if (clear) clear.hidden = !s.q;
-    verQuick.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.verQuick === s.ver)));
-    const active = activeFilterCount(s);
-    if (badge) {
-      badge.hidden = active === 0;
-      badge.textContent = String(active);
-    }
+    quick.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.verQuick === s.ver)));
+    if (badge) { const active = activeFilterCount(s); badge.hidden = !active; badge.textContent = String(active); }
     const query = stateToQuery(s);
-    const robots = document.head.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    const robots = document.head.querySelector('meta[name="robots"]');
     if (query && !robots) {
-      const tag = document.createElement('meta');
-      tag.name = 'robots'; tag.content = 'noindex, follow';
-      document.head.append(tag);
+      const tag = document.createElement('meta'); tag.name = 'robots'; tag.content = 'noindex, follow'; document.head.append(tag);
     } else if (!query) robots?.remove();
-    const url = `${location.pathname}${query}${location.hash}`;
-    if (url !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, '', url);
+    if (query !== location.search) history.replaceState(history.state, '', `${location.pathname}${query}${location.hash}`);
   };
-
-  let t = 0;
-  search.addEventListener('input', () => {
-    window.clearTimeout(t);
-    t = window.setTimeout(apply, 90);
-  });
-  form.addEventListener('change', (e) => {
-    if (e.target !== search) apply();
-  });
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    apply();
-  });
-
-  verQuick.forEach((b) =>
-    b.addEventListener('click', () => {
-      const v = b.dataset.verQuick ?? '';
-      setField('ver', field('ver') === v ? '' : v);
-      apply();
-    }),
-  );
-
-  clear?.addEventListener('click', () => {
-    search.value = '';
-    apply();
-    search.focus();
-  });
-  search.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (search.value) {
-      e.preventDefault();
-      search.value = '';
-      apply();
-    } else {
-      search.blur();
+  const setOpen = (open: boolean) => {
+    form.classList.toggle('is-open', open);
+    toggle?.setAttribute('aria-expanded', String(open));
+  };
+  const togglePanel = () => {
+    const open = !form.classList.contains('is-open');
+    setOpen(open);
+    history.replaceState({ ...history.state, finderOpen: open }, '');
+  };
+  setOpen(history.state?.finderOpen === true);
+  toggle?.addEventListener('click', togglePanel, on);
+  panel?.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && form.classList.contains('is-open') && toggle?.getClientRects().length) {
+      e.preventDefault(); togglePanel(); toggle.focus();
     }
-  });
-
-  const doReset = (e: Event) => {
-    e.preventDefault();
-    write(DEFAULT_STATE);
-    apply();
-    search.focus({ preventScroll: true });
-  };
-  resets.forEach((el) => el.addEventListener('click', doReset));
-  document.querySelectorAll<HTMLElement>('[data-filter-empty-reset]').forEach((el) => el.addEventListener('click', doReset));
-
-  // the mobile 「筛选」 toggle is wired by an inline script in Finder.astro
-
-  document.addEventListener('keydown', (e) => {
+  }, on);
+  search.addEventListener('input', () => { clearTimeout(timer); timer = window.setTimeout(apply, 90); }, on);
+  form.addEventListener('change', e => { if (e.target !== search) apply(); }, on);
+  form.addEventListener('submit', e => { e.preventDefault(); clearTimeout(timer); apply(); }, on);
+  quick.forEach(b => b.addEventListener('click', () => {
+    const ver = field('ver')!; ver.value = ver.value === b.dataset.verQuick ? '' : b.dataset.verQuick ?? ''; apply();
+  }, on));
+  const clearSearch = () => { clearTimeout(timer); search.value = ''; apply(); search.focus(); };
+  clear?.addEventListener('click', clearSearch, on);
+  search.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); if (search.value) clearSearch(); else search.blur(); }
+  }, on);
+  resets.forEach(el => el.addEventListener('click', e => {
+    e.preventDefault(); clearTimeout(timer); write(DEFAULT_STATE); apply(); search.focus({ preventScroll: true });
+  }, on));
+  document.addEventListener('keydown', e => {
     if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
     const el = e.target as HTMLElement | null;
-    if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
-    e.preventDefault();
-    search.focus();
-    search.select();
-  });
-
-  // Back/forward cache restores form controls; re-sync the view.
-  addEventListener('pageshow', (e) => {
-    if (e.persisted) apply();
-  });
-
-  // everything is wired: reveal JS-only controls and fold the mobile panel
+    if (el?.isContentEditable || el?.matches('input,textarea,select')) return;
+    e.preventDefault(); search.focus(); search.select();
+  }, on);
+  const restore = () => { write(parseState(new URLSearchParams(location.search))); setOpen(history.state?.finderOpen === true); apply(false); };
+  addEventListener('pageshow', e => { if (e.persisted) restore(); }, on);
+  addEventListener('popstate', () => { if (location.pathname === '/') restore(); }, on);
+  signal.addEventListener('abort', () => { clearTimeout(timer); feedback?.cancel(); }, { once: true });
+  restore();
   form.dataset.ready = '';
 }
