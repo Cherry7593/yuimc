@@ -1,8 +1,8 @@
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { migrateCommunity } from './community-schema.ts';
-import { LIVE_READING_SQL, liveSince } from './live-directory.ts';
+import { LIVE_READING_SQL, liveSince, stillLive } from './live-directory.ts';
 import type { ClaimPatch } from './validation.ts';
 import type { ClaimTarget } from './challenge.ts';
 import type { ProbeTarget, ProbeReading, Server, Status } from './model.ts';
@@ -60,6 +60,9 @@ export function db(): DatabaseSync {
     if (demo) guardDemo();
     if (demoName && !demo) throw Error('未标记的演示库；请使用 seed:demo-history 创建全新库');
     d.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
+    // Read tuning only: no durability or locking change.
+    d.exec('PRAGMA temp_store=MEMORY; PRAGMA cache_size=-16000;');
+    if (path !== ':memory:') d.exec('PRAGMA mmap_size=67108864;');
     d.exec('BEGIN IMMEDIATE');
     d.exec(schema);
     if (!d.prepare("SELECT 1 FROM pragma_table_info('servers') WHERE name='consecutive_failures'").get()) {
@@ -73,22 +76,63 @@ export function db(): DatabaseSync {
 }
 export function isDemoDatabase() { db(); return demo; }
 
+/** A snapshot serves only clocks in [filled-at now, now + SNAPSHOT_SKEW_MS]. */
+export const SNAPSHOT_SKEW_MS = 10_000;
+/** Monotonic wall-clock lifetime, independent of any caller-supplied `now`. */
+export const SNAPSHOT_TTL_MS = 15_000;
+/** SQLite's own write epoch: rows changed through this connection by any statement (even rolled back),
+ * commits by other connections or processes, and schema changes. */
+export const EPOCH_SQL = `total_changes() || ':' || (SELECT data_version FROM pragma_data_version)
+ || ':' || (SELECT schema_version FROM pragma_schema_version)`;
+export interface Snapshot<T> { readonly conn: DatabaseSync; readonly epoch: string; readonly now: number; readonly born: number; readonly value: T }
+const epochProbes = new WeakMap<DatabaseSync, StatementSync>();
+function currentEpoch(d: DatabaseSync) {
+  let probe = epochProbes.get(d);
+  if (!probe) epochProbes.set(d, probe = d.prepare(`SELECT ${EPOCH_SQL} AS epoch`));
+  return String(probe.get()?.epoch);
+}
+/** Cheap checks first; the epoch probe last. Never inside a transaction (uncommitted rows). */
+export function snapshotHit<T>(s: Snapshot<T> | undefined, d: DatabaseSync, now: number): s is Snapshot<T> {
+  if (!s || s.conn !== d || d.isTransaction || !(now >= s.now && now - s.now <= SNAPSHOT_SKEW_MS)) return false;
+  const age = performance.now() - s.born;
+  return age >= 0 && age <= SNAPSHOT_TTL_MS && currentEpoch(d) === s.epoch;
+}
+/** `epoch` must come from the same statement (or an earlier one) as `value`, never a later one. */
+export function snapshotOf<T>(d: DatabaseSync, epoch: unknown, now: number, value: T): Snapshot<T> | undefined {
+  return typeof epoch === 'string' && Number.isFinite(now) && !d.isTransaction
+    ? { conn: d, epoch, now, born: performance.now(), value } : undefined;
+}
+
 // Re-evaluate the observed-sample windows on read, even if polling stopped days ago.
 // No observations is unknown (NULL), not 100% or 0% uptime.
 const aggregates = `AVG(CASE WHEN sampled_at >= $day THEN online END)*100 AS fresh_day,
  AVG(online)*100 AS fresh_week, MAX(CASE WHEN sampled_at >= $day THEN players_online END) AS fresh_peak`;
-function selectServers(filter: string, bindings: Record<string, string | number>, now: number, order = 's.id'): Server[] {
-  const rows = db().prepare(`SELECT s.*, ${aggregates} FROM servers s
+function selectServers(filter: string, bindings: Record<string, string | number>, now: number, order = 's.id',
+  epoch?: { value?: unknown }): Server[] {
+  const rows = db().prepare(`SELECT s.*, ${aggregates}${epoch ? `, ${EPOCH_SQL} AS snapshot_epoch` : ''} FROM servers s
     LEFT JOIN server_samples p ON p.server_id=s.id AND p.sampled_at BETWEEN $week AND $now
     WHERE ${filter} GROUP BY s.id ORDER BY ${order}`).all({...bindings,day:now-DAY,week:now-7*DAY,now});
-  return rows.map(({ fresh_day, fresh_week, fresh_peak, ...s }) => ({...s,
+  if (epoch) epoch.value = rows[0]?.snapshot_epoch;
+  return rows.map(({ fresh_day, fresh_week, fresh_peak, snapshot_epoch: _, ...s }) => ({...s,
     tags: JSON.parse(String(s.tags)), last_motd_json: JSON.parse(String(s.last_motd_json)),
     uptime_24h:fresh_day, uptime_7d:fresh_week, peak_24h:fresh_peak,
   } as unknown as Server));
 }
 export function listServers(status: Status = 'approved', now = Date.now()): Server[] { return selectServers('s.status=$status',{status},now); }
+let liveSnapshot: Snapshot<Server[]> | undefined;
+/**
+ * Public live list. Reuses one read for up to SNAPSHOT_SKEW_MS of later clocks until any write: membership is
+ * re-cut exactly at `now`; 24h/7d aggregates may lag by at most that skew. Each call gets its own copies.
+ */
 export function listLiveServers(now: number): Server[] {
-  return selectServers(`s.status='approved' AND ${LIVE_READING_SQL}`, { liveSince: liveSince(now) }, now);
+  const d = db();
+  if (!snapshotHit(liveSnapshot, d, now)) {
+    const epoch: { value?: unknown } = {};
+    const rows = selectServers(`s.status='approved' AND ${LIVE_READING_SQL}`, { liveSince: liveSince(now) }, now, 's.id', epoch);
+    liveSnapshot = snapshotOf(d, epoch.value, now, rows);
+    if (!liveSnapshot) return rows;
+  }
+  return structuredClone(liveSnapshot.value.filter(s => stillLive(s, now)));
 }
 export function getServer(slug: string, now = Date.now()): Server | undefined { return selectServers('s.slug=$slug',{slug},now)[0]; }
 export function serverById(id: number): Server | undefined {
