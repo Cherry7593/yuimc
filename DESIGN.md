@@ -37,7 +37,7 @@ Modrinth 风格的 Minecraft 社区目录：**默认清爽浅色**（暖灰白�
 
 ## 页面布局
 
-- **顶栏**（sticky，60px，半透明模糊）：品牌标（`public/favicon.svg`，草绿圆角方块 + 脉冲线，favicon / 顶栏 / OG 图同源）+「发现服务器」「提交服务器」；右侧演示数据胶囊（仅 `DEMO_DATA_BANNER=true`）、主题切换、草绿「+ 提交服务器」。窄屏隐藏主导航与中文副名。
+- **顶栏**（sticky，60px，半透明模糊）：品牌标（唯喵圆形脉搏徽章，标签页与安装图标使用同系列圆角方徽章）+「发现服务器」「提交服务器」；右侧演示数据胶囊（仅 `DEMO_DATA_BANNER=true`）、主题切换、草绿「+ 提交服务器」。窄屏隐藏主导航与中文副名。
 - **首页**：紧凑 Hero（标题 + 在线服务器 / 在线玩家 / 最近探测），直接接搜索和列表；桌面「此刻最热」与简短投稿入口移至列表后。下面是 `Finder.astro` 的发现布局：桌面 `17rem` 左侧 sticky 筛选栏（地区、玩法标签、游戏版本 + 常用版本快捷、端类型、验证方式、重置全部筛选）+ 右侧工具条（搜索、排序、结果计数）与单列列表；`< 1024px` 时筛选栏折叠到「筛选」按钮后，地区切换常驻可见。
 - **服务器卡片**（`ServerCard.astro`，容器查询 `servers`）：宽度 ≥ 680px 时三段式横排——64px 像素图标 ｜ 名称 + 精选/验服主/端类型/版本标签、彩色 MOTD（最多两行）、简介与玩法标签 ｜ 状态点 + 大号在线人数 + 延迟/7 天在线率、24H 迷你折线、地址芯片 + 复制 + 详情箭头。窄时自然堆叠。没有 MOTD 时用简介补位，不显示空占位框。整卡可点（拉伸链接），复制按钮在其之上。
 - **详情页**：面包屑与 sticky 顶栏之间留足间距；概览大卡（图标、名称、徽章、MOTD、大号地址 + 复制、官网/QQ 群/KOOK 快捷按钮、4 个指标格）→ 24H/7D 走势图 + 服主介绍 ｜ sticky「加入须知」→ 同玩法推荐与 SpecRAM 互链。
@@ -74,5 +74,5 @@ URL：`/?q=&region=cn|global&tags=a,b&ver=&edition=&auth=&sort=&locale=`，默�
 
 - 命令与环境变量以 `package.json`、`.env.example` 为准，README 只写要点。
 - 改动探测目标策略（`probe/target.ts`）、轮询（`poller.ts`）或代理信任（`security.ts`）时，同步更新 README 的「探测目标范围」「配置」与本文「架构」。
-- 品牌图：`public/favicon.svg` 是唯一源；`public/brand/*.svg` 改动后重新渲染 `public/apple-touch-icon.png` 与 `public/og-cover.png`。
+- 品牌图：顶栏与页脚共用 `public/brand/logo-badge.png`；标签页、iOS 和安装图标分别由 `Base.astro` 与 `public/site.webmanifest` 声明。分享封面 `public/og-cover.png` 固定 1200×630。立绘和空状态插画用透明 WebP，保留衣物与高光，不提交高清原图。
 - 文档、示例与测试都不得包含真实密钥、生产域名或生产数据库路径以外的敏感信息。

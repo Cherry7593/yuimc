@@ -52,9 +52,7 @@ describe('public SEO topics', () => {
       assert(!xml.includes('/server/solo'));
     } finally { d.close(); }
   });
-  it('ships the YuiMC sharing cover in social card dimensions', () => {
-    const svg = readFileSync(new URL('../public/brand/og-cover.svg', import.meta.url), 'utf8');
-    assert.match(svg, />YuiMC</); assert.doesNotMatch(svg, /MinePulse/i);
+  it('ships the sharing cover in social card dimensions', () => {
     const png = readFileSync(new URL('../public/og-cover.png', import.meta.url));
     assert.equal(png.toString('ascii', 12, 16), 'IHDR');
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
