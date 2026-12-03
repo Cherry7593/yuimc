@@ -5,7 +5,7 @@
  * The site name is appended to the title unless it already contains it.
  */
 import '../styles/global.css';
-import { site } from '../config/site.ts';
+import { brandAssetVersion, site } from '../config/site.ts';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 
@@ -17,7 +17,7 @@ interface Props {
   /** Structured data blocks; each is serialised with <, >, & and line separators escaped. */
   jsonLd?: Record<string, unknown>[];
   ogType?: 'website' | 'article';
-  /** Absolute or root-relative image URL (default /og-cover.png). */
+  /** Absolute or root-relative image URL (default: the versioned /og-cover.png). */
   ogImage?: string;
   /** Override the canonical path (default: current path without query). */
   canonicalPath?: string;
@@ -37,7 +37,9 @@ const abs = (p: string) => {
 };
 const fullTitle = title.includes(site.name) ? title : `${title} · ${site.name} ${site.chineseName}`;
 const canonical = abs(canonicalPath ?? Astro.url.pathname);
-const image = abs(ogImage ?? '/og-cover.png');
+/** Brand files keep stable paths; the query busts browser, CDN and link-preview caches. */
+const brand = (path: string) => `${path}?v=${brandAssetVersion}`;
+const image = abs(ogImage ?? brand('/og-cover.png'));
 const imageAlt = `${site.name} ${site.chineseName} — Minecraft 服务器实时在线监测`;
 
 /** Safe inside <script type="application/ld+json">: no tag breakouts, no JS line terminators. */
@@ -77,12 +79,14 @@ const demo = env.DEMO_DATA_BANNER === 'true';
     <script is:inline>
       if (document.documentElement.getAttribute('data-theme') === 'dark') document.querySelector('meta[data-theme-color]').setAttribute('content', '#16181c');
     </script>
-    <link rel="icon" href="/favicon.png" sizes="48x48" type="image/png" />
-    <link rel="icon" href="/favicon-light.png" sizes="48x48" type="image/png" media="(prefers-color-scheme: light)" />
-    <link rel="icon" href="/favicon-dark.png" sizes="48x48" type="image/png" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" href="/favicon.svg" sizes="any" type="image/svg+xml" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/site.webmanifest" />
+    {/* legacy ICO first and sized 32x32 so SVG-capable browsers still prefer the themed vector declared last */}
+    <link rel="icon" href={brand('/favicon.ico')} sizes="32x32" />
+    <link rel="icon" href={brand('/favicon.png')} sizes="48x48" type="image/png" />
+    <link rel="icon" href={brand('/favicon-light.png')} sizes="48x48" type="image/png" media="(prefers-color-scheme: light)" />
+    <link rel="icon" href={brand('/favicon-dark.png')} sizes="48x48" type="image/png" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href={brand('/favicon.svg')} sizes="any" type="image/svg+xml" />
+    <link rel="apple-touch-icon" sizes="180x180" href={brand('/apple-touch-icon.png')} />
+    <link rel="manifest" href={brand('/site.webmanifest')} />
 
     <meta property="og:type" content={ogType} />
     <meta property="og:site_name" content={`${site.name} ${site.chineseName}`} />

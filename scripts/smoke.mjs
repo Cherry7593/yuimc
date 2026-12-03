@@ -487,7 +487,9 @@ async function seededDirectory(tmp) {
       assert(/<title>[^<]+<\/title>/.test(h), `${p} 缺 title`);
       assert(h.includes(`rel="canonical" href="${B.base}${p}"`), `${p} 缺 canonical`);
       assert(h.includes('property="og:title"') && h.includes('name="description"'), `${p} 缺 og/description`);
-      assert(h.includes(`property="og:image" content="${B.base}/og-cover.png"`) && h.includes(`name="twitter:image" content="${B.base}/og-cover.png"`), `${p} 应共用分享封面`);
+      const cover = h.match(/property="og:image" content="([^"]+)"/)?.[1] ?? '';
+      assert(cover.startsWith(`${B.base}/og-cover.png?v=`) && h.includes(`name="twitter:image" content="${cover}"`), `${p} 应共用带版本号的分享封面`);
+      assert(h.includes('rel="icon" href="/favicon.ico?v=') && h.includes('rel="manifest" href="/site.webmanifest?v='), `${p} 图标入口缺版本号`);
       assert(!/name="robots" content="noindex/.test(h), `${p} 不应 noindex`);
     }
   });

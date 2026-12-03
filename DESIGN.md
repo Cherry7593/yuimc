@@ -75,5 +75,6 @@ URL：`/?q=&region=cn|global&tags=a,b&ver=&edition=&auth=&sort=&locale=`，默�
 - 命令与环境变量以 `package.json`、`.env.example` 为准，README 只写要点。
 - 改动探测目标策略（`probe/target.ts`）、轮询（`poller.ts`）或代理信任（`security.ts`）时，同步更新 README 的「探测目标范围」「配置」与本文「架构」。
 - 品牌标「猫耳脉搏方块」由圆角方框、双峰脉搏线与右上在线点组成，不带人物或光晕。`src/assets/cat-pulse.svg` 是几何源图；`Logo.astro` 内联渲染，随站内主题切换：浅色用深炭线 `#1b201e` 和绿点 `#1e8e5a`，深色用浅白线 `#e9efec` 和绿点 `#34d388`。
-- 标签页图标随系统配色切换（白底 / 深炭底），优先使用矢量，48px PNG 兜底。iOS 与 PWA 安装图标使用不透明深炭底板，给系统圆角裁切留白。`Base.astro` 与 `public/site.webmanifest` 声明入口；改源图后运行 `node scripts/generate-brand-icons.mjs` 重新生成。分享封面 `public/og-cover.png` 固定 1200×630；首页立绘与空状态插画继续使用透明 WebP。
+- 标签页图标随系统配色切换（白底 / 深炭底），优先使用矢量，48px PNG 兜底，另有 16/32/48 三帧 `favicon.ico` 给旧浏览器与直接请求 `/favicon.ico` 的客户端。iOS 与 PWA 安装图标使用不透明深炭底板，给系统圆角裁切留白。`Base.astro` 与 `public/site.webmanifest` 声明入口；改源图后运行 `node scripts/generate-brand-icons.mjs` 重新生成。分享封面 `public/og-cover.png` 固定 1200×630，字标左侧使用猫耳脉搏标；首页立绘与空状态插画继续使用透明 WebP。
+- 图标、manifest 与默认分享封面的链接统一带 `?v=` 缓存键（`src/config/site.ts` 的 `brandAssetVersion`）。替换这些文件时递增它，再跑一次生成脚本同步 manifest。
 - 文档、示例与测试都不得包含真实密钥、生产域名或生产数据库路径以外的敏感信息。

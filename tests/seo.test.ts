@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
+import { brandAssetVersion } from '../src/config/site.ts';
 import { db } from '../src/lib/db.ts';
 import { updateServer } from '../src/lib/actions.ts';
 import { GET as sitemap } from '../src/pages/sitemap.xml.ts';
@@ -56,5 +57,27 @@ describe('public SEO topics', () => {
     const png = readFileSync(new URL('../public/og-cover.png', import.meta.url));
     assert.equal(png.toString('ascii', 12, 16), 'IHDR');
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
+  });
+  it('ships a multi-size PNG favicon.ico and a single-layer themed favicon.svg', () => {
+    const ico = readFileSync(new URL('../public/favicon.ico', import.meta.url));
+    assert.deepEqual([...ico.subarray(0, 4)], [0, 0, 1, 0]);
+    assert.equal(ico.readUInt16LE(4), 3);
+    const frames = [0, 1, 2].map(i => {
+      const entry = 6 + 16 * i, size = ico.readUInt32LE(entry + 8), offset = ico.readUInt32LE(entry + 12);
+      const png = ico.subarray(offset, offset + size);
+      assert.equal(png.toString('latin1', 1, 4), 'PNG');
+      assert.equal(png.length, size);
+      assert.equal(png.readUInt32BE(16), ico[entry]);
+      return [ico[entry], ico[entry + 1]];
+    });
+    assert.deepEqual(frames, [[16, 16], [32, 32], [48, 48]]);
+    const svg = readFileSync(new URL('../public/favicon.svg', import.meta.url), 'utf8');
+    assert.equal(svg.match(/<svg\b/g)?.length, 1);
+    assert(!svg.includes('var(--logo-dot)'));
+    assert.match(svg, /prefers-color-scheme: dark/);
+  });
+  it('versions manifest icons with the same cache key as the page links', () => {
+    const manifest = JSON.parse(readFileSync(new URL('../public/site.webmanifest', import.meta.url), 'utf8'));
+    assert.deepEqual(manifest.icons.map((i: { src: string }) => i.src), [192, 512].map(s => `/brand/icon-${s}.png?v=${brandAssetVersion}`));
   });
 });
