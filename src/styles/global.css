@@ -66,6 +66,7 @@
     --brand: #1bd96a;
     --brand-hover: #17c560;
     --brand-ink: #052e16; /* text on --brand, ≈ 10:1 */
+    --logo-pulse: #226b48;
     --brand-fg: #15803d; /* brand as text on light surfaces, ≈ 5:1 */
     --brand-soft: #e8f8ee;
     --brand-line: #a7e3bd;
@@ -128,6 +129,7 @@
     --brand: #1bd96a;
     --brand-hover: #3ae381;
     --brand-ink: #052e16;
+    --logo-pulse: #2ee37a;
     --brand-fg: #3fdd82;
     --brand-soft: rgb(27 217 106 / 0.12);
     --brand-line: rgb(27 217 106 / 0.35);

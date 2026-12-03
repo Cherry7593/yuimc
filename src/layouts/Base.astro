@@ -78,6 +78,8 @@ const demo = env.DEMO_DATA_BANNER === 'true';
       if (document.documentElement.getAttribute('data-theme') === 'dark') document.querySelector('meta[data-theme-color]').setAttribute('content', '#16181c');
     </script>
     <link rel="icon" href="/favicon.png" sizes="48x48" type="image/png" />
+    <link rel="icon" href="/favicon-light.png" sizes="48x48" type="image/png" media="(prefers-color-scheme: light)" />
+    <link rel="icon" href="/favicon-dark.png" sizes="48x48" type="image/png" media="(prefers-color-scheme: dark)" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
 
