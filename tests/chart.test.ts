@@ -114,6 +114,30 @@ test('卡片仅简化连续线段，保留原始峰谷、首尾、缺测和离�
   assert.deepEqual(mini.last, full.last);
 });
 
+test('卡片六轮 47 在线 + 1 离线共用点数预算，保留每轮首尾和局部峰谷', () => {
+  const pts = Array.from({ length: 288 }, (_, i) => {
+    const j = i % 48;
+    return j === 47 ? off(i * chart.STEP) : on(i * chart.STEP, j === 5 ? 20 : j === 6 ? 0 : 10);
+  });
+  const args = [0, 288 * chart.STEP, 288, 20, 20, 0] as const;
+  const full = chart.geometry(pts, ...args);
+  const mini = chart.geometry(pts, ...args, 48);
+  const count = (mini.line.match(/[ML]/g) ?? []).length;
+  assert.ok(count <= 48, `六段合计画了 ${count} 个点`);
+  const runs = mini.line.split('M').slice(1);
+  assert.equal(runs.length, 6);
+  runs.forEach((run, i) => {
+    const start = i * 48;
+    const coords = run.split('L');
+    assert.equal(coords[0], `${start},10`);
+    assert.ok(coords.includes(`${start + 5},0`));
+    assert.ok(coords.includes(`${start + 6},20`));
+    assert.equal(coords.at(-1), `${start + 46},10`);
+  });
+  assert.equal(mini.offline.length, 6);
+  assert.deepEqual(mini.offline, full.offline);
+});
+
 test('renderPlot 不画出窗口之外的读数', () => {
   const pts = [on(NOW - 2 * HOUR, 3), on(NOW - 2 * HOUR + 5 * MIN, 4)];
   const { html, from, to } = chart.renderPlot(pts, '24h', NOW);

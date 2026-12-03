@@ -128,9 +128,8 @@ interface Geometry {
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /** Keep segment ends and the two actual extrema in each horizontal bucket, in time order. */
-function sampleSegment(points: Pt[], budget: number, from: number, span: number): Pt[] {
-  if (points.length <= budget) return points;
-  const buckets = Math.max(1, Math.floor((budget - 2) / 2));
+function sampleSegment(points: Pt[], buckets: number, from: number, span: number): Pt[] {
+  if (buckets === Infinity || points.length <= 2) return points;
   const result = [points[0]!];
   const column = (t: number) => Math.min(buckets - 1, Math.floor((t - from) / span * buckets));
   let i = 1;
@@ -155,7 +154,7 @@ function sampleSegment(points: Pt[], budget: number, from: number, span: number)
  * its own probe period: up to half-way to a neighbour sampled at the normal cadence, otherwise
  * STEP / 2 on that side, so a lone offline reading never paints hours of downtime.
  */
-export function geometry(pts: Pt[], from: number, to: number, w: number, h: number, yMax?: number, padTop = 0, segmentBudget = Infinity): Geometry {
+export function geometry(pts: Pt[], from: number, to: number, w: number, h: number, yMax?: number, padTop = 0, pointBudget = Infinity): Geometry {
   const inRange = inWindow(pts, from, to);
   const span = Math.max(1, to - from);
   const ceil = yMax ?? niceMax(Math.max(0, ...inRange.map((p) => p.p ?? 0)));
@@ -182,8 +181,13 @@ export function geometry(pts: Pt[], from: number, to: number, w: number, h: numb
   const half = Math.max((STEP / 2 / span) * w, w * 0.0015);
   let line = '';
   let area = '';
+  // Reserve two ends per run. Each break can split one shared x bucket, costing two more extrema.
+  // Even when those guarantees exceed the budget, keep every run and its extrema.
+  const buckets = pointBudget === Infinity || segs.reduce((n, s) => n + s.length, 0) <= pointBudget
+    ? Infinity
+    : Math.max(1, Math.floor((pointBudget - 2 * segs.length) / 2) - (segs.length - 1));
   for (const segment of segs) {
-    const s = sampleSegment(segment, segmentBudget, from, span);
+    const s = sampleSegment(segment, buckets, from, span);
     let xs = s.map((p) => xf(p.t));
     let ys = s.map((p) => y(p.p!));
     if (s.length === 1) {

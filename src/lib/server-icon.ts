@@ -32,7 +32,7 @@ export function serverIcon(slug: string, input: unknown): Icon | null {
   const match = /^data:image\/(png|webp|jpeg|gif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(input);
   let icon: Icon | null = null;
   if (match) {
-    const [, type, b64] = match as [string, string, string];
+    const type = match[1]!, b64 = match[2]!;
     const bytes = Buffer.from(b64, 'base64');
     if (bytes.length <= LIMITS.maxIconBytes && bytes.toString('base64') === b64 && matchesSignature(type, bytes)) {
       icon = { bytes, mime: `image/${type}`, hash };
