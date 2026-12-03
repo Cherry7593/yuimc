@@ -20,6 +20,7 @@ const devProbe = { name: 'minepulse:dev-probe', hooks: {
   },
   'astro:server:done': async () => { await stopDevPoller?.(); },
 } };
-export default defineConfig({ output: 'server', adapter, integrations: [devProbe], devToolbar: { enabled: false },
+// Only public navigation is warmed. Authentication links opt out and HTML stays private, no-store.
+export default defineConfig({ output: 'server', adapter, integrations: [devProbe], devToolbar: { enabled: false }, prefetch: { defaultStrategy: 'hover', prefetchAll: true },
   vite: { plugins: [tailwind()] }, server: { host: '127.0.0.1', port: 4321 },
 });

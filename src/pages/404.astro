@@ -5,7 +5,7 @@ import Icon from '../components/Icon.astro';
 
 Astro.response.status = 404;
 ---
-<Base title="404 · 没有找到这个页面" description="这个链接可能已经失效。回到首页，继续找服务器。" noindex>
+<Base router={false} title="404 · 没有找到这个页面" description="这个链接可能已经失效。回到首页，继续找服务器。" noindex>
   <section class="shell not-found" aria-labelledby="missing-title">
     <EmptyMascot />
     <h1 id="missing-title">404 · 没有找到这个页面</h1>

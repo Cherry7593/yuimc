@@ -3,9 +3,14 @@
  * Standard page shell for every route (/, /server/[slug], /submit, /admin, …).
  * Required: title. Optional: description, noindex, jsonLd, ogType, ogImage, canonicalPath.
  * The site name is appended to the title unless it already contains it.
+ * Soft navigation: Astro <ClientRouter /> with hover prefetch on every page except
+ * /login and /admin (nav-policy.ts), which stay plain full-page documents. Page scripts must initialise
+ * through onPage() from components/page.client.ts; router conventions live in components/router.client.ts.
  */
 import '../styles/global.css';
+import { ClientRouter } from 'astro:transitions';
 import { brandAssetVersion, site } from '../config/site.ts';
+import { fullLoadOnly } from '../components/nav-policy.ts';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 
@@ -23,9 +28,12 @@ interface Props {
   canonicalPath?: string;
   /** Hide the global header/footer (e.g. bare admin login). */
   bare?: boolean;
+  /** Mount the ClientRouter (default: every page except the full-load-only /login and /admin). */
+  router?: boolean;
 }
 
 const { title, description = site.description, noindex = false, keywords, jsonLd = [], ogType = 'website', ogImage, canonicalPath, bare = false } = Astro.props;
+const router = Astro.props.router ?? !fullLoadOnly(Astro.url.pathname);
 
 const base = site.url.endsWith('/') ? site.url : `${site.url}/`;
 const abs = (p: string) => {
@@ -68,7 +76,9 @@ const demo = env.DEMO_DATA_BANNER === 'true';
         document.documentElement.setAttribute('data-theme', t);
       })();
     </script>
+    {/* full-page loads (and the router-less /login, /admin) keep the native cross-document transition */}
     <style is:inline>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
+    {router && <ClientRouter fallback="swap" />}
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     {keywords?.length && <meta name="keywords" content={keywords.join('，')} />}
@@ -116,6 +126,7 @@ const demo = env.DEMO_DATA_BANNER === 'true';
     </script>
   </head>
   <body data-demo={demo ? 'true' : undefined}>
+    {router && <div class="nav-progress" data-nav-progress aria-hidden="true" transition:persist="nav-progress"></div>}
     <a class="skip-link" href="#main">跳到主要内容</a>
     {!bare && <SiteHeader demo={demo} />}
     <main id="main" tabindex="-1" class="outline-none">
@@ -125,9 +136,51 @@ const demo = env.DEMO_DATA_BANNER === 'true';
     <div class="visually-hidden" role="status" aria-live="polite" data-live-region></div>
     <script>
       import { initCopy } from '../components/copy.client.ts';
+      import { initRouter } from '../components/router.client.ts';
       import { initTheme } from '../components/theme.client.ts';
+      // Boot module runs once; page-bound listeners follow the onPage abort scope.
       initCopy();
       initTheme();
+      initRouter();
     </script>
   </body>
 </html>
+
+<style is:global>
+  /* Slow public navigations (router.client.ts). Hidden at rest; only slow soft navigations show it. */
+  .nav-progress {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: calc(var(--z-skip) + 10);
+    height: 2px;
+    background: var(--brand);
+    transform: scaleX(0);
+    transform-origin: 0 50%;
+    opacity: 0;
+    pointer-events: none;
+    view-transition-name: nav-progress;
+  }
+  /* trickles towards 85% and slows down; finishing snaps to full width, then fades */
+  .nav-progress[data-state='loading'] {
+    opacity: 1;
+    transform: scaleX(0.85);
+    transition: transform 10s cubic-bezier(0.08, 0.82, 0.17, 1), opacity 120ms linear;
+  }
+  .nav-progress[data-state='done'] {
+    opacity: 0;
+    transform: scaleX(1);
+    transition: transform 180ms var(--ease-out), opacity 240ms linear 160ms;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    /* no motion: a static bar that appears and disappears */
+    .nav-progress[data-state='loading'] { transform: scaleX(1); opacity: 0.7; transition: opacity 120ms linear; }
+    .nav-progress[data-state='done'] { transform: scaleX(1); transition: opacity 160ms linear; }
+  }
+  @media (forced-colors: active) {
+    .nav-progress { background: Highlight; box-shadow: none; }
+  }
+  /* stays on top and is not cross-faded by the page transition */
+  ::view-transition-group(nav-progress) { animation: none; z-index: 3; }
+  ::view-transition-old(nav-progress) { display: none; }
+  ::view-transition-new(nav-progress) { animation: none; }
+</style>
