@@ -11,6 +11,7 @@
 import { CLAIM_ACCOUNT_HEADER, CLAIM_ACCOUNT_RE } from '../lib/claim-account.ts';
 import { apiError, postJson, setBusy, type ApiResult } from './api.client.ts';
 import { announce } from './copy.client.ts';
+import { reveal } from './disclosure.client.ts';
 import { fmtDateTime } from './format.ts';
 
 type Claim = { slug: string; token: string; expiresAt: number; address?: string; port?: number };
@@ -93,17 +94,19 @@ function claimOf(s: Saved | null, account: string, slug: string): Claim | null {
   return c && c.slug === slug && typeof c.token === 'string' && c.expiresAt > Date.now() ? c : null;
 }
 
-export function initOwnerClaim() {
+/** 每次页面进入调用一次（page.client.ts onPage）；离开页面时 signal 解绑全部监听。 */
+export function initOwnerClaim(signal: AbortSignal) {
   const root = document.querySelector<HTMLElement>('[data-owner-claim]');
   if (!root) return;
   const raw = root.dataset.claimAccount ?? '';
   const account = CLAIM_ACCOUNT_RE.test(raw) ? raw : null;
   // 本页身份接管缓存：旧版 / 其他账号的记录整条丢弃，未登录直接删除（其他标签页据此锁定）
   if (load()?.account !== account) save(account ? { account } : null);
-  if (account) setup(root, account);
+  if (account) setup(root, account, signal);
 }
 
-function setup(root: HTMLElement, account: string) {
+function setup(root: HTMLElement, account: string, signal: AbortSignal) {
+  const on = { signal };
   const slug = root.dataset.slug ?? '';
   const options = { headers: { [CLAIM_ACCOUNT_HEADER]: account } };
   const $ = <T extends HTMLElement = HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
@@ -129,13 +132,22 @@ function setup(root: HTMLElement, account: string) {
   /** expired：登录失效；stale：其他标签页切换账号 / 退出。锁定后面板只读，只能重新登录或刷新。 */
   let locked: 'expired' | 'stale' | null = null;
 
-  function setOpen(open: boolean, focus = false) {
-    panel.hidden = !open;
+  /** animate=false：页面恢复时直接展开，不播动画。 */
+  function setOpen(open: boolean, focus = false, animate = true) {
+    if (animate) {
+      const target = open && focus ? (locked ? relogin : getBtn) : null;
+      void reveal(panel, open).then(() => {
+        // 展开动画结束后再把焦点目标带进视口（侧栏可能是吸顶滚动区）
+        if (target && !signal.aborted && document.activeElement === target) target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      });
+      target?.focus({ preventScroll: true });
+    } else {
+      panel.hidden = !open;
+    }
     toggle.setAttribute('aria-expanded', String(open));
     root.toggleAttribute('data-open', open);
-    if (open && focus) (locked ? relogin : getBtn).focus();
   }
-  toggle.addEventListener('click', () => setOpen(panel.hidden, true));
+  toggle.addEventListener('click', () => setOpen(panel.hidden, true), on);
 
   /** 传 null 表示全部完成 */
   function setStep(current: (typeof STEPS)[number] | null) {
@@ -180,7 +192,7 @@ function setup(root: HTMLElement, account: string) {
     t.removeAttribute('aria-invalid');
     const slot = errorSlot(t.name);
     if (slot) slot.hidden = true;
-  });
+  }, on);
 
   // ---------------------------------------------------------------- 口令
   /** 展示口令（null 则隐藏）；验证按钮仅在有口令时可用。 */
@@ -235,11 +247,11 @@ function setup(root: HTMLElement, account: string) {
   window.addEventListener('storage', (e) => {
     if (e.key === KEY) reconcile(parse(e.newValue), true);
     else if (e.key === null) reconcile(null, false); // localStorage.clear()
-  });
+  }, on);
   // 往返缓存恢复的页面不会重跑脚本，期间也收不到 storage 事件
   window.addEventListener('pageshow', (e) => {
     if (e.persisted) reconcile(load(), false);
-  });
+  }, on);
 
   getBtn.addEventListener('click', async () => {
     if (busy || done || locked) return;
@@ -249,6 +261,7 @@ function setup(root: HTMLElement, account: string) {
     challengeLabel.textContent = '正在获取…';
     verifyBtn.disabled = true;
     const r = await postJson('/api/claim/challenge', { slug }, options);
+    if (signal.aborted) return;
     setBusy(getBtn, false);
     busy = false;
     if (needsLogin(r)) return lock('expired', true);
@@ -277,7 +290,7 @@ function setup(root: HTMLElement, account: string) {
     showToken(c);
     announce(`认领口令 ${c.token} 已生成，请复制后放进服务器 MOTD`);
     tokenCode.closest<HTMLElement>('.cs-well')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  });
+  }, on);
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -296,6 +309,7 @@ function setup(root: HTMLElement, account: string) {
     setStep('verify');
     announce('正在探测服务器并核对口令…');
     const r = await postJson('/api/claim/verify', body, options);
+    if (signal.aborted) return;
     busy = false;
     setBusy(verifyBtn, false);
     verifyLabel.textContent = verifyText;
@@ -329,13 +343,14 @@ function setup(root: HTMLElement, account: string) {
     announce('认领成功，正在刷新页面');
     // 刷新后回到页面顶部，让新点亮的「服主已认证」徽章第一眼可见
     window.setTimeout(() => {
+      if (signal.aborted) return; // 已离开本页（客户端导航）就不再刷新
       window.scrollTo({ top: 0, behavior: 'instant' });
       location.reload();
     }, 1200);
-  });
+  }, on);
 
   // 刷新 / 新标签页恢复本账号在本服的口令
   const stored = claimOf(load(), account, slug);
   showToken(stored);
-  if (stored || location.hash === '#claim') setOpen(true);
+  if (stored || location.hash === '#claim') setOpen(true, false, false);
 }

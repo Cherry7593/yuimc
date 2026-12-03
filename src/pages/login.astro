@@ -125,7 +125,7 @@ const tsBroken = ts.mode === 'misconfigured';
 
             <p class="field-error login-error" id="login-error" data-login-error role="alert" hidden></p>
             <p class="visually-hidden" data-login-status role="status"></p>
-            <a href={returnTo} class="link login-back" data-login-back>{backLabel}</a>
+            <a data-astro-prefetch="false" data-astro-reload href={returnTo} class="link login-back" data-login-back>{backLabel}</a>
           </div>
         </section>
       ) : (
@@ -161,7 +161,7 @@ const tsBroken = ts.mode === 'misconfigured';
               <button type="submit" class="btn btn-primary btn-block">保存昵称</button>
             </form>
             <div class="login-alt login-alt-split">
-              <a href={returnTo} class="btn btn-ghost btn-sm" data-login-back>
+              <a data-astro-prefetch="false" data-astro-reload href={returnTo} class="btn btn-ghost btn-sm" data-login-back>
                 <Icon name="arrow-left" size={14} />
                 {backLabel}
               </a>

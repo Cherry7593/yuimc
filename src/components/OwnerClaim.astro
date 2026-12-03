@@ -59,7 +59,7 @@ const login = loginHref(Astro.url.pathname + Astro.url.search);
     <div class="notice notice-warn claim-session" role="alert" data-claim-session hidden>
       <Icon name="alert" size={16} />
       <span data-claim-session-text>登录已失效，请重新登录后再认领。</span>
-      <a href={login} class="btn btn-sm" data-claim-relogin><span data-claim-relogin-label>重新登录</span></a>
+      <a data-astro-prefetch="false" data-astro-reload href={login} class="btn btn-sm" data-claim-relogin><span data-claim-relogin-label>重新登录</span></a>
     </div>
     <form class="claim-form" novalidate data-claim-form>
       <ol class="claim-steps">
@@ -154,7 +154,7 @@ const login = loginHref(Astro.url.pathname + Astro.url.search);
 </section>
 ) : (
   <section id="claim" aria-label="服主认领" data-owner-claim data-claim-guest data-slug={slug}>
-    <a href={login} class="btn btn-block" data-claim-login>
+    <a data-astro-prefetch="false" data-astro-reload href={login} class="btn btn-block" data-claim-login>
       <Icon name="shield" size={15} />
       登录后认领此服
       <Icon name="arrow-right" size={14} class="nudge" />
@@ -164,7 +164,8 @@ const login = loginHref(Astro.url.pathname + Astro.url.search);
 
 <script>
   import { initOwnerClaim } from './OwnerClaim.client.ts';
-  initOwnerClaim();
+  import { onPage } from './page.client.ts';
+  onPage(initOwnerClaim);
 </script>
 
 <style>
@@ -208,10 +209,8 @@ const login = loginHref(Astro.url.pathname + Astro.url.search);
   .claim-toggle :global(.claim-chev) { transition: transform 200ms var(--ease-out); }
   .claim-toggle[aria-expanded='true'] :global(.claim-chev) { transform: rotate(180deg); }
 
+  /* 展开 / 收起动效由 disclosure.client.ts（WAAPI）接管 */
   .claim-panel { min-width: 0; padding-top: 0.85rem; border-top: 1px solid var(--line-soft); }
-  @media (prefers-reduced-motion: no-preference) {
-    .claim-panel:not([hidden]) { animation: claim-in 240ms var(--ease-out); }
-  }
   @keyframes claim-in { from { opacity: 0; transform: translateY(-4px); } }
 
   .claim-steps { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }

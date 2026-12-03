@@ -463,11 +463,17 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
   import { DEFAULT_PORTS, type Edition, type ProbeReading as Reading, type Run } from '../lib/model.ts';
   import { postJson as post, setBusy } from '../components/api.client.ts';
   import { announce } from '../components/copy.client.ts';
+  import { onPage } from '../components/page.client.ts';
 
-  const form = document.querySelector<HTMLFormElement>('#submit-form');
-  if (form) init(form);
+  onPage((signal) => {
+    const form = document.querySelector<HTMLFormElement>('#submit-form');
+    if (form) init(form, signal);
+  });
 
-  function init(form: HTMLFormElement) {
+  function init(form: HTMLFormElement, signal: AbortSignal) {
+    const on = { signal };
+    let copyTimer: number | undefined;
+    signal.addEventListener('abort', () => window.clearTimeout(copyTimer), { once: true });
     const $ = <T extends Element>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel)!;
     const preview = $<HTMLElement>('[data-preview]');
     const verifyBox = $<HTMLInputElement>('[data-verify]');
@@ -614,7 +620,7 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       const m = /^([^:\s\[\]]+):(\d{1,5})$/.exec(addr.value.trim());
       if (m) { addr.value = m[1]; (form.elements.namedItem('port') as HTMLInputElement).value = m[2]; }
       markStale();
-    });
+    }, on);
     form.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
       if (['address', 'port', 'edition'].includes(t.name)) markStale();
@@ -624,7 +630,7 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
         if (slot) slot.hidden = true;
       }
       if (t.dataset.count) updateCounter(t);
-    });
+    }, on);
     function updateCounter(t: HTMLInputElement | HTMLTextAreaElement) {
       const c = form.querySelector<HTMLElement>(`[data-counter-for="${t.name}"]`);
       if (!c) return;
@@ -633,7 +639,7 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       c.toggleAttribute('data-over', n > max);
     }
     const authSel = form.elements.namedItem('auth_mode') as HTMLSelectElement;
-    authSel.addEventListener('change', () => { $<HTMLElement>('[data-auth-hint]').textContent = AUTH_HINT[authSel.value] ?? ''; });
+    authSel.addEventListener('change', () => { $<HTMLElement>('[data-auth-hint]').textContent = AUTH_HINT[authSel.value] ?? ''; }, on);
 
     function setStep(current: string) {
       const order = ['probe', 'info', 'verify', 'receipt'];
@@ -658,6 +664,7 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       if (!challenge) preview.dataset.state = 'loading';
       const key = targetKey();
       const { status, data } = await post('/api/probe', { ...targetBody(), challenge });
+      if (signal.aborted) return;
       setBusy(btn, false);
       busy = false;
       if (status !== 200 || !data.ok) {
@@ -686,38 +693,42 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       }
     }
 
-    form.querySelector<HTMLButtonElement>('[data-action="probe"]')!.addEventListener('click', (e) => doProbe(e.currentTarget as HTMLButtonElement, false));
-    form.querySelector<HTMLButtonElement>('[data-action="challenge"]')!.addEventListener('click', (e) => doProbe(e.currentTarget as HTMLButtonElement, true));
+    form.querySelector<HTMLButtonElement>('[data-action="probe"]')!.addEventListener('click', (e) => doProbe(e.currentTarget as HTMLButtonElement, false), on);
+    form.querySelector<HTMLButtonElement>('[data-action="challenge"]')!.addEventListener('click', (e) => doProbe(e.currentTarget as HTMLButtonElement, true), on);
     form.querySelector<HTMLButtonElement>('[data-action="check-token"]')!.addEventListener('click', async e => {
       if (busy || challengeKey !== targetKey()) return;
       const btn = e.currentTarget as HTMLButtonElement, key = targetKey();
       busy = true; setBusy(btn, true);
       const { status, data } = await post('/api/probe', targetBody());
+      if (signal.aborted) return;
       busy = false; setBusy(btn, false);
       if (key !== targetKey() || key !== challengeKey) return;
       const found = status === 200 && data.reading?.online && (data.reading.motd as Reading['motd']).map(r => r.text).join('').toUpperCase().includes($<HTMLElement>('[data-token-code]').textContent!);
       verifyBox.checked = Boolean(found);
       $<HTMLElement>('[data-check-result]').textContent = found ? '已检测到口令，提交时会再核验一次。' : '暂未检测到口令。可重试，也可不验证、直接提交人工审核。';
-    });
+    }, on);
     form.querySelector<HTMLButtonElement>('[data-action="copy-token"]')!.addEventListener('click', async (e) => {
       const btn = e.currentTarget as HTMLButtonElement;
       const code = $<HTMLElement>('[data-token-code]');
       try {
         await navigator.clipboard.writeText(code.textContent ?? '');
+        if (signal.aborted) return;
         btn.dataset.state = 'ok';
         announce('口令已复制');
       } catch {
+        if (signal.aborted) return;
         btn.dataset.state = 'fail';
         getSelection()?.selectAllChildren(code);
       }
-      setTimeout(() => delete btn.dataset.state, 1800);
-    });
+      window.clearTimeout(copyTimer);
+      copyTimer = window.setTimeout(() => delete btn.dataset.state, 1800);
+    }, on);
     form.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.target as HTMLElement).matches('[name="address"], [name="port"]')) {
         e.preventDefault();
         form.querySelector<HTMLButtonElement>('[data-action="probe"]')!.click();
       }
-    });
+    }, on);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -750,6 +761,7 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       busy = true;
       setBusy(btn, true);
       const { status, data } = await post('/api/submit', body);
+      if (signal.aborted) return;
       setBusy(btn, false);
       busy = false;
       if (status !== 201 || !data.ok) {
@@ -759,7 +771,7 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
         return;
       }
       showReceipt(data.receipt);
-    });
+    }, on);
 
     function showReceipt(r: Record<string, any>) {
       const rc = $<HTMLElement>('[data-receipt]');

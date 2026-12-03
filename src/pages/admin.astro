@@ -50,7 +50,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
   : [];
 ---
 
-<Base title={authed ? '收录管理' : '管理员登录'} noindex bare={!authed}>
+<Base title={authed ? '收录管理' : '管理员登录'} noindex bare={!authed} router={false}>
   {!configured && (
     <div class="gate">
       <section class="module gate-card" aria-labelledby="g-off">
@@ -71,7 +71,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
       <section class="module gate-card" aria-labelledby="g-login">
         <div class="module-head"><span class="gate-mark" aria-hidden="true"><Icon name="shield" size={16} /></span><h1 id="g-login" class="module-title">管理员登录</h1></div>
         <div class="module-body">
-          {emailLogin && <a class="btn btn-primary btn-block" href="/login?returnTo=/admin" data-admin-email-login>使用管理员邮箱登录</a>}
+          {emailLogin && <a class="btn btn-primary btn-block" data-astro-reload data-astro-prefetch="false" href="/login?returnTo=/admin" data-admin-email-login>使用管理员邮箱登录</a>}
           {passwordLogin && <form class="gate-password" method="post" data-login novalidate>
             <div class="field">
               <label class="field-label" for="a-pw">{emailLogin ? '或使用管理员口令' : '管理员口令'}</label>
@@ -95,8 +95,8 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
           <h1>{view === 'reviews' ? '评价管理' : '收录管理'}</h1>
         </div>
         <nav class="views" aria-label="管理视图" data-admin-views>
-          <a href="/admin" class="view-tab" aria-current={view === 'servers' ? 'page' : undefined}><Icon name="signal" size={14} />服务器</a>
-          <a href="/admin?view=reviews" class="view-tab" aria-current={view === 'reviews' ? 'page' : undefined} data-admin-reviews-tab><Icon name="chat" size={14} />玩家评价</a>
+          <a data-astro-reload data-astro-prefetch="false" href="/admin" class="view-tab" aria-current={view === 'servers' ? 'page' : undefined}><Icon name="signal" size={14} />服务器</a>
+          <a data-astro-reload data-astro-prefetch="false" href="/admin?view=reviews" class="view-tab" aria-current={view === 'reviews' ? 'page' : undefined} data-admin-reviews-tab><Icon name="chat" size={14} />玩家评价</a>
         </nav>
         <div class="head-actions">
           <button type="button" class="btn" data-act="probe-all"><Icon name="pulse" size={16} />全量探测</button>
@@ -106,7 +106,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
 
       {view === 'servers' && <nav class="tabs" aria-label="按状态筛选">
         {tabs.map((t) => (
-          <a href={`/admin?status=${t.key}`} class="tab" aria-current={filter === t.key ? 'page' : undefined}>
+          <a data-astro-reload data-astro-prefetch="false" href={`/admin?status=${t.key}`} class="tab" aria-current={filter === t.key ? 'page' : undefined}>
             {t.label}<span class="num tab-n" data-zero={t.n === 0 ? '' : undefined}>{t.n}</span>
           </a>
         ))}
@@ -203,7 +203,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
                     </p>
                     {s.summary && <p class="summary">{s.summary}</p>}
                     {s.description && (
-                      <details class="desc"><summary>详细介绍</summary><p>{s.description}</p></details>
+                      <details class="desc" data-motion><summary>详细介绍</summary><p>{s.description}</p></details>
                     )}
                     <pre class="motd">{runs.length === 0
                       ? <span class="motd-empty">（暂无 MOTD）</span>
@@ -259,7 +259,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
                   </div>
                 </footer>
 
-                <details class="edit">
+                <details class="edit" data-motion>
                   <summary><Icon name="sliders" size={14} />编辑资料与审核备注</summary>
                   <form class="edit-form" method="post" data-edit novalidate>
                     <div class="form-grid cols-2">
@@ -404,6 +404,8 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
 
   .list { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
   .srv {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 156px;
     position: relative;
     border-radius: var(--r-lg);
     border: 1px solid var(--line);
@@ -506,8 +508,12 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
 </style>
 
 <script>
+  import { enhanceAllDetails } from '../components/disclosure.client.ts';
+  // 后台不挂 ClientRouter（整页加载、私有内容、成功后整页刷新拿服务端真实状态）；
+  // 仍按 onPage 生命周期初始化：监听统一挂在 signal 上，后续即便改成软导航也不会重复绑定。
   import { postJson as post, reloadWithFlash, takeFlash, setBusy as busy, type ApiResult } from '../components/api.client.ts';
   import { announce } from '../components/copy.client.ts';
+  import { onPage } from '../components/page.client.ts';
 
   function message(r: ApiResult): string {
     const e = r.data?.error;
@@ -532,140 +538,144 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
     return map[e] ?? (r.status === 0 ? '网络错误，请重试。' : `请求失败（${r.status}）。`);
   }
 
-  // ------------------------------------------------ login
-  const login = document.querySelector<HTMLFormElement>('[data-login]');
-  login?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = login.querySelector<HTMLButtonElement>('button[type="submit"]');
-    const err = login.querySelector<HTMLElement>('[data-login-error]')!;
-    const pw = login.querySelector<HTMLInputElement>('input[name="password"]')!;
-    err.hidden = true;
-    if (!pw.value) { err.textContent = '请输入口令。'; err.hidden = false; pw.focus(); return; }
-    busy(btn, true);
-    const r = await post('/api/admin/login', { password: pw.value });
-    busy(btn, false);
-    if (r.status === 200 && r.data.ok) { location.reload(); return; }
-    err.textContent = message(r);
-    err.hidden = false;
-    pw.select();
-  });
-
-  // ------------------------------------------------ dashboard
-  const root = document.querySelector<HTMLElement>('[data-admin]');
-  if (root) {
-    const flash = root.querySelector<HTMLElement>('[data-flash]')!;
-    const flashText = root.querySelector<HTMLElement>('[data-flash-text]')!;
-    const show = (msg: string, kind: 'ok' | 'error' | 'info' = 'info') => {
-      flash.className = `notice ${kind === 'ok' ? 'notice-ok' : kind === 'error' ? 'notice-error' : ''}`;
-      flashText.textContent = msg;
-      flash.hidden = false;
-      announce(msg);
-    };
-    // 成功后整页刷新以拿到服务端最新状态；刷新前记下提示与锚点。
-    const flashKey = 'admin-flash';
-    const reloadWith = (msg: string, id?: string, anchor?: string) =>
-      reloadWithFlash(JSON.stringify({ msg, id, anchor }), { key: flashKey });
-    const saved = takeFlash(flashKey);
-    if (saved) {
-      try {
-        const { msg, id, anchor } = JSON.parse(saved);
-        show(String(msg), 'ok');
-        const row = anchor ? document.getElementById(String(anchor)) : id ? document.getElementById(`s-${id}`) : null;
-        if (row) { row.toggleAttribute('data-flash-ok', true); if (anchor) row.scrollIntoView({ block: 'center' }); }
-      } catch { /* ignore */ }
-    }
-
-    root.addEventListener('click', async (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
-      if (!btn || btn.disabled) return;
-      const act = btn.dataset.act!;
-      if (btn.dataset.confirm && !confirm(btn.dataset.confirm)) return;
-
-      if (act === 'logout') {
-        busy(btn, true);
-        const r = await post('/api/admin/logout', {});
-        busy(btn, false);
-        if (r.status !== 200 || !r.data.ok) return show(message(r), 'error');
-        location.reload();
-        return;
-      }
-      if (act === 'probe-all') {
-        busy(btn, true);
-        show('正在探测全部已上架服务器……');
-        // 全量探测在 25 秒后才会转为后台任务。
-        const r = await post('/api/admin/probe', {}, { timeoutMs: 35_000 });
-        busy(btn, false);
-        if (r.status === 202) return show('探测仍在后台进行，稍后刷新查看结果。');
-        if (r.status !== 200) return show(message(r), 'error');
-        return reloadWith(`全量探测完成，写入 ${r.data.written} 条样本。`);
-      }
-
-      if (act === 'review-status') {
-        const reviewId = Number(btn.closest<HTMLElement>('[data-review-id]')?.dataset.reviewId);
-        const status = btn.dataset.value;
-        if (!reviewId || (status !== 'hidden' && status !== 'visible')) return;
-        busy(btn, true);
-        const r = await post('/api/admin/reviews', { reviewId, status });
-        busy(btn, false);
-        if (r.status !== 200 || !r.data.ok) return show(message(r), 'error');
-        return reloadWith(`评价 #${reviewId} ${status === 'hidden' ? '已隐藏' : '已恢复显示'}`, undefined, `r-${reviewId}`);
-      }
-
-      const row = btn.closest<HTMLElement>('[data-id]');
-      const id = Number(row?.dataset.id);
-      if (!id) return;
+  onPage((signal: AbortSignal) => {
+    enhanceAllDetails(document, signal, 'details[data-motion]');
+    const on = { signal };
+    // ------------------------------------------------ login
+    const login = document.querySelector<HTMLFormElement>('[data-login]');
+    login?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = login.querySelector<HTMLButtonElement>('button[type="submit"]');
+      const err = login.querySelector<HTMLElement>('[data-login-error]')!;
+      const pw = login.querySelector<HTMLInputElement>('input[name="password"]')!;
+      err.hidden = true;
+      if (!pw.value) { err.textContent = '请输入口令。'; err.hidden = false; pw.focus(); return; }
       busy(btn, true);
-      let r: ApiResult;
-      if (act === 'probe') {
-        r = await post('/api/admin/probe', { id });
+      const r = await post('/api/admin/login', { password: pw.value });
+      busy(btn, false);
+      if (r.status === 200 && r.data.ok) { location.reload(); return; }
+      err.textContent = message(r);
+      err.hidden = false;
+      pw.select();
+    }, on);
+
+    // ------------------------------------------------ dashboard
+    const root = document.querySelector<HTMLElement>('[data-admin]');
+    if (root) {
+      const flash = root.querySelector<HTMLElement>('[data-flash]')!;
+      const flashText = root.querySelector<HTMLElement>('[data-flash-text]')!;
+      const show = (msg: string, kind: 'ok' | 'error' | 'info' = 'info') => {
+        flash.className = `notice ${kind === 'ok' ? 'notice-ok' : kind === 'error' ? 'notice-error' : ''}`;
+        flashText.textContent = msg;
+        flash.hidden = false;
+        announce(msg);
+      };
+      // 成功后整页刷新以拿到服务端最新状态；刷新前记下提示与锚点。
+      const flashKey = 'admin-flash';
+      const reloadWith = (msg: string, id?: string, anchor?: string) =>
+        reloadWithFlash(JSON.stringify({ msg, id, anchor }), { key: flashKey });
+      const saved = takeFlash(flashKey);
+      if (saved) {
+        try {
+          const { msg, id, anchor } = JSON.parse(saved);
+          show(String(msg), 'ok');
+          const row = anchor ? document.getElementById(String(anchor)) : id ? document.getElementById(`s-${id}`) : null;
+          if (row) { row.toggleAttribute('data-flash-ok', true); if (anchor) row.scrollIntoView({ block: 'center' }); }
+        } catch { /* ignore */ }
+      }
+
+      root.addEventListener('click', async (e) => {
+        const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
+        if (!btn || btn.disabled) return;
+        const act = btn.dataset.act!;
+        if (btn.dataset.confirm && !confirm(btn.dataset.confirm)) return;
+
+        if (act === 'logout') {
+          busy(btn, true);
+          const r = await post('/api/admin/logout', {});
+          busy(btn, false);
+          if (r.status !== 200 || !r.data.ok) return show(message(r), 'error');
+          location.reload();
+          return;
+        }
+        if (act === 'probe-all') {
+          busy(btn, true);
+          show('正在探测全部已上架服务器……');
+          // 全量探测在 25 秒后才会转为后台任务。
+          const r = await post('/api/admin/probe', {}, { timeoutMs: 35_000 });
+          busy(btn, false);
+          if (r.status === 202) return show('探测仍在后台进行，稍后刷新查看结果。');
+          if (r.status !== 200) return show(message(r), 'error');
+          return reloadWith(`全量探测完成，写入 ${r.data.written} 条样本。`);
+        }
+
+        if (act === 'review-status') {
+          const reviewId = Number(btn.closest<HTMLElement>('[data-review-id]')?.dataset.reviewId);
+          const status = btn.dataset.value;
+          if (!reviewId || (status !== 'hidden' && status !== 'visible')) return;
+          busy(btn, true);
+          const r = await post('/api/admin/reviews', { reviewId, status });
+          busy(btn, false);
+          if (r.status !== 200 || !r.data.ok) return show(message(r), 'error');
+          return reloadWith(`评价 #${reviewId} ${status === 'hidden' ? '已隐藏' : '已恢复显示'}`, undefined, `r-${reviewId}`);
+        }
+
+        const row = btn.closest<HTMLElement>('[data-id]');
+        const id = Number(row?.dataset.id);
+        if (!id) return;
+        busy(btn, true);
+        let r: ApiResult;
+        if (act === 'probe') {
+          r = await post('/api/admin/probe', { id });
+          busy(btn, false);
+          if (r.status !== 200) return show(message(r), 'error');
+          const s = r.data.server;
+          const state = s?.last_online ? `在线 ${s.last_players_online ?? 0}/${s.last_players_max ?? 0}` : '离线';
+          return reloadWith(r.data.written ? `#${id} 探测完成：${state}` : `#${id} 本次未写入样本（可能有探测正在进行）`, String(id));
+        }
+        const value = btn.dataset.value!;
+        const patch = act === 'approve-featured' ? { status: 'approved', featured: 1 }
+          : act === 'status' ? { status: value } : { [act]: Number(value) };
+        r = await post('/api/admin/servers', { id, patch });
         busy(btn, false);
         if (r.status !== 200) return show(message(r), 'error');
-        const s = r.data.server;
-        const state = s?.last_online ? `在线 ${s.last_players_online ?? 0}/${s.last_players_max ?? 0}` : '离线';
-        return reloadWith(r.data.written ? `#${id} 探测完成：${state}` : `#${id} 本次未写入样本（可能有探测正在进行）`, String(id));
-      }
-      const value = btn.dataset.value!;
-      const patch = act === 'approve-featured' ? { status: 'approved', featured: 1 }
-        : act === 'status' ? { status: value } : { [act]: Number(value) };
-      r = await post('/api/admin/servers', { id, patch });
-      busy(btn, false);
-      if (r.status !== 200) return show(message(r), 'error');
-      reloadWith(`#${id} 已更新`, String(id));
-    });
+        reloadWith(`#${id} 已更新`, String(id));
+      }, on);
 
-    // 编辑：只提交改动过的字段；地址/端口/版本任一改动则三者一起提交。
-    root.querySelectorAll<HTMLFormElement>('form[data-edit]').forEach((form) => {
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const row = form.closest<HTMLElement>('[data-id]');
-        const id = Number(row?.dataset.id);
-        const err = form.querySelector<HTMLElement>('[data-edit-error]')!;
-        err.hidden = true;
-        const patch: Record<string, unknown> = {};
-        const controls = [...form.elements].filter(
-          (el): el is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
-            (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) && !!el.name,
-        );
-        const changed = (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) =>
-          el instanceof HTMLSelectElement
-            ? [...el.options].some((o) => o.selected !== o.defaultSelected)
-            : el.value !== el.defaultValue;
-        const target = ['address', 'port', 'edition'];
-        const targetChanged = controls.some((el) => target.includes(el.name) && changed(el));
-        for (const el of controls) {
-          if (!(changed(el) || (targetChanged && target.includes(el.name)))) continue;
-          if (el.name === 'port') patch.port = Number(el.value);
-          else if (el.name === 'tags') patch.tags = el.value.split(/[,，、\s]+/).filter(Boolean);
-          else patch[el.name] = el.value;
-        }
-        if (Object.keys(patch).length === 0) { err.textContent = '没有改动。'; err.hidden = false; return; }
-        const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
-        busy(btn, true);
-        const r = await post('/api/admin/servers', { id, patch });
-        busy(btn, false);
-        if (r.status !== 200) { err.textContent = message(r); err.hidden = false; return; }
-        reloadWith(`#${id} 资料已保存`, String(id));
+      // 编辑：只提交改动过的字段；地址/端口/版本任一改动则三者一起提交。
+      root.querySelectorAll<HTMLFormElement>('form[data-edit]').forEach((form) => {
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const row = form.closest<HTMLElement>('[data-id]');
+          const id = Number(row?.dataset.id);
+          const err = form.querySelector<HTMLElement>('[data-edit-error]')!;
+          err.hidden = true;
+          const patch: Record<string, unknown> = {};
+          const controls = [...form.elements].filter(
+            (el): el is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
+              (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) && !!el.name,
+          );
+          const changed = (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) =>
+            el instanceof HTMLSelectElement
+              ? [...el.options].some((o) => o.selected !== o.defaultSelected)
+              : el.value !== el.defaultValue;
+          const target = ['address', 'port', 'edition'];
+          const targetChanged = controls.some((el) => target.includes(el.name) && changed(el));
+          for (const el of controls) {
+            if (!(changed(el) || (targetChanged && target.includes(el.name)))) continue;
+            if (el.name === 'port') patch.port = Number(el.value);
+            else if (el.name === 'tags') patch.tags = el.value.split(/[,，、\s]+/).filter(Boolean);
+            else patch[el.name] = el.value;
+          }
+          if (Object.keys(patch).length === 0) { err.textContent = '没有改动。'; err.hidden = false; return; }
+          const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+          busy(btn, true);
+          const r = await post('/api/admin/servers', { id, patch });
+          busy(btn, false);
+          if (r.status !== 200) { err.textContent = message(r); err.hidden = false; return; }
+          reloadWith(`#${id} 资料已保存`, String(id));
+        }, on);
       });
-    });
-  }
+    }
+  });
 </script>

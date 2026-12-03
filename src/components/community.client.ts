@@ -5,8 +5,10 @@
  * - POST /api/community/review { slug, rating, content } 成功后刷新到 #reviews
  * - POST /api/community/reply { slug, reviewId, content } 成功后刷新到对应评价
  * 401 时跳转登录页（带同站 returnTo）。
+ * 「修改评价」「服主回复」表单由 disclosure.client.ts 做双向展开动画；hidden 状态同步写入，键盘焦点照旧。
  */
 import { announce } from './copy.client.ts';
+import { reveal } from './disclosure.client.ts';
 import { apiError, isOk, postJson, reloadWithFlash, setBusy, takeFlash, type ApiResult } from './api.client.ts';
 import { loginHref } from './return-to.ts';
 import { RATING_TEXT, fmtInt } from './format.ts';
@@ -46,8 +48,10 @@ function flagFailure(btn: HTMLButtonElement, r: ApiResult) {
   }, 2400);
 }
 
-export function initCommunity() {
-  initLike();
+/** 每次页面进入调用一次（page.client.ts onPage）；离开页面时 signal 解绑全部监听。 */
+export function initCommunity(signal: AbortSignal) {
+  const on = { signal };
+  initLike(on);
   const root = document.querySelector<HTMLElement>('[data-reviews]');
   if (!root) return;
   const slug = root.dataset.slug ?? '';
@@ -60,14 +64,16 @@ export function initCommunity() {
     announce(flash);
   }
 
-  initReviewForm(root, slug);
-  initHelpful(root, slug);
-  initReplies(root, slug);
-  root.querySelectorAll<HTMLTextAreaElement>('textarea').forEach(bindCounter);
+  initReviewForm(root, slug, on);
+  initHelpful(root, slug, on);
+  initReplies(root, slug, on);
+  root.querySelectorAll<HTMLTextAreaElement>('textarea').forEach((area) => bindCounter(area, on));
 }
 
+type On = { signal: AbortSignal };
+
 // ------------------------------------------------ 点赞
-function initLike() {
+function initLike(on: On) {
   const btn = document.querySelector<HTMLButtonElement>('button[data-like]');
   if (!btn) return;
   const slug = btn.dataset.slug ?? '';
@@ -90,6 +96,7 @@ function initLike() {
     paint(next, Math.max(0, before + (next ? 1 : -1)));
     btn.toggleAttribute('data-pop', next);
     const r = await postJson('/api/community/like', { slug, active: next });
+    if (on.signal.aborted) return;
     inflight = false;
     if (isOk(r)) {
       if (typeof r.data.likes === 'number') paint(next, r.data.likes);
@@ -99,11 +106,11 @@ function initLike() {
     paint(was, before);
     if (needsLogin(r)) return toLogin('');
     flagFailure(btn, r);
-  });
+  }, on);
 }
 
 // ------------------------------------------------ 我的评价
-function initReviewForm(root: HTMLElement, slug: string) {
+function initReviewForm(root: HTMLElement, slug: string, on: On) {
   const form = root.querySelector<HTMLFormElement>('form[data-review-form]');
   if (!form) return;
   const err = form.querySelector<HTMLElement>('[data-review-error]')!;
@@ -112,19 +119,19 @@ function initReviewForm(root: HTMLElement, slug: string) {
   const edit = root.querySelector<HTMLButtonElement>('[data-review-edit]');
   const radios = [...form.querySelectorAll<HTMLInputElement>('input[name="rating"]')];
 
-  const setOpen = (on: boolean) => {
-    form.hidden = !on;
-    edit?.setAttribute('aria-expanded', String(on));
-    if (on) (radios.find((r) => r.checked) ?? radios[0])?.focus();
+  const setOpen = (open: boolean) => {
+    void reveal(form, open);
+    edit?.setAttribute('aria-expanded', String(open));
+    if (open) (radios.find((r) => r.checked) ?? radios[0])?.focus();
     else edit?.focus();
   };
-  edit?.addEventListener('click', () => setOpen(form.hidden));
+  edit?.addEventListener('click', () => setOpen(form.hidden), on);
   form.querySelector<HTMLButtonElement>('[data-review-cancel]')?.addEventListener('click', () => {
     form.reset();
     syncRateText();
     err.hidden = true;
     setOpen(false);
-  });
+  }, on);
 
   const syncRateText = () => {
     const v = Number(radios.find((r) => r.checked)?.value);
@@ -135,7 +142,7 @@ function initReviewForm(root: HTMLElement, slug: string) {
       err.hidden = true;
       syncRateText();
     }
-  });
+  }, on);
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -160,6 +167,7 @@ function initReviewForm(root: HTMLElement, slug: string) {
     const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
     setBusy(btn, true);
     const r = await postJson('/api/community/review', { slug, rating, content: text });
+    if (on.signal.aborted) return;
     if (isOk(r)) return reloadWithFlash('评价已保存，谢谢你的反馈。', { hash: '#reviews' });
     setBusy(btn, false);
     if (needsLogin(r)) return toLogin('#reviews');
@@ -167,11 +175,11 @@ function initReviewForm(root: HTMLElement, slug: string) {
     err.textContent = failMessage(r);
     err.hidden = false;
     content.focus();
-  });
+  }, on);
 }
 
 // ------------------------------------------------ 有用
-function initHelpful(root: HTMLElement, slug: string) {
+function initHelpful(root: HTMLElement, slug: string, on: On) {
   const busy = new WeakSet<HTMLButtonElement>();
   root.addEventListener('click', async (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-helpful]');
@@ -188,6 +196,7 @@ function initHelpful(root: HTMLElement, slug: string) {
     busy.add(btn);
     paint(!was, Math.max(0, before + (was ? -1 : 1)));
     const r = await postJson('/api/community/helpful', { slug, reviewId, active: !was });
+    if (on.signal.aborted) return;
     busy.delete(btn);
     if (isOk(r)) {
       if (typeof r.data.helpful === 'number') paint(!was, r.data.helpful);
@@ -197,28 +206,28 @@ function initHelpful(root: HTMLElement, slug: string) {
     paint(was, before);
     if (needsLogin(r)) return toLogin(`#review-${reviewId}`);
     flagFailure(btn, r);
-  });
+  }, on);
 }
 
 // ------------------------------------------------ 服主回复
-function initReplies(root: HTMLElement, slug: string) {
+function initReplies(root: HTMLElement, slug: string, on: On) {
   root.querySelectorAll<HTMLButtonElement>('[data-reply-toggle]').forEach((toggle) => {
     const form = document.getElementById(toggle.getAttribute('aria-controls') ?? '') as HTMLFormElement | null;
     if (!form) return;
     const area = form.querySelector<HTMLTextAreaElement>('textarea')!;
     const err = form.querySelector<HTMLElement>('[data-reply-error]')!;
-    const setOpen = (on: boolean) => {
-      form.hidden = !on;
-      toggle.setAttribute('aria-expanded', String(on));
-      if (on) area.focus();
+    const setOpen = (open: boolean) => {
+      void reveal(form, open);
+      toggle.setAttribute('aria-expanded', String(open));
+      if (open) area.focus();
       else toggle.focus();
     };
-    toggle.addEventListener('click', () => setOpen(form.hidden));
+    toggle.addEventListener('click', () => setOpen(form.hidden), on);
     form.querySelector('[data-reply-cancel]')?.addEventListener('click', () => {
       form.reset();
       err.hidden = true;
       setOpen(false);
-    });
+    }, on);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       err.hidden = true;
@@ -233,17 +242,18 @@ function initReplies(root: HTMLElement, slug: string) {
       const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
       setBusy(btn, true);
       const r = await postJson('/api/community/reply', { slug, reviewId, content });
+      if (on.signal.aborted) return;
       if (isOk(r)) return reloadWithFlash('回复已发布。', { hash: `#review-${reviewId}` });
       setBusy(btn, false);
       if (needsLogin(r)) return toLogin(`#review-${reviewId}`);
       err.textContent = failMessage(r);
       err.hidden = false;
       area.focus();
-    });
+    }, on);
   });
 }
 
-function bindCounter(area: HTMLTextAreaElement) {
+function bindCounter(area: HTMLTextAreaElement, on: On) {
   const out = area.id ? document.querySelector<HTMLElement>(`[data-char-count][id="${area.getAttribute('aria-describedby')}"]`) : null;
   if (!out) return;
   const max = Number(out.dataset.max) || area.maxLength;
@@ -252,7 +262,7 @@ function bindCounter(area: HTMLTextAreaElement) {
     out.textContent = `${n} / ${max}`;
     out.toggleAttribute('data-near', n >= max * 0.9);
   };
-  area.addEventListener('input', sync);
-  area.closest('form')?.addEventListener('reset', () => requestAnimationFrame(sync));
+  area.addEventListener('input', sync, on);
+  area.closest('form')?.addEventListener('reset', () => requestAnimationFrame(sync), on);
   sync();
 }

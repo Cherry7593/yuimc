@@ -82,7 +82,7 @@ const average = isNum(view.average) ? view.average : null;
     {!signedIn ? (
       <div class="rv-cta">
         <p>登录后可以给这个服务器打分、写短评，也能标记有用的评价。</p>
-        <a href={loginUrl} class="btn btn-primary btn-sm" data-review-login>
+        <a data-astro-prefetch="false" data-astro-reload href={loginUrl} class="btn btn-primary btn-sm" data-review-login>
           <Icon name="user" size={14} />
           登录后评价
         </a>
@@ -187,7 +187,7 @@ const average = isNum(view.average) ? view.average : null;
                     <span class="num" data-helpful-count>{r.helpful > 0 ? fmtInt(r.helpful) : ''}</span>
                   </button>
                 ) : (
-                  <a href={loginUrl} class="btn btn-ghost btn-sm rv-helpful" data-helpful-login>
+                  <a data-astro-prefetch="false" data-astro-reload href={loginUrl} class="btn btn-ghost btn-sm rv-helpful" data-helpful-login>
                     <Icon name="thumb" size={14} />
                     有用
                     {r.helpful > 0 && <span class="num">{fmtInt(r.helpful)}</span>}
@@ -383,5 +383,6 @@ const average = isNum(view.average) ? view.average : null;
 
 <script>
   import { initCommunity } from './community.client.ts';
-  initCommunity();
+  import { onPage } from './page.client.ts';
+  onPage(initCommunity);
 </script>

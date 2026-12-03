@@ -23,7 +23,7 @@ const initial = Array.from(nick)[0]?.toUpperCase() ?? '?';
 
 {
   !user && !admin ? (
-    <a href={href} class="btn btn-ghost acct-login" aria-current={onLogin ? 'page' : undefined} data-account-login>
+    <a data-astro-prefetch="false" data-astro-reload href={href} class="btn btn-ghost acct-login" aria-current={onLogin ? 'page' : undefined} data-account-login>
       <Icon name="user" size={16} />
       <span class="acct-login-text">登录</span>
     </a>
@@ -47,9 +47,9 @@ const initial = Array.from(nick)[0]?.toUpperCase() ?? '?';
           <span class="acct-who-name">{nick}</span>
         </p>
         <ul class="acct-list">
-          {admin && <li><a href="/admin" class="acct-item" data-admin-link><Icon name="shield" size={15} />后台</a></li>}
+          {admin && <li><a data-astro-prefetch="false" data-astro-reload href="/admin" class="acct-item" data-admin-link><Icon name="shield" size={15} />后台</a></li>}
           <li>
-            <a href={href} class="acct-item" data-account-nickname={user ? '' : undefined} data-account-login={!user ? '' : undefined}>
+            <a data-astro-prefetch="false" data-astro-reload href={href} class="acct-item" data-account-nickname={user ? '' : undefined} data-account-login={!user ? '' : undefined}>
               <Icon name={user ? 'edit' : 'user'} size={15} />
               {user ? '修改昵称' : '登录玩家账号'}
             </a>
@@ -104,10 +104,8 @@ const initial = Array.from(nick)[0]?.toUpperCase() ?? '?';
     background: var(--surface);
     box-shadow: var(--shadow-lg);
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .acct-menu:not([hidden]) { animation: acct-in 140ms var(--ease-out); }
-  }
-  @keyframes acct-in { from { opacity: 0; transform: translateY(-4px); } }
+  /* 展开 / 收起动效由 disclosure.client.ts（WAAPI 'pop'）接管，从右上角的触发按钮处弹出 */
+  .acct-menu { transform-origin: top right; }
   .acct-who { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.45rem 0.6rem 0.6rem; margin-bottom: 0.3rem; border-bottom: 1px solid var(--line-soft); min-width: 0; }
   .acct-who-label { font-size: 0.72rem; color: var(--fg-3); }
   .acct-who-name { font-weight: 700; color: var(--fg); overflow-wrap: anywhere; }
@@ -147,5 +145,6 @@ const initial = Array.from(nick)[0]?.toUpperCase() ?? '?';
 
 <script>
   import { initAccountMenu } from './account.client.ts';
-  initAccountMenu();
+  import { onPage } from './page.client.ts';
+  onPage(initAccountMenu);
 </script>

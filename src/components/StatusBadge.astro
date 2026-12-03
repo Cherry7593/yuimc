@@ -30,7 +30,7 @@ const formats = [['markdown', 'Markdown'], ['html', 'HTML'], ['bbcode', 'BBCode'
       {formats.map(([key, label]) => <CopyButton what={`${label} 徽章代码`} text={embed[key]} label={label} size="sm"
         target={`badge-code-${key}`} data-status-badge-copy={key} />)}
     </div>
-    <details>
+    <details data-motion>
       <summary>查看嵌入代码</summary>
       {formats.map(([key, label]) => <div class="snippet"><strong>{label}</strong><code id={`badge-code-${key}`} data-status-badge-code={key}>{embed[key]}</code></div>)}
     </details>
@@ -38,7 +38,8 @@ const formats = [['markdown', 'Markdown'], ['html', 'HTML'], ['bbcode', 'BBCode'
 </section>
 <script>
   import { initStatusBadge } from './StatusBadge.client.ts';
-  initStatusBadge();
+  import { onPage } from './page.client.ts';
+  onPage(initStatusBadge);
 </script>
 <style>
   .options, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
@@ -55,7 +56,10 @@ const formats = [['markdown', 'Markdown'], ['html', 'HTML'], ['bbcode', 'BBCode'
     .actions > span { grid-column: 1 / -1; }
     .actions > :global(.btn) { padding-inline: 0.5rem; }
   }
-  summary { cursor: pointer; width: fit-content; }
+  summary { display: flex; align-items: center; gap: 0.5rem; list-style: none; cursor: pointer; width: fit-content; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: ''; width: 0.45rem; height: 0.45rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 160ms var(--ease-out); }
+  details[open]:not([data-disclosure='closing']) summary::before { transform: rotate(45deg); }
   summary:hover { color: var(--brand-fg); }
   .snippet { display: grid; margin-top: 0.75rem; gap: 0.25rem; font-size: 0.8rem; }
   .snippet code { overflow-wrap: anywhere; user-select: all; }

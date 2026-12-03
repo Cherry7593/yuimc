@@ -26,7 +26,7 @@
     --r-lg: 16px;
     --r-pill: 999px;
 
-    --ease-out: cubic-bezier(0.25, 1, 0.5, 1);
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
     --header-h: 3.75rem;
@@ -95,7 +95,7 @@
     --shadow-md: 0 1px 3px rgb(16 24 40 / 0.05), 0 10px 24px -8px rgb(16 24 40 / 0.12);
     --shadow-lg: 0 2px 4px rgb(16 24 40 / 0.04), 0 18px 40px -12px rgb(16 24 40 / 0.18);
 
-    --header-bg: rgb(255 255 255 / 0.86);
+    --header-bg: rgb(255 255 255 / 0.93);
     --motd-bg: #f1f5f9;
     --motd-line: #e2e8f0;
     --motd-fg: #5b6472;
@@ -159,7 +159,7 @@
     --shadow-md: 0 1px 3px rgb(0 0 0 / 0.3), 0 12px 28px -10px rgb(0 0 0 / 0.55);
     --shadow-lg: 0 2px 4px rgb(0 0 0 / 0.3), 0 20px 44px -14px rgb(0 0 0 / 0.7);
 
-    --header-bg: rgb(22 24 28 / 0.86);
+    --header-bg: rgb(22 24 28 / 0.93);
     --motd-bg: #131519;
     --motd-line: #2a2e36;
     --motd-fg: #aaaaaa;
@@ -255,8 +255,9 @@
     z-index: var(--z-header);
     view-transition-name: site-header;
     background: var(--header-bg);
-    -webkit-backdrop-filter: blur(12px) saturate(1.5);
-    backdrop-filter: blur(12px) saturate(1.5);
+    contain: layout style;
+    -webkit-backdrop-filter: blur(8px) saturate(1.2);
+    backdrop-filter: blur(8px) saturate(1.2);
     border-bottom: 1px solid var(--line);
   }
   .header-row {
@@ -380,8 +381,8 @@
   .led[data-health='stale'],
   .led[data-health='unknown'] { box-shadow: none; }
   @media (prefers-reduced-motion: no-preference) {
-    [data-health='online'] .led::after,
-    .led[data-health='online']::after {
+    .readout [data-health='online'] .led::after,
+    [data-health='online'] :is(.dh-state, .dh-probe) .led::after {
       content: '';
       position: absolute;
       inset: -3px;
@@ -878,10 +879,23 @@
 ::view-transition-group(site-header) { animation: none; z-index: 2; }
 ::view-transition-old(site-header) { display: none; }
 ::view-transition-new(site-header) { animation: none; }
-::view-transition-old(root) { animation: 100ms cubic-bezier(0.4, 0, 1, 1) both vt-out; }
-::view-transition-new(root) { animation: 200ms var(--ease-out) 60ms both vt-in; }
+::view-transition-old(root) { animation: 130ms ease-in both vt-out; }
+::view-transition-new(root) { animation: 200ms var(--ease-out) both vt-in; }
 @keyframes vt-out { to { opacity: 0; transform: translateY(-4px); } }
 @keyframes vt-in { from { opacity: 0; transform: translateY(8px); } }
+/* Keep native details semantics (including keyboard and immediate `open` updates). */
+@supports selector(::details-content) and (interpolate-size: allow-keywords) and (transition-behavior: allow-discrete) {
+  @media (prefers-reduced-motion: no-preference) {
+    details[data-motion]::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      opacity: 0;
+      overflow: clip;
+      transition: block-size 180ms var(--ease-out), opacity 140ms, content-visibility 180ms allow-discrete;
+    }
+    details[data-motion][open]::details-content { block-size: auto; opacity: 1; }
+  }
+}
 /* theme switch: a plain cross-fade of the whole page */
 html.theme-vt::view-transition-group(site-header) { animation: none; }
 html.theme-vt::view-transition-old(root),
@@ -893,8 +907,8 @@ html.theme-vt::view-transition-new(site-header) { animation: 220ms ease both vt-
 
 @media (prefers-reduced-motion: no-preference) {
   html:not(.vt-nav, .no-enter) .enter {
-    animation: enter 420ms var(--ease-out) backwards;
-    animation-delay: calc(var(--enter-i, 0) * 45ms);
+    animation: enter 260ms var(--ease-out) backwards;
+    animation-delay: calc(var(--enter-i, 0) * 22ms);
   }
 }
 @keyframes enter { from { opacity: 0.4; transform: translateY(6px); } }

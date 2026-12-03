@@ -4,14 +4,18 @@
  * - POST /api/account/verify { email, code } → 跳回同站 returnTo
  * - POST /api/account/nickname { nickname } · POST /api/account/logout {}
  * Turnstile 仅在表单带 data-turnstile-key 时按需加载（显式渲染，token 一次一用，每次发送后重置）。
+ * 生命周期：按 page.client.ts 的 onPage 初始化（/login 不挂 ClientRouter，但不依赖这一点）；
+ * 离开页面时 signal 解绑全部监听、停掉冷却计时器并卸载 Turnstile 组件，api.js 全会话只注入一次。
  */
 import { announce } from './copy.client.ts';
 import { apiError, bindLogout, isOk, postJson, setBusy } from './api.client.ts';
+import { onPage } from './page.client.ts';
 import { safeReturnTo } from './return-to.ts';
 
 type Turnstile = {
   render: (el: HTMLElement, opts: Record<string, unknown>) => string;
   reset: (id?: string) => void;
+  remove?: (id?: string) => void;
 };
 declare global {
   interface Window {
@@ -22,16 +26,45 @@ declare global {
 
 const COOLDOWN_S = 60;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const TURNSTILE_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=mpTurnstileReady';
 
-export function initLoginPage() {
-  const page = document.querySelector<HTMLElement>('[data-login-page]');
-  if (!page) return;
-  const returnTo = safeReturnTo(page.dataset.returnTo);
-  initOtp(page, returnTo);
-  initAccount(page);
+/** 只注入一次 api.js；脚本加载完成（onload 回调）或失败时通知当前等待者。 */
+let tsScript: HTMLScriptElement | null = null;
+let tsWaiter: { ready: () => void; failed: () => void } | null = null;
+let tsScriptFailed = false;
+function loadTurnstile(ready: () => void, failed: () => void, signal: AbortSignal) {
+  if (window.turnstile) return ready();
+  if (tsScriptFailed) return failed();
+  const waiter = { ready, failed };
+  tsWaiter = waiter;
+  signal.addEventListener('abort', () => {
+    if (tsWaiter === waiter) tsWaiter = null;
+  }, { once: true });
+  window.mpTurnstileReady = () => tsWaiter?.ready();
+  if (tsScript) return; // 仍在加载：等 onload 回调
+  tsScript = document.createElement('script');
+  tsScript.src = TURNSTILE_SRC;
+  tsScript.async = true;
+  tsScript.defer = true;
+  tsScript.onerror = () => {
+    tsScriptFailed = true;
+    tsWaiter?.failed();
+  };
+  document.head.append(tsScript);
 }
 
-function initOtp(page: HTMLElement, returnTo: string) {
+export function initLoginPage() {
+  onPage((signal: AbortSignal) => {
+    const page = document.querySelector<HTMLElement>('[data-login-page]');
+    if (!page) return;
+    const returnTo = safeReturnTo(page.dataset.returnTo);
+    initOtp(page, returnTo, signal);
+    initAccount(page, signal);
+  });
+}
+
+function initOtp(page: HTMLElement, returnTo: string, signal: AbortSignal) {
+  const on = { signal };
   const emailForm = page.querySelector<HTMLFormElement>('form[data-login-email]');
   const codeForm = page.querySelector<HTMLFormElement>('form[data-login-code]');
   if (!emailForm || !codeForm) return;
@@ -49,6 +82,7 @@ function initOtp(page: HTMLElement, returnTo: string) {
   let sentEmail = '';
   let cooldownUntil = 0;
   let timer = 0;
+  signal.addEventListener('abort', () => window.clearInterval(timer), { once: true });
 
   const showError = (msg: string, field?: HTMLInputElement) => {
     errBox.textContent = msg;
@@ -88,7 +122,7 @@ function initOtp(page: HTMLElement, returnTo: string) {
   };
   if (siteKey && box) {
     const render = () => {
-      if (!window.turnstile || tsWidget !== undefined) return;
+      if (signal.aborted || !window.turnstile || tsWidget !== undefined || !box.isConnected) return;
       box.querySelector('[data-turnstile-wait]')?.remove();
       tsWidget = window.turnstile.render(box, {
         sitekey: siteKey,
@@ -108,20 +142,24 @@ function initOtp(page: HTMLElement, returnTo: string) {
         },
       });
     };
-    if (window.turnstile) render();
-    else {
-      window.mpTurnstileReady = render;
-      const s = document.createElement('script');
-      s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=mpTurnstileReady';
-      s.async = true;
-      s.defer = true;
-      s.onerror = () => {
-        tsFailed = true;
-        const wait = box.querySelector<HTMLElement>('[data-turnstile-wait]');
-        if (wait) wait.textContent = '人机验证加载失败，请检查网络后刷新页面。';
-      };
-      document.head.append(s);
-    }
+    const failed = () => {
+      tsFailed = true;
+      const wait = box.querySelector<HTMLElement>('[data-turnstile-wait]');
+      if (wait) wait.textContent = '人机验证加载失败，请检查网络后刷新页面。';
+    };
+    loadTurnstile(render, failed, signal);
+    // 离开页面：卸载组件（停止其 iframe / 计时器），token 作废
+    signal.addEventListener('abort', () => {
+      const id = tsWidget;
+      tsWidget = undefined;
+      tsToken = '';
+      if (id === undefined) return;
+      try {
+        window.turnstile?.remove?.(id);
+      } catch {
+        /* 组件已卸载 */
+      }
+    }, { once: true });
   }
 
   // ------------------------------------------------ 冷却
@@ -145,8 +183,8 @@ function initOtp(page: HTMLElement, returnTo: string) {
   emailInput.addEventListener('input', () => {
     emailInput.removeAttribute('aria-invalid');
     if (cooldownUntil > Date.now()) tick();
-  });
-  codeInput.addEventListener('input', () => codeInput.removeAttribute('aria-invalid'));
+  }, on);
+  codeInput.addEventListener('input', () => codeInput.removeAttribute('aria-invalid'), on);
 
   const showStep = (step: 'email' | 'code') => {
     emailForm.hidden = step !== 'email';
@@ -164,6 +202,7 @@ function initOtp(page: HTMLElement, returnTo: string) {
     const btn = emailForm.hidden ? resendBtn : sendBtn;
     setBusy(btn, true);
     const r = await postJson('/api/account/send', siteKey ? { email, turnstileToken: tsToken } : { email });
+    if (signal.aborted) return; // 已离开页面
     setBusy(btn, false);
     if (siteKey) tsReset();
     if (!isOk(r)) {
@@ -193,7 +232,7 @@ function initOtp(page: HTMLElement, returnTo: string) {
   emailForm.addEventListener('submit', (e) => {
     e.preventDefault();
     void send();
-  });
+  }, on);
 
   codeForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -203,15 +242,17 @@ function initOtp(page: HTMLElement, returnTo: string) {
     if (!/^\d{6}$/.test(code)) return showError('验证码是 6 位数字。', codeInput);
     setBusy(verifyBtn, true);
     const r = await postJson('/api/account/verify', { email: sentTo.textContent ?? '', code });
+    if (signal.aborted) return;
     if (isOk(r)) {
       say('登录成功，正在返回…');
+      // 会话 cookie 已变：整页加载同站返回地址（safeReturnTo 已过滤），不复用任何登录前的页面
       location.replace(returnTo);
       return;
     }
     setBusy(verifyBtn, false);
     showError(apiError(r), codeInput);
     codeInput.select();
-  });
+  }, on);
 
   resendBtn.addEventListener('click', () => {
     if (siteKey) {
@@ -224,7 +265,7 @@ function initOtp(page: HTMLElement, returnTo: string) {
       return;
     }
     void send();
-  });
+  }, on);
 
   page.querySelector<HTMLButtonElement>('[data-login-change-email]')?.addEventListener('click', () => {
     clearError();
@@ -232,10 +273,11 @@ function initOtp(page: HTMLElement, returnTo: string) {
     tick();
     emailInput.focus();
     emailInput.select();
-  });
+  }, on);
 }
 
-function initAccount(page: HTMLElement) {
+function initAccount(page: HTMLElement, signal: AbortSignal) {
+  const on = { signal };
   const form = page.querySelector<HTMLFormElement>('form[data-nickname-form]');
   if (form) {
     const input = form.querySelector<HTMLInputElement>('input[name="nickname"]')!;
@@ -245,7 +287,7 @@ function initAccount(page: HTMLElement) {
     input.addEventListener('input', () => {
       input.removeAttribute('aria-invalid');
       ok.hidden = true;
-    });
+    }, on);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       err.hidden = true;
@@ -261,6 +303,7 @@ function initAccount(page: HTMLElement) {
       if (nickname === input.defaultValue.trim()) return fail('昵称没有变化。');
       setBusy(btn, true);
       const r = await postJson('/api/account/nickname', { nickname });
+      if (signal.aborted) return;
       setBusy(btn, false);
       if (!isOk(r)) return fail(apiError(r));
       const saved = typeof r.data.nickname === 'string' && r.data.nickname ? r.data.nickname : nickname;
@@ -269,10 +312,10 @@ function initAccount(page: HTMLElement) {
       ok.hidden = false;
       announce('昵称已更新');
       syncHeader(saved);
-    });
+    }, on);
   }
 
-  bindLogout(page.querySelector<HTMLButtonElement>('[data-login-logout]'), page.querySelector<HTMLElement>('[data-logout-error]'));
+  bindLogout(page.querySelector<HTMLButtonElement>('[data-login-logout]'), page.querySelector<HTMLElement>('[data-logout-error]'), signal);
 }
 
 /** 改名后同步顶栏，不必刷新。 */
