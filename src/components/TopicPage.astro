@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import { site } from '../config/site.ts';
-import { listLiveServers } from '../lib/db.ts';
+import { listLiveServers, readConsistent } from '../lib/db.ts';
 import { cardRows } from '../lib/card-row.ts';
 import { matchesTopic, type Topic } from '../lib/topics.ts';
 import { compareFacets, versionCatalog } from './filters.ts';
@@ -11,10 +11,11 @@ import ServerCard from './ServerCard.astro';
 interface Props { topic?: Topic }
 const { topic } = Astro.props;
 const now = Date.now();
-const members = topic ? listLiveServers(now).filter(s => matchesTopic(topic, s)) : [];
-const catalog = versionCatalog(members);
 const cmp = compareFacets('featured');
-const rows = cardRows(members, catalog, now).sort((a, b) => cmp(a.facet, b.facet));
+const rows = topic ? readConsistent(() => {
+  const members = listLiveServers(now).filter(s => matchesTopic(topic, s));
+  return cardRows(members, versionCatalog(members), now);
+}).sort((a, b) => cmp(a.facet, b.facet)) : [];
 const url = topic ? `${site.url}${topic.path}` : undefined;
 const jsonLd = topic ? [
   {

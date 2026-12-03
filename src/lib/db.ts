@@ -91,15 +91,29 @@ function currentEpoch(d: DatabaseSync) {
   if (!probe) epochProbes.set(d, probe = d.prepare(`SELECT ${EPOCH_SQL} AS epoch`));
   return String(probe.get()?.epoch);
 }
-/** Cheap checks first; the epoch probe last. Never inside a transaction (uncommitted rows). */
+/** Group synchronous directory reads under one WAL snapshot. Never publish uncommitted caller data. */
+let reader: DatabaseSync | undefined;
+export function readConsistent<T>(read: () => T): T {
+  const d = db();
+  if (d.isTransaction) return read();
+  d.exec('BEGIN DEFERRED');
+  reader = d;
+  try { return read(); }
+  finally { reader = undefined; d.exec('ROLLBACK'); }
+}
+const mayCache = (d: DatabaseSync) => !d.isTransaction || reader === d;
+
+/** Cheap checks first; the epoch probe also establishes the read transaction's snapshot. */
 export function snapshotHit<T>(s: Snapshot<T> | undefined, d: DatabaseSync, now: number): s is Snapshot<T> {
-  if (!s || s.conn !== d || d.isTransaction || !(now >= s.now && now - s.now <= SNAPSHOT_SKEW_MS)) return false;
+  if (!s || s.conn !== d || !mayCache(d) || !(now >= s.now && now - s.now <= SNAPSHOT_SKEW_MS)) return false;
   const age = performance.now() - s.born;
   return age >= 0 && age <= SNAPSHOT_TTL_MS && currentEpoch(d) === s.epoch;
 }
 /** `epoch` must come from the same statement (or an earlier one) as `value`, never a later one. */
 export function snapshotOf<T>(d: DatabaseSync, epoch: unknown, now: number, value: T): Snapshot<T> | undefined {
-  return typeof epoch === 'string' && Number.isFinite(now) && !d.isTransaction
+  // Empty reads have no first row to carry the epoch. This probe is still in their read transaction.
+  if (epoch === undefined && reader === d) epoch = currentEpoch(d);
+  return typeof epoch === 'string' && Number.isFinite(now) && mayCache(d)
     ? { conn: d, epoch, now, born: performance.now(), value } : undefined;
 }
 
@@ -125,6 +139,9 @@ let liveSnapshot: Snapshot<Server[]> | undefined;
  * re-cut exactly at `now`; 24h/7d aggregates may lag by at most that skew. Each call gets its own copies.
  */
 export function listLiveServers(now: number): Server[] {
+  return readConsistent(() => liveServersInSnapshot(now));
+}
+function liveServersInSnapshot(now: number): Server[] {
   const d = db();
   if (!snapshotHit(liveSnapshot, d, now)) {
     const epoch: { value?: unknown } = {};

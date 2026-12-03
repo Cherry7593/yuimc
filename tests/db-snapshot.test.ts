@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync, StatementSync } from 'node:sqlite';
 import { STALE_MS } from '../src/components/status.ts';
 import { HOUR } from '../src/components/chart.ts';
-import { db, listLiveServers, listServers, recordSample, SNAPSHOT_SKEW_MS, SNAPSHOT_TTL_MS } from '../src/lib/db.ts';
+import { db, listLiveServers, listServers, readConsistent, recordSample, SNAPSHOT_SKEW_MS, SNAPSHOT_TTL_MS } from '../src/lib/db.ts';
 import { cardRows } from '../src/lib/card-row.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'minepulse-snapshot-'));
@@ -141,4 +141,50 @@ test('结构变更（schema_version）同样失效', () => {
   assert.equal('snapshot_extra' in listLiveServers(T)[0], false);
   db().exec('ALTER TABLE servers ADD COLUMN snapshot_extra INTEGER NOT NULL DEFAULT 7');
   assert.equal((listLiveServers(T)[0] as unknown as { snapshot_extra: number }).snapshot_extra, 7);
+});
+
+function commitElsewhere(sql: string) {
+  const other = new DatabaseSync(path);
+  try { other.exec('PRAGMA busy_timeout=5000'); other.exec(sql); } finally { other.close(); }
+}
+
+test('空列表、空样本同样可命中；另一连接写入后立即可见', t => {
+  reset();
+  db().exec('UPDATE servers SET last_online=0');
+  assert.deepEqual(slugs(T), []);
+  db().exec('DELETE FROM server_samples; UPDATE servers SET last_online=1 WHERE id=1');
+  assert.deepEqual(pts(T), [[1, []]]);
+  const count = reads(t);
+  assert.deepEqual(pts(T), [[1, []]]);
+  assert.equal(count.data(), 0, '空样本也命中快照');
+  db().exec('UPDATE servers SET last_online=0');
+  assert.deepEqual(slugs(T), []);
+  const before = count.data();
+  assert.deepEqual(slugs(T + 1_000), []);
+  assert.equal(count.data(), before, '空列表也命中快照');
+  commitElsewhere(`UPDATE servers SET last_online=1 WHERE id=1; INSERT INTO server_samples VALUES (1,${T},1,6,20,30)`);
+  assert.deepEqual(slugs(T + 1_000), ['a'], '其他连接上架立即可见');
+  assert.deepEqual(pts(T + 1_000, [1]), [[1, [6]]], '其他连接新增样本立即可见');
+});
+
+test('列表与曲线在同一只读快照内：中途跨连接换地址/下架不会拼出旧地址+新曲线', t => {
+  reset();
+  const page = (between = () => {}) => readConsistent(() => {
+    const list = listLiveServers(T);
+    between();
+    return cardRows(list, [], T).map(r => [r.s.address, r.pts.map(p => p.p)]);
+  });
+  const old = [['a.example', [1, 2, 3]], ['b.example', [7]]];
+  assert.deepEqual(page(), old);
+  const count = reads(t);
+  assert.deepEqual(page(), old);
+  assert.equal(count.data(), 0, '作用域内照常命中两份快照');
+  assert.equal(db().isTransaction, false, '作用域结束即释放读事务');
+  const swap = `UPDATE servers SET address='a2.example' WHERE id=1; DELETE FROM server_samples WHERE server_id=1;
+    INSERT INTO server_samples VALUES (1,${T},1,99,20,30); UPDATE servers SET status='archived' WHERE id=2`;
+  assert.deepEqual(page(() => commitElsewhere(swap)), old, '整页仍是旧一致视图');
+  assert.deepEqual(page(), [['a2.example', [99]]], '下一次请求立即看到新身份与新曲线');
+  reset();
+  slugs(T); // 列表快照已热，曲线快照为冷
+  assert.deepEqual(page(() => commitElsewhere(swap)), old, '列表命中缓存时曲线也读同一快照');
 });

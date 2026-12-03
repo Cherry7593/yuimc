@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { db, EPOCH_SQL, SNAPSHOT_SKEW_MS, snapshotHit, snapshotOf, type Snapshot } from './db.ts';
+import { db, readConsistent, EPOCH_SQL, SNAPSHOT_SKEW_MS, snapshotHit, snapshotOf, type Snapshot } from './db.ts';
 import { HOUR, type Pt } from '../components/chart.ts';
 import { isNum } from '../components/format.ts';
 
@@ -46,8 +46,11 @@ function bound(pts: readonly Pt[], t: number, inclusive: boolean) {
  * Returned arrays are per call; the shared points are frozen.
  */
 export function snapshotPoints(ids: number[], hours: number, now: number): Map<number, Pt[]> {
+  if (!ids.length) return new Map();
+  return readConsistent(() => pointsInSnapshot(ids, hours, now));
+}
+function pointsInSnapshot(ids: number[], hours: number, now: number): Map<number, Pt[]> {
   const out = new Map<number, Pt[]>();
-  if (!ids.length) return out;
   const d = db(), from = now - hours * HOUR;
   const wanted = new Set(ids), snap = listPoints;
   let byId: Map<number, readonly Pt[]>;
