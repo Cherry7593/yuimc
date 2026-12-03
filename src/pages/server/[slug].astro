@@ -3,6 +3,7 @@ import Base from '../../layouts/Base.astro';
 import { site } from '../../config/site.ts';
 import { getServer } from '../../lib/db.ts';
 import type { Server } from '../../lib/model.ts';
+import EmptyMascot from '../../components/EmptyMascot.astro';
 import Icon from '../../components/Icon.astro';
 import ServerDetail from '../../components/ServerDetail.astro';
 import { samplePoints } from '../../lib/history.ts';
@@ -78,7 +79,7 @@ const v = server ? view(server) : null;
     <Base title="没有找到这个服务器" description="该服务器不存在、尚未通过审核或已下架。" noindex>
       <section class="shell notfound">
         <div class="empty" data-not-found>
-          <Icon name="search" size={28} />
+          <EmptyMascot />
           <h1>没有找到这个服务器</h1>
           <p>它可能还在审核队列里、已经下架，或者链接拼写有误。</p>
           <div class="notfound-cta">

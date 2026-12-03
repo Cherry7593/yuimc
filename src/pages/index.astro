@@ -4,6 +4,7 @@ import { site } from '../config/site.ts';
 import { listLiveServers } from '../lib/db.ts';
 import { cardRows } from '../lib/card-row.ts';
 import ServerCard from '../components/ServerCard.astro';
+import EmptyMascot from '../components/EmptyMascot.astro';
 import Finder from '../components/Finder.astro';
 import Icon from '../components/Icon.astro';
 import { compareFacets, versionCatalog, versionLabel, facetMatcher, parseState, stateToQuery } from '../components/filters.ts';
@@ -100,6 +101,7 @@ const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人�
       {
         rows.length === 0 ? (
           <div class="empty" data-catalog-empty>
+            <EmptyMascot />
             <h3>当前没有在线服务器</h3>
             <a href="/submit" class="btn btn-primary">提交服务器</a>
           </div>
@@ -111,7 +113,9 @@ const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人�
               ))}
             </div>
             <div class="empty" data-filter-empty hidden={visible.size > 0}>
-              <h3>没有符合条件的服务器</h3>
+              <EmptyMascot />
+              <h3>没找到匹配的服务器</h3>
+              <p>换个关键词，或重置筛选再看看。</p>
               <a href="/" class="btn btn-sm" data-filter-empty-reset>
                 <Icon name="reset" size={14} />
                 重置筛选
@@ -153,7 +157,30 @@ const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人�
     gap: 0.5rem 2rem;
     padding-block: 1.25rem 1rem;
   }
-  @media (min-width: 1024px) { .hero { padding-block: 1.75rem 1.25rem; } }
+  @media (min-width: 768px) {
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) clamp(12rem, 22vw, 18rem);
+      grid-template-rows: 1fr 1fr;
+      align-items: start;
+      row-gap: 0.5rem;
+      padding-block: 0.75rem;
+    }
+    .hero-title { align-self: end; }
+    /* Decorative CSS art: narrow viewports never request the portrait. */
+    .hero::after {
+      content: '';
+      grid-area: 1 / 2 / 3 / 3;
+      height: 7.75rem;
+      background: image-set(url('/brand/mascot-hero-sm.webp') 2x, url('/brand/mascot-hero.webp') 3x) center top / auto 9rem no-repeat,
+        radial-gradient(ellipse at 50% 70%, var(--hero-halo, transparent), transparent 68%);
+      mask-image: linear-gradient(to bottom, black 86%, transparent);
+    }
+    :global([data-theme='dark']) .hero::after {
+      --hero-halo: var(--brand-soft);
+      filter: brightness(0.94);
+    }
+  }
   .hero-title {
     font-size: clamp(1.4rem, 1.15rem + 1vw, 1.85rem);
     line-height: 1.2;

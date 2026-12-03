@@ -5,6 +5,7 @@ import { listLiveServers } from '../lib/db.ts';
 import { cardRows } from '../lib/card-row.ts';
 import { matchesTopic, type Topic } from '../lib/topics.ts';
 import { compareFacets, versionCatalog } from './filters.ts';
+import EmptyMascot from './EmptyMascot.astro';
 import ServerCard from './ServerCard.astro';
 
 interface Props { topic?: Topic }
@@ -44,6 +45,7 @@ const jsonLd = topic ? [
         </div>}
       </section>
     </> : <div class="empty" data-topic-not-found>
+      <EmptyMascot />
       <h1>没有找到这个专题</h1><a href="/" class="btn btn-sm">返回服务器列表</a>
     </div>}
   </div>
