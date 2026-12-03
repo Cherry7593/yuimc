@@ -51,9 +51,10 @@ Modrinth 风格的 Minecraft 社区目录：**默认清爽浅色**（暖灰白�
 
 - **运行时**：Astro `output: 'server'` + `@astrojs/node` standalone；`astro.config.mjs` 把入口换成 `src/standalone.ts`，由它在进程启动时调用 `startPoller()`，所以空闲站点也会采样（需 `ENABLE_BUILTIN_POLLER=true`）。
 - **数据**：`src/lib/db.ts` 用 `node:sqlite`，表 `servers`、`server_samples`、`probe_leases`；`probe_leases` 防止同一服务器被并发重复探测。演示库由 `application_id` 与固定文件名识别，生产环境拒绝打开。
-- **目录读取**：`history.ts` 按成员 ID 和页面时刻批量读取有序样本；`card-row.ts` 生成的状态和 24H 摘要供卡片、排序与迷你图共用。7 天统计仍按请求时间计算；只复用采样写入的 SQL 语句，不缓存窗口结果。详情推荐只读已上架条目的排名字段，并只给入选项取图标。
+- **目录读取**：首页和专题在同一 SQLite 读事务内读取在线成员与 24H 历史。进程内短快照只服务 10 秒内的页面时刻；同连接写入、其他连接提交或结构变化都会使其失效。在线状态和历史点按页面时刻裁剪，7 天聚合最多滞后 10 秒。迷你图仅简化渲染路径，统计仍基于所有真实样本。真实图标由 `/icon/<slug>?v=<内容哈希>` 返回，和私有 HTML 分开缓存。
 - **探测**：默认端口与名义采样周期在纯模块 `src/lib/model.ts`；`src/lib/protocol.ts` 是探测入口，`src/lib/probe/` 分管 Java/基岩协议与目标地址策略（仅公网 IPv4、直填与 SRV 共用高位端口规则并排除敏感端口，详见 README「探测目标范围」）；`src/lib/poller.ts` 负责调度、并发上限与优雅停止。
 - **安全边界**：`security.ts`/`api-guard.ts` 做同源与 JSON 校验和限流；`challenge.ts` 与 `signed-token.ts` 实现 MOTD 口令验证（签名 HttpOnly cookie 绑定用户与目标）；`auth.ts` 管后台会话。代理头只在 `TRUST_PROXY=1` 时才被信任。
+- **软导航**：公开页使用 Astro ClientRouter 与悬停预取，不在客户端另存私有 HTML；认证链接和后台保持整页加载。页面组件通过 `page.client.ts` 的 `onPage(signal)` 初始化，离开时解绑监听。
 - **页面**：`index`（筛选列表）、`server/[slug]`（详情与 24h/7d 图表）、`submit`（投稿）、`admin`（审核），另有 `sitemap.xml`、`robots.txt` 与 `/api/*`。
 
 ## 筛选

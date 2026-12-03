@@ -12,6 +12,7 @@ import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 import { chromium } from 'playwright-core';
 import { communitySmoke } from './smoke-community.mjs';
+import { navigationSmoke } from './smoke-navigation.mjs';
 
 const run = promisify(execFile);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -162,7 +163,8 @@ const visibleCards = (page) => page.locator('[data-server-card]:not([hidden])');
 async function main() {
   assert(existsSync(ENTRY), `缺少生产构建 ${ENTRY}，请先 npm run build`);
   const communityOnly = process.argv.includes('--community-only');
-  for (const f of existsSync(SHOTS) ? readdirSync(SHOTS) : []) if ((communityOnly ? /^smoke-community-.*\.png$/ : /^smoke-.*\.png$/).test(f)) rmSync(join(SHOTS, f));
+  const navigationOnly = process.argv.includes('--navigation-only');
+  for (const f of !navigationOnly && existsSync(SHOTS) ? readdirSync(SHOTS) : []) if ((communityOnly ? /^smoke-community-.*\.png$/ : /^smoke-.*\.png$/).test(f)) rmSync(join(SHOTS, f));
   const tmp = mkdtempSync(join(tmpdir(), 'minepulse-e2e-'));
   tempDirs.push(tmp);
 
@@ -174,6 +176,7 @@ async function main() {
     catch { browser = await chromium.launch(launch); }
   }
 
+  if (navigationOnly) return demoUi(tmp, true);
   phase('登录与社区');
   await step('隔离邮箱登录、玩家互动、服主回复与评价审核', () => communitySmoke({
     tmp, localContext, startServer, stopServer, shots: SHOTS, noOverflow,
@@ -644,7 +647,7 @@ async function seededDirectory(tmp) {
   await stopServer(B);
 }
 
-async function demoUi(tmp) {
+async function demoUi(tmp, navigationOnly = false) {
   phase('C 演示库·UI');
   const dbC = join(tmp, 'c', 'minepulse-demo.db');
   const demoEnv = { NODE_ENV: 'test', DB_PATH: dbC, DEMO_DATA_BANNER: 'true' };
@@ -658,7 +661,18 @@ async function demoUi(tmp) {
 
   for (const vp of [{ n: 390, w: 390, h: 844, mobile: true }, { n: 1440, w: 1440, h: 900, mobile: false }]) {
     const tag = `${vp.n}px`;
-    const ctx = await localContext(C, { viewport: { width: vp.w, height: vp.h }, isMobile: vp.mobile, hasTouch: vp.mobile, deviceScaleFactor: 1 });
+    const options = { viewport: { width: vp.w, height: vp.h }, isMobile: vp.mobile, hasTouch: vp.mobile, deviceScaleFactor: 1 };
+    for (const theme of ['light', 'dark']) await step(`${tag} ${theme} 卡片软导航、历史恢复与交互`, async () => {
+      const ctx = await localContext(C, options);
+      try {
+        const page = await ctx.newPage();
+        const w = watch(page, C);
+        await navigationSmoke(page, C.base, theme, vp.mobile);
+        w.expectClean(`${tag} ${theme} 软导航`);
+      } finally { await ctx.close(); }
+    });
+    if (navigationOnly) continue;
+    const ctx = await localContext(C, options);
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: C.base });
     const page = await ctx.newPage();
     const w = watch(page, C);
