@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { submissionBinding } from './smoke-simple-submit.mjs';
 import { createUserSession, findOrCreateEmailUser, USER_COOKIE } from '../src/lib/user-auth.ts';
 
 export async function privacyReportsSmoke({ tmp, startServer, stopServer, localContext, sample, sessionSecret }) {
@@ -25,6 +26,7 @@ export async function privacyReportsSmoke({ tmp, startServer, stopServer, localC
     try {
       d.exec('BEGIN IMMEDIATE');
       ownerUser = findOrCreateEmailUser(d, 'owner@example.invalid', Date.now());
+      d.prepare('UPDATE users SET nickname=? WHERE id=?').run('冒烟投稿玩家', ownerUser.id);
       adminUser = findOrCreateEmailUser(d, adminEmail, Date.now());
       d.prepare(`INSERT INTO servers(slug,name,address,port,status,verified_owner,owner_user_id)
         VALUES (?, '冒烟测试服', ?, 25570, 'approved', 1, ?)`).run(slug, address, ownerUser.id);
@@ -90,6 +92,8 @@ export async function privacyReportsSmoke({ tmp, startServer, stopServer, localC
     await admin.locator('[data-admin-report-filter]').getByRole('link', { name: /已处理/ }).click();
     await admin.locator('[data-admin-reports][data-filter=resolved] [data-status=resolved]').filter({ hasText: detail }).waitFor();
     assert.equal(await admin.locator('[data-admin-reports-open]').count(), 0);
+
+    await submissionBinding({ srv, owner, ownerUser, admin, adminUser, guest });
   } finally {
     for (const ctx of contexts) await ctx.close();
     await stopServer(srv);

@@ -50,7 +50,12 @@ export function migrateCommunity(d: DatabaseSync) {
       created_at INTEGER NOT NULL, PRIMARY KEY(review_id,user_id)
     ) WITHOUT ROWID;
   `);
-  if (!d.prepare('PRAGMA table_info(servers)').all().some(col => col.name === 'owner_user_id')) {
+  const cols = new Set(d.prepare('PRAGMA table_info(servers)').all().map(col => col.name));
+  if (!cols.has('owner_user_id')) {
     d.exec('ALTER TABLE servers ADD COLUMN owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  }
+  // 登录投稿时的会话账号（仅后台可见）；旧投稿与游客投稿为 NULL。不是服主身份，过审时管理员显式勾选才绑定为服主。
+  if (!cols.has('submitted_by_user_id')) {
+    d.exec('ALTER TABLE servers ADD COLUMN submitted_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
   }
 }

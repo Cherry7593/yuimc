@@ -73,6 +73,23 @@ const good = {
   description: '第一行\r\n\r\n\r\n\r\n第二行\u202e', kook_url: 'https://kook.top/abc',
 };
 
+test('探测与投稿共用地址框：全角、拆分、端类型默认端口和端口冲突', () => {
+  for (const validate of [validateProbeInput, validateSubmission]) {
+    for (const [edition, defaultPort] of [['java', 25565], ['crossplay', 25565], ['bedrock', 19132]] as const) {
+      for (const [address, port, expected] of [
+        ['mc.example.com', undefined, defaultPort], ['mc.example.com', 30000, 30000],
+        ['mc。example.com ： ３００００', undefined, 30000], ['mc.example.com:30000', 30000, 30000],
+      ] as const) {
+        const result = validate({ ...good, address, port, edition });
+        assert.ok(result.ok && result.value.address === 'mc.example.com' && result.value.port === expected);
+      }
+    }
+    for (const [address, port] of [['mc.example.com：30000', 30001], ['mc.example.com：80'], ['mc.example.com:abc'], ['mc.example.com：99999']]) {
+      assert.equal(validate({ ...good, address, port }).ok, false);
+    }
+  }
+});
+
 test('投稿校验：清洗文本、去重标签、URL 白名单、蜜罐', () => {
   const r = validateSubmission(good);
   assert.ok(r.ok);

@@ -12,9 +12,9 @@ import { adminReports, reportCounts } from '../lib/reports.ts';
 import { REPORT_STATUSES, REPORT_STATUS_LABEL, adminReportsHref, parseReportFilter, type AdminReportRow, type ReportFilter } from '../components/report.ts';
 import { adminReviews, PAGE_SIZE as REVIEW_PAGE_SIZE, type AdminReviewRow } from '../lib/community.ts';
 import { adminEmails, adminPassword, isAdmin } from '../lib/auth.ts';
-import { listForAdmin } from '../lib/db.ts';
+import { listForAdmin, type AdminServer } from '../lib/db.ts';
 import { parseStatusFilter, statusCounts, type AdminStatusFilter } from '../lib/actions.ts';
-import { AUTH_MODES, EDITIONS, LOCALES, REGIONS, type Server, type Status } from '../lib/model.ts';
+import { AUTH_MODES, EDITIONS, LOCALES, REGIONS, type Status } from '../lib/model.ts';
 import { motdVars, normalizeRuns } from '../components/motd.ts';
 import { AUTH_LABEL, EDITION_LABEL, EDITION_SHORT, LOCALE_LABEL, REGION_LABEL, fmtDateTime, fmtInt, pageNumber, relTime, safeHttpUrl } from '../components/format.ts';
 import { HEALTH_LABEL, health } from '../components/status.ts';
@@ -35,7 +35,7 @@ const filter: AdminStatusFilter = parseStatusFilter(Astro.url.searchParams.get('
 const viewParam = Astro.url.searchParams.get('view');
 const view: 'servers' | 'reviews' | 'reports' = viewParam === 'reviews' ? 'reviews' : viewParam === 'reports' ? 'reports' : 'servers';
 const rpage = pageNumber(Astro.url.searchParams.get('rpage'));
-const servers: Server[] = authed && view === 'servers' ? listForAdmin(filter) : [];
+const servers: AdminServer[] = authed && view === 'servers' ? listForAdmin(filter) : [];
 const reviews: AdminReviewRow[] = authed && view === 'reviews' ? adminReviews(rpage) : [];
 const reviewHref = (n: number) => (n <= 1 ? '/admin?view=reviews' : `/admin?view=reviews&rpage=${n}`);
 // 信息纠错 / 举报：默认只看待处理；待处理数显示在视图切换角标上
@@ -251,6 +251,10 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
                       {s.qq_group && <span class="num">QQ {s.qq_group}</span>}
                       {!web && !kook && !s.qq_group && '—'}
                     </dd></div>
+                    <div><dt>投稿人</dt><dd data-submitter>{s.submitted_by_user_id == null
+                      ? <span class="muted">游客或账号已删除</span>
+                      : <><span class="acct">{s.submitter_nickname}</span> <span class="num muted">#{s.submitted_by_user_id} · {s.submitter_email}</span></>}</dd></div>
+                    {s.owner_user_id != null && <div><dt>服主</dt><dd data-owner><span class="acct">{s.owner_nickname ?? '（账号已删除）'}</span> <span class="num muted">#{s.owner_user_id}</span></dd></div>}
                     <div><dt>来源</dt><dd class="num muted" title="投稿者网络标识（带密钥哈希）">{s.ip_hash ? s.ip_hash.slice(0, 12) : '—'}</dd></div>
                   </dl>
                 </div>
@@ -260,6 +264,17 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
                 )}
 
                 <footer class="srv-actions">
+                  {s.status === 'pending' && s.submitted_by_user_id != null && (s.owner_user_id == null ? (
+                    <div class="bind" data-bind>
+                      <label class="check">
+                        <input type="checkbox" name="bindSubmitter" data-bind-submitter aria-describedby={`b-${s.id}-h`} />
+                        <span class="bind-label"><Icon name="user" size={14} />通过时绑定投稿账号为服主</span>
+                      </label>
+                      <p class="bind-hint" id={`b-${s.id}-h`}>勾选后「{s.submitter_nickname}」成为已认证服主，可管理本服联系入口、回复评价；只随「通过上架」「通过并精选」生效，默认不绑定。</p>
+                    </div>
+                  ) : (
+                    <p class="bind bind-kept muted" data-bind-kept><Icon name="user" size={14} />已有服主账号，通过时保留，不绑定投稿账号。</p>
+                  ))}
                   <div class="grp">
                     {s.status === 'pending' && <>
                       <button type="button" class="btn btn-primary btn-sm" data-act="status" data-value="approved"><Icon name="check" size={14} />通过上架</button>
@@ -504,6 +519,12 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
     background: var(--surface-2);
   }
   .grp { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .acct { color: var(--fg); font-weight: 600; }
+  .bind { flex: 1 1 100%; min-width: 0; display: grid; gap: 0.1rem; }
+  .bind-label { display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 600; color: var(--fg); }
+  .bind-hint { padding-left: 1.6rem; font-size: 0.78rem; line-height: 1.55; color: var(--fg-3); overflow-wrap: anywhere; }
+  .bind:has(input:checked) .bind-label { color: var(--brand-fg); }
+  .bind-kept { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; }
   .btn[aria-pressed='true'] { color: var(--amber-fg); border-color: var(--amber-line); background: var(--amber-soft); }
 
   .edit { border-top: 1px solid var(--line-soft); }
@@ -559,6 +580,8 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
       duplicate: '已有相同地址 / 端口 / 版本的服务器。',
       probe_failed: '探测失败。',
       probe_partial_failure: '部分服务器探测失败，其余已更新。',
+      not_pending: '这条投稿已不是待审核状态，无法绑定投稿账号，请刷新后再试。',
+      target_changed: '修改地址后不能同时绑定投稿账号，请分两步操作。',
     };
     if (e === 'invalid_input') {
       const f = Object.entries(r.data.fields ?? {}).map(([k, v]) => readableField(v) ?? `${k}: ${v}`).join('，');
@@ -690,10 +713,14 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
         const value = btn.dataset.value!;
         const patch = act === 'approve-featured' ? { status: 'approved', featured: 1 }
           : act === 'status' ? { status: value } : { [act]: Number(value) };
-        r = await post('/api/admin/servers', { id, patch });
+        // 显式勾选才绑定，且只随「通过」发送；拒绝等操作忽略勾选。
+        const approving = patch.status === 'approved';
+        const bindSubmitter = approving && row?.querySelector<HTMLInputElement>('input[data-bind-submitter]')?.checked === true;
+        r = await post('/api/admin/servers', bindSubmitter ? { id, patch, bindSubmitter: true } : { id, patch });
         busy(btn, false);
         if (r.status !== 200) return show(message(r), 'error');
-        reloadWith(`#${id} 已更新`, String(id));
+        const bound = r.data?.bound;
+        reloadWith(bound === true ? `#${id} 已上架，投稿账号已设为服主` : bound === false ? `#${id} 已上架，未绑定投稿账号` : `#${id} 已更新`, String(id));
       }, on);
 
       // 编辑：只提交改动过的字段；地址/端口/版本任一改动则三者一起提交。

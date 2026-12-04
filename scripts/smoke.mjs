@@ -14,6 +14,7 @@ import { chromium } from 'playwright-core';
 import { communitySmoke } from './smoke-community.mjs';
 import { navigationSmoke } from './smoke-navigation.mjs';
 import { privacyReportsSmoke } from './smoke-privacy-reports.mjs';
+import { fillSimpleSubmission, singleAddress } from './smoke-simple-submit.mjs';
 
 const run = promisify(execFile);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -179,7 +180,7 @@ async function main() {
   }
 
   if (navigationOnly) return demoUi(tmp, true);
-  if (!communityOnly) await step('隐藏地址、游客复制群号与举报处理', () => privacyReportsSmoke({
+  if (!communityOnly) await step('隐藏地址、游客举报与投稿审核绑定权限', () => privacyReportsSmoke({
     tmp, startServer, stopServer, localContext, sample, sessionSecret: SESSION,
   }));
   if (privacyOnly) return;
@@ -245,34 +246,23 @@ async function submissionAndModeration(tmp) {
     eq((await post(A, '/api/admin/login', { password: 'definitely-wrong-' + randomBytes(4).toString('hex') })).status, 401, '错误口令');
   });
 
-  await step('UI 投稿 TSL（探测预览 → 资料 → 不勾验证 → 回执）', async () => {
+  await step('UI 游客投稿：单框地址、探测预填、手填保留、标签及折叠错误', async () => {
     await pageA.goto(A.base + '/submit');
-    await pageA.fill('#f-address', PROBE_IP);
-    await pageA.click('[data-action="probe"]');
-    await pageA.waitForSelector('[data-preview][data-state="live"]', { timeout: 25_000 });
-    const addr = await pageA.textContent('[data-pv-addr]');
-    assert(addr.includes(`${PROBE_IP}:25565`), `预览地址不对：${addr}`);
-    for (const [field, value] of Object.entries({ name: 'TSL E2E', summary: '端到端测试投稿，审核通过前不应公开', tags: '纯净生存，养老建筑', contact: 'e2e@example.invalid' }))
-      await pageA.fill(`#f-${field}`, value);
-    assert(await pageA.locator('[data-verify]').isDisabled(), '未获取口令时验证勾选框应为禁用');
-    await pageA.click('[data-action="challenge"]');
-    await pageA.locator('[data-token-code]').filter({ hasText: /^MP-[A-Z2-9]{8}$/ }).waitFor();
-    await pageA.click('[data-action="check-token"]');
-    await pageA.locator('[data-check-result]').filter({ hasText: '暂未检测到口令' }).waitFor();
-    assert(!await pageA.locator('[data-verify]').isChecked(), '未设置 MOTD 不得自动验主');
+    await fillSimpleSubmission(pageA, PROBE_IP);
+    wA.expectOnly('折叠字段校验', /(?:http 400:|console\.error: .*400.* @) .*\/api\/submit$/);
     await shot(pageA, 'a1-submit-form');
     await pageA.click('[data-action="submit"]');
     await pageA.waitForSelector('[data-receipt]:not([hidden])', { timeout: 15_000 });
     const code = (await pageA.textContent('[data-rc-code]')).trim();
     assert(/^MP-\d{6}$/.test(code), `回执编号格式：${code}`);
     id = Number(code.slice(3));
-    assert(await pageA.locator('[data-rc-verified]').isHidden(), '未验证投稿不应显示已验证');
+    eq(await pageA.locator('[data-rc-addr]').innerText(), `${PROBE_IP}:25566`, '回执应保留单框填写的非默认端口');
     await shot(pageA, 'a2-submit-receipt');
     wA.expectClean('投稿页');
   });
   await step('重复投稿被拒（409）', async () => {
     const r = await post(A, '/api/submit', {
-      address: PROBE_IP, edition: 'java', name: 'TSL dup', summary: '重复投稿应被拒绝', region: 'cn', auth_mode: 'online',
+      address: `${PROBE_IP}:25566`, edition: 'java', name: 'TSL dup', summary: '重复投稿应被拒绝', region: 'cn', auth_mode: 'online',
       locale: 'zh-CN', tags: [], version_range: '', contact: '', description: '', website_url: '', qq_group: '', kook_url: '', verify: false, hp: '',
     });
     eq(r.status, 409, '重复投稿');
@@ -324,6 +314,8 @@ async function submissionAndModeration(tmp) {
     await updateStatus('approved');
     const j = await pub();
     eq(j.total, 1, '公开 total'); eq(j.servers[0].slug, slug, '公开 slug');
+    eq(j.servers[0].port, 25566, '单框中的非默认端口');
+    sameList([...j.servers[0].tags].sort(), ['纯净生存', '红石剧场'].sort(), '预设与自定义标签均已保存');
     eq((await get(A, `/server/${slug}`)).status, 200, '详情');
     const home = await (await get(A, '/')).text();
     assert(home.includes(`data-slug="${slug}"`), '首页应出现该卡片');
@@ -736,6 +728,8 @@ async function demoUi(tmp, navigationOnly = false) {
       eq(await theme(), 'dark', '跨页面保持深色');
       await capture('深色详情', 'detail-dark');
       await goto('/submit');
+      eq(await theme(), 'dark', '投稿页深色');
+      await singleAddress(page);
       await capture('深色提交页', 'submit-dark');
 
       await page.locator('button[data-theme-toggle]').click();
@@ -928,7 +922,8 @@ async function demoUi(tmp, navigationOnly = false) {
 
     await step(`${tag} 提交页 / 后台登录 / 后台列表无溢出`, async () => {
       await goto('/submit');
-      await page.locator('#submit-form').waitFor();
+      eq(await page.locator('html').getAttribute('data-theme'), 'light', '投稿页浅色');
+      await singleAddress(page);
       await capture('提交页', 'submit');
       w.expectClean(`${tag} 提交页`);
 

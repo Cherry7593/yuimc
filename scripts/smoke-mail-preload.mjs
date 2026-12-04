@@ -16,7 +16,7 @@ dgram.createSocket = forbidden;
 // 本进程的 net.connect 绝不调用真实 TCP，其他目的地或端口直接失败。
 net.connect = ({ host, port }) => {
   assert.equal(host, '93.184.216.34');
-  assert.equal(port, 25565);
+  assert.ok([25565, 25566, 25567].includes(port), `意外的探测端口 ${port}`);
   let sentStatus = false;
   return new Duplex({
     read() {},
@@ -24,7 +24,8 @@ net.connect = ({ host, port }) => {
       if (!sentStatus) {
         sentStatus = true;
         const description = process.env.SMOKE_MOTD ? readFileSync(process.env.SMOKE_MOTD, 'utf8') : '离线探针夹具';
-        const status = { description, players: { online: 7, max: 20 }, version: { name: '1.21' } };
+        const version = port === 25566 ? 'Paper 1.21.4' : port === 25567 ? '未知' : '1.21';
+        const status = { description, players: { online: 7, max: 20 }, version: { name: version } };
         this.push(framePacket(0, encodeString(JSON.stringify(status))));
       } else this.push(Buffer.from(packet)); // 回显 Java ping 帧
       done();

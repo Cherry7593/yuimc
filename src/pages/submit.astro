@@ -1,25 +1,57 @@
 ---
 /**
- * /submit —— 无需登录的收录申请：探测预览（彩色 MOTD，安全 DOM 渲染）→ 填写资料 → 可选服主验证 → 回执。
- * 所有判定都在服务端重做（/api/probe、/api/submit），前端只负责展示。
+ * /submit —— 30 秒投稿：探测预览（彩色 MOTD，安全 DOM 渲染）→ 填写资料 → 回执。免登录可用。
+ * 所有判定都在服务端重做（/api/probe、/api/submit），前端只负责展示；地址单框直接提交，端口由服务端解析。
+ *
+ * Hooks（e2e / 脚本）：
+ *   [data-submit-auth="user"|"guest"] 登录态轻提示 · a[data-submit-login]（/login?returnTo=/submit）
+ *   .steps [data-step="probe"|"info"|"receipt"]（当前步 aria-current="step"）
+ *   #f-address[name=address] 地址单框 · [data-default-port] · button[data-action="probe"]
+ *   [data-preview][data-state="idle"|"loading"|"live"|"error"] · [data-pv-version] · [data-pv-prefill]
+ *   [data-tag-chips] input[name="tag_chip"] 一键标签芯片 · #f-tags[name=tags] 自定义标签 · [data-tag-count]
+ *   details[data-more] 补充更多资料（默认收起）· [data-more-status][data-invalid]
+ *   #f-version[name=version_range][data-autofilled] · [data-error-for="<field>"] · [data-form-error]
+ *   button[data-action="submit"] · [data-receipt] · [data-rc-code]
  */
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import HideAddressToggle from '../components/HideAddressToggle.astro';
 import { AUTH_HINT, AUTH_LABEL, EDITION_LABEL, LOCALE_LABEL } from '../components/format.ts';
+import { loginHref } from '../components/return-to.ts';
+import { MAX_TAGS } from '../components/submit-form.ts';
 import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib/model.ts';
+import { TAG_CHIPS } from '../lib/play-styles.ts';
+import { currentUser } from '../lib/user-auth.ts';
+
+let nickname: string | null = null;
+try {
+  const user = currentUser(Astro.cookies);
+  if (user) nickname = user.nickname.trim() || '玩家';
+} catch {
+  nickname = null; // 账号存储不可用时按游客提示，投稿本身不受影响
+}
 ---
 
-<Base title="提交服务器" description="提交 Minecraft 服务器：探测预览 MOTD 与在线人数，可选服主验证，人工审核后上架。">
+<Base title="提交服务器" description="30 秒提交 Minecraft 服务器：探测预览 MOTD 与在线人数，填写名称和简介，人工审核后上架。">
   <div class="shell page">
     <header class="page-head">
       <h1>提交服务器</h1>
       <ol class="steps" aria-label="提交步骤">
         <li data-step="probe"><span class="num">01</span>探测</li>
-        <li data-step="info"><span class="num">02</span>资料</li>
-        <li data-step="verify"><span class="num">03</span>验证<small>可选</small></li>
-        <li data-step="receipt"><span class="num">04</span>回执</li>
+        <li data-step="info"><span class="num">02</span>填写资料</li>
+        <li data-step="receipt"><span class="num">03</span>回执</li>
       </ol>
+      {nickname ? (
+        <p class="auth-hint" data-submit-auth="user">
+          <Icon name="user" size={14} />
+          <span>当前已登录（<b class="auth-nick">{nickname}</b>），审核通过后管理员可直接将此服绑定到你的账号</span>
+        </p>
+      ) : (
+        <p class="auth-hint" data-submit-auth="guest">
+          <Icon name="user" size={14} />
+          <span>已有账号？<a class="link" href={loginHref('/submit')} data-astro-reload data-astro-prefetch="false" data-submit-login>登录后投稿</a>，过审可直接绑定服主（也可上架后再认领）</span>
+        </p>
+      )}
     </header>
 
     <noscript>
@@ -48,24 +80,16 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
             </div>
           </fieldset>
 
-          <div class="addr-row">
-            <div class="field grow">
-              <label class="field-label" for="f-address">服务器地址<span class="req" aria-hidden="true">*</span></label>
-              <input id="f-address" name="address" class="input input-mono" required maxlength="260"
-                autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"
-                placeholder="play.example.com" aria-describedby="e-address h-address" />
-            </div>
-            <div class="field port">
-              <label class="field-label" for="f-port">端口</label>
-              <input id="f-port" name="port" class="input input-mono" inputmode="numeric" maxlength="5"
-                autocomplete="off" placeholder={String(DEFAULT_PORTS.java)} aria-describedby="h-address e-port" />
-            </div>
+          <div class="field">
+            <label class="field-label" for="f-address">服务器地址<span class="req" aria-hidden="true">*</span></label>
+            <input id="f-address" name="address" class="input input-mono" required maxlength="270"
+              autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" enterkeyhint="go"
+              placeholder="play.example.com 或 play.example.com:25565" aria-describedby="h-address e-address" />
+            <p class="field-hint" id="h-address">
+              域名或公网 IPv4，可直接粘贴「地址:端口」。不写端口时使用 <span class="num" data-default-port>{DEFAULT_PORTS.java}</span>（Java 会查 SRV）。
+            </p>
+            <p class="field-error" id="e-address" data-error-for="address" hidden></p>
           </div>
-          <p class="field-hint" id="h-address">
-            域名或公网 IPv4。端口留空用默认值（Java 会查 SRV），可填 1025–65535，常见敏感端口除外。
-          </p>
-          <p class="field-error" id="e-address" data-error-for="address" hidden></p>
-          <p class="field-error" id="e-port" data-error-for="port" hidden></p>
 
           <button type="button" class="btn btn-primary btn-block" data-action="probe">
             <Icon name="pulse" size={16} />
@@ -93,8 +117,12 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
                 <div class="stat"><dt class="stat-label">延迟</dt><dd class="stat-value" data-pv-latency>—</dd></div>
                 <div class="stat span"><dt class="stat-label">版本</dt><dd class="stat-value pv-version" data-pv-version>—</dd></div>
               </dl>
+              <p class="pv-note" data-pv-prefill hidden>
+                <Icon name="check" size={14} />
+                <span>已把 <b class="num" data-pv-prefill-value></b> 预填到「支持版本」，可在「补充更多资料」里修改。</span>
+              </p>
               <p class="pv-stale" data-pv-stale hidden>
-                <Icon name="info" size={14} /> 地址、端口或端类型已修改，请重新探测。
+                <Icon name="info" size={14} /> 地址或端类型已修改，请重新探测。
               </p>
             </div>
             <div class="preview-error notice notice-error" role="alert">
@@ -106,23 +134,18 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       </section>
 
       <div class="col">
-        <!-- 02 资料 -->
+        <!-- 02 填写资料 -->
         <section class="module" aria-labelledby="m-info">
           <div class="module-head">
             <span class="module-index">02</span>
-            <h2 id="m-info">服务器资料</h2>
+            <h2 id="m-info">填写资料</h2>
           </div>
           <div class="module-body">
             <div class="form-grid cols-2">
-              <div class="field">
+              <div class="field span-2">
                 <label class="field-label" for="f-name">服务器名称<span class="req" aria-hidden="true">*</span></label>
                 <input id="f-name" name="name" class="input" required minlength="2" maxlength="40" placeholder="例如：星光生存" aria-describedby="e-name" />
                 <p class="field-error" id="e-name" data-error-for="name" hidden></p>
-              </div>
-              <div class="field">
-                <label class="field-label" for="f-version">支持版本<span class="opt">可选</span></label>
-                <input id="f-version" name="version_range" class="input input-mono" maxlength="40" placeholder="1.20.1 – 1.21.4" aria-describedby="e-version_range" />
-                <p class="field-error" id="e-version_range" data-error-for="version_range" hidden></p>
               </div>
               <div class="field span-2">
                 <label class="field-label" for="f-summary">一句话简介<span class="req" aria-hidden="true">*</span></label>
@@ -131,102 +154,91 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
                 <p class="field-hint" id="h-summary">显示在列表卡片上，4–80 字。<span class="counter num" data-counter-for="summary"></span></p>
                 <p class="field-error" id="e-summary" data-error-for="summary" hidden></p>
               </div>
-              <div class="field span-2">
-                <label class="field-label" for="f-tags">标签<span class="opt">可选 · 最多 8 个</span></label>
-                <input id="f-tags" name="tags" class="input" maxlength="200" placeholder="生存，纯净，空岛" aria-describedby="h-tags e-tags" />
-                <p class="field-hint" id="h-tags">用逗号或空格分隔，每个不超过 12 字。</p>
-                <p class="field-error" id="e-tags" data-error-for="tags" hidden></p>
-              </div>
-              <fieldset class="field">
-                <legend class="field-label">地区</legend>
-                <div class="seg" role="radiogroup">
-                  <label><input type="radio" name="region" value="cn" checked /><span>国服</span></label>
-                  <label><input type="radio" name="region" value="global" /><span>国际服</span></label>
+              <fieldset class="field span-2" aria-describedby="h-tags e-tags">
+                <legend class="field-label">玩法标签<span class="opt">可选 · 最多 {MAX_TAGS} 个</span></legend>
+                <div class="tag-chips" data-tag-chips>
+                  {TAG_CHIPS.map((c) => (
+                    <label class="chip"><input type="checkbox" name="tag_chip" value={c.id} /><span>{c.id}</span></label>
+                  ))}
                 </div>
+                <input id="f-tags" name="tags" class="input" maxlength="200" aria-label="自定义标签"
+                  placeholder="补充自定义标签，用逗号或空格分隔" aria-describedby="h-tags e-tags" />
+                <p class="field-hint" id="h-tags">点选常用玩法，或补充自定义标签，每个不超过 12 字。<span class="counter num" data-tag-count></span></p>
+                <p class="field-error" id="e-tags" data-error-for="tags" hidden></p>
               </fieldset>
-              <div class="field">
-                <label class="field-label" for="f-auth">登录方式</label>
-                <select id="f-auth" name="auth_mode" class="select" aria-describedby="h-auth">
-                  {AUTH_MODES.map((m) => <option value={m}>{AUTH_LABEL[m]}</option>)}
-                </select>
-                <p class="field-hint" id="h-auth" data-auth-hint>{AUTH_HINT.online}</p>
-              </div>
-              <div class="field">
-                <label class="field-label" for="f-locale">主要语言</label>
-                <select id="f-locale" name="locale" class="select">
-                  {LOCALES.map(l => <option value={l}>{LOCALE_LABEL[l]}</option>)}
-                </select>
-              </div>
-              <div class="field">
-                <label class="field-label" for="f-contact">联系方式<span class="opt">仅管理员可见</span></label>
-                <input id="f-contact" name="contact" class="input" maxlength="100" placeholder="QQ / 邮箱，审核有疑问时联系你" aria-describedby="e-contact" />
-                <p class="field-error" id="e-contact" data-error-for="contact" hidden></p>
-              </div>
               <div class="field span-2">
-                <label class="field-label" for="f-desc">详细介绍<span class="opt">可选</span></label>
-                <textarea id="f-desc" name="description" class="textarea" maxlength="2000" rows="6"
-                  placeholder="玩法特色、规则、活动……" aria-describedby="h-desc e-description" data-count="2000"></textarea>
-                <p class="field-hint" id="h-desc">纯文本，最多 2000 字。<span class="counter num" data-counter-for="description"></span></p>
-                <p class="field-error" id="e-description" data-error-for="description" hidden></p>
-              </div>
-              <div class="field">
-                <label class="field-label" for="f-web">官网<span class="opt">可选</span></label>
-                <input id="f-web" name="website_url" class="input input-mono" type="url" maxlength="200" placeholder="https://" aria-describedby="e-website_url" />
-                <p class="field-error" id="e-website_url" data-error-for="website_url" hidden></p>
-              </div>
-              <div class="field">
                 <label class="field-label" for="f-qq">QQ 群号<span class="opt">可选</span></label>
-                <input id="f-qq" name="qq_group" class="input input-mono" inputmode="numeric" maxlength="12" placeholder="123456789" aria-describedby="e-qq_group" />
+                <input id="f-qq" name="qq_group" class="input input-mono qq" inputmode="numeric" maxlength="12" placeholder="123456789" aria-describedby="e-qq_group" />
                 <p class="field-error" id="e-qq_group" data-error-for="qq_group" hidden></p>
-              </div>
-              <div class="field span-2">
-                <label class="field-label" for="f-kook">KOOK 邀请链接<span class="opt">可选</span></label>
-                <input id="f-kook" name="kook_url" class="input input-mono" type="url" maxlength="200" placeholder="https://kook.top/xxxxxx" aria-describedby="e-kook_url" />
-                <p class="field-error" id="e-kook_url" data-error-for="kook_url" hidden></p>
               </div>
               <HideAddressToggle id="f-hide" class="span-2" />
             </div>
+
+            <details class="more" data-motion data-more>
+              <summary>
+                <span class="more-text">
+                  <span class="more-title"><Icon name="sliders" size={15} />补充更多资料</span>
+                  <span class="more-sub">可选，上架后也能改</span>
+                </span>
+                <span class="more-status" data-more-status></span>
+                <Icon name="chevron-down" size={16} class="more-chev" />
+              </summary>
+              <div class="more-body form-grid cols-2">
+                <div class="field">
+                  <label class="field-label" for="f-version">支持版本</label>
+                  <input id="f-version" name="version_range" class="input input-mono" maxlength="40" placeholder="1.20.1 – 1.21.4" aria-describedby="h-version e-version_range" />
+                  <p class="field-hint" id="h-version" data-version-hint>探测在线后自动预填，可修改。</p>
+                  <p class="field-error" id="e-version_range" data-error-for="version_range" hidden></p>
+                </div>
+                <fieldset class="field">
+                  <legend class="field-label">地区</legend>
+                  <div class="seg" role="radiogroup">
+                    <label><input type="radio" name="region" value="cn" checked /><span>国服</span></label>
+                    <label><input type="radio" name="region" value="global" /><span>国际服</span></label>
+                  </div>
+                </fieldset>
+                <div class="field">
+                  <label class="field-label" for="f-auth">登录方式</label>
+                  <select id="f-auth" name="auth_mode" class="select" aria-describedby="h-auth">
+                    {AUTH_MODES.map((m) => <option value={m}>{AUTH_LABEL[m]}</option>)}
+                  </select>
+                  <p class="field-hint" id="h-auth" data-auth-hint>{AUTH_HINT.online}</p>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="f-locale">主要语言</label>
+                  <select id="f-locale" name="locale" class="select">
+                    {LOCALES.map(l => <option value={l}>{LOCALE_LABEL[l]}</option>)}
+                  </select>
+                </div>
+                <div class="field span-2">
+                  <label class="field-label" for="f-desc">详细介绍</label>
+                  <textarea id="f-desc" name="description" class="textarea" maxlength="2000" rows="5"
+                    placeholder="玩法特色、规则、活动……" aria-describedby="h-desc e-description" data-count="2000"></textarea>
+                  <p class="field-hint" id="h-desc">纯文本，最多 2000 字。<span class="counter num" data-counter-for="description"></span></p>
+                  <p class="field-error" id="e-description" data-error-for="description" hidden></p>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="f-web">官网</label>
+                  <input id="f-web" name="website_url" class="input input-mono" type="url" maxlength="200" placeholder="https://" aria-describedby="e-website_url" />
+                  <p class="field-error" id="e-website_url" data-error-for="website_url" hidden></p>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="f-kook">KOOK 邀请链接</label>
+                  <input id="f-kook" name="kook_url" class="input input-mono" type="url" maxlength="200" placeholder="https://kook.top/xxxxxx" aria-describedby="e-kook_url" />
+                  <p class="field-error" id="e-kook_url" data-error-for="kook_url" hidden></p>
+                </div>
+                <div class="field span-2">
+                  <label class="field-label" for="f-contact">联系方式<span class="opt">仅管理员可见</span></label>
+                  <input id="f-contact" name="contact" class="input" maxlength="100" placeholder="QQ / 邮箱，审核有疑问时联系你" aria-describedby="e-contact" />
+                  <p class="field-error" id="e-contact" data-error-for="contact" hidden></p>
+                </div>
+              </div>
+            </details>
+
             <!-- 蜜罐：真人看不见也不会填写 -->
             <div class="hp" aria-hidden="true">
               <label>请留空 <input name="hp" tabindex="-1" autocomplete="off" /></label>
             </div>
-          </div>
-        </section>
-
-        <!-- 03 验证 -->
-        <section class="module" aria-labelledby="m-verify">
-          <div class="module-head">
-            <span class="module-index">03</span>
-            <h2 id="m-verify">服主验证</h2>
-            <span class="badge">可选</span>
-          </div>
-          <div class="module-body">
-            <p class="muted small">
-              把口令加进 MOTD 并重载服务器，提交时会重新核对；通过后可改回原 MOTD。
-            </p>
-            <div class="verify-row">
-              <button type="button" class="btn" data-action="challenge">
-                <Icon name="shield" size={16} />
-                <span>获取验证口令</span>
-              </button>
-              <p class="field-hint">30 分钟内有效，绑定当前地址、端口、端类型和你的网络。</p>
-            </div>
-            <div class="token" data-token hidden>
-              <div class="token-well well">
-                <code class="token-code" data-token-code></code>
-                <button type="button" class="btn btn-sm btn-ghost" data-action="copy-token">
-                  <Icon name="copy" size={14} class="ic-idle" /><Icon name="check" size={14} class="ic-ok" />
-                  <span class="lbl-idle">复制</span><span class="lbl-ok">已复制</span>
-                </button>
-              </div>
-              <button type="button" class="btn btn-sm" data-action="check-token">检测 MOTD 口令</button>
-              <p class="field-hint" data-check-result role="status"></p>
-              <p class="field-hint">有效期至 <span class="num" data-token-exp></span>。例：<code>§a欢迎来到星光服 §7<span data-token-example></span></code></p>
-            </div>
-            <label class="check">
-              <input type="checkbox" name="verify" disabled data-verify />
-              <span>我已把口令放进 MOTD，提交时进行验证</span>
-            </label>
           </div>
         </section>
 
@@ -246,13 +258,12 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       </div>
     </form>
 
-    <!-- 04 回执 -->
+    <!-- 03 回执 -->
     <section class="receipt module" data-receipt tabindex="-1" aria-labelledby="m-receipt" hidden>
       <div class="module-head">
-        <span class="module-index">04</span>
+        <span class="module-index">03</span>
         <h2 id="m-receipt">提交回执</h2>
         <span class="badge badge-amber">待审核</span>
-        <span class="badge badge-verified" data-rc-verified hidden><Icon name="shield" size={12} />已验证服主</span>
       </div>
       <div class="module-body">
         <div class="rc-hero">
@@ -314,11 +325,23 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
     font-weight: 700;
     color: var(--fg-3);
   }
-  .steps small { font-size: 0.7rem; font-weight: 500; color: var(--fg-3); }
   .steps li[data-done] { color: var(--fg-2); }
   .steps li[data-done] .num { background: var(--brand-soft); color: var(--brand-fg); }
   .steps li[data-current] { color: var(--fg); border-color: var(--brand-line); background: var(--brand-soft); }
   .steps li[data-current] .num { background: var(--brand); color: var(--brand-ink); }
+
+  /* 登录态轻提示：一行弱化文字，不抢主流程 */
+  .auth-hint {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    max-width: 72ch;
+    font-size: 0.84rem;
+    line-height: 1.55;
+    color: var(--fg-3);
+  }
+  .auth-hint :global(svg) { flex: none; margin-top: 0.2rem; }
+  .auth-nick { font-weight: 650; color: var(--fg-2); overflow-wrap: anywhere; }
 
   .layout { display: grid; gap: 1.25rem; align-items: start; }
   .col { display: grid; gap: 1.25rem; min-width: 0; }
@@ -328,10 +351,48 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
   }
 
   fieldset.field { border: 0; margin: 0; padding: 0; min-width: 0; }
-  .addr-row { display: flex; gap: 0.75rem; }
-  .addr-row .grow { flex: 1; min-width: 0; }
-  .addr-row .port { width: 6.5rem; flex: none; }
   .small { font-size: 0.875rem; }
+  .input.qq { max-width: 16rem; }
+
+  /* ---------- tags */
+  .tag-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .counter:not(:empty)::before { content: '· '; }
+  .counter[data-over] { color: var(--danger-fg); }
+
+  /* ---------- 补充更多资料（默认收起；动效走全局 details[data-motion]） */
+  .more {
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    transition: border-color 160ms;
+  }
+  .more:has([aria-invalid='true']) { border-color: var(--coral-line); }
+  .more > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 3.25rem;
+    padding: 0.6rem 0.9rem;
+    list-style: none;
+    cursor: pointer;
+    border-radius: inherit;
+  }
+  .more > summary::-webkit-details-marker { display: none; }
+  .more > summary:focus-visible { outline: 2px solid var(--brand-fg); outline-offset: 2px; }
+  .more-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.6rem; min-width: 0; flex: 1; }
+  .more-title { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.9rem; font-weight: 650; color: var(--fg); }
+  .more-title :global(svg) { color: var(--fg-3); align-self: center; }
+  .more-sub { font-size: 0.78rem; color: var(--fg-3); }
+  .more-status { flex: none; font-size: 0.76rem; font-weight: 600; color: var(--fg-3); white-space: nowrap; }
+  .more-status:empty { display: none; }
+  .more-status[data-invalid] { color: var(--danger-fg); }
+  .more > summary :global(.more-chev) { flex: none; color: var(--fg-3); transition: transform 200ms var(--ease-out), color 150ms; }
+  .more > summary:hover :global(.more-chev),
+  .more > summary:hover .more-title :global(svg) { color: var(--fg); }
+  .more[open]:not([data-disclosure='closing']) > summary :global(.more-chev) { transform: rotate(180deg); }
+  .more-body { padding: 0.35rem 0.9rem 1rem; }
+  @media (min-width: 640px) { .more-body { padding: 0.35rem 1rem 1.1rem; } }
+  @media (prefers-reduced-motion: reduce) { .more > summary :global(.more-chev) { transition: none; } }
 
   /* ---------- preview */
   .preview { min-height: 12rem; }
@@ -402,20 +463,14 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
   .pv-stats dd { margin: 0; }
   .pv-stats .span { grid-column: 1 / -1; }
   .pv-version { font-size: 0.95rem; }
-  .pv-stale { display: flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; color: var(--amber-fg); }
+  .pv-note,
+  .pv-stale { display: flex; align-items: flex-start; gap: 0.4rem; font-size: 0.8rem; line-height: 1.5; }
+  .pv-note :global(svg),
+  .pv-stale :global(svg) { flex: none; margin-top: 0.15rem; }
+  .pv-note { color: var(--brand-fg); }
+  .pv-note b { font-weight: 700; overflow-wrap: anywhere; }
+  .pv-stale { color: var(--amber-fg); }
   .preview[data-stale] .preview-live { opacity: 0.6; }
-
-  /* ---------- verify */
-  .verify-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
-  .token { display: grid; gap: 0.5rem; }
-  .token-well { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.75rem 0.9rem; }
-  .token-code {
-    font-size: clamp(1.1rem, 0.9rem + 1vw, 1.45rem);
-    font-weight: 750;
-    letter-spacing: 0.12em;
-    color: var(--brand-fg);
-    user-select: all;
-  }
 
   .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 
@@ -433,8 +488,6 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
     box-shadow: var(--shadow-sm);
   }
   .submit-row .field-hint { max-width: 44ch; }
-  .counter:not(:empty)::before { content: '· '; }
-  .counter[data-over] { color: var(--danger-fg); }
 
   /* ---------- receipt */
   .receipt { max-width: 40rem; margin-inline: auto; }
@@ -465,92 +518,144 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
   import { DEFAULT_PORTS, type Edition, type ProbeReading as Reading, type Run } from '../lib/model.ts';
   import { postJson as post, setBusy } from '../components/api.client.ts';
   import { announce } from '../components/copy.client.ts';
+  import { enhanceDetails } from '../components/disclosure.client.ts';
   import { onPage } from '../components/page.client.ts';
   import { hideAddressError, readableField } from '../components/hide-address.ts';
+  import { normalizeAddress } from '../lib/target-address.ts';
+  import { absorbChipTags, cleanVersion, MAX_TAGS, mergeTags, targetKey as keyOf } from '../components/submit-form.ts';
 
   onPage((signal) => {
     const form = document.querySelector<HTMLFormElement>('#submit-form');
     if (form) init(form, signal);
   });
 
+  type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+
   function init(form: HTMLFormElement, signal: AbortSignal) {
     const on = { signal };
-    let copyTimer: number | undefined;
-    signal.addEventListener('abort', () => window.clearTimeout(copyTimer), { once: true });
     const $ = <T extends Element>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel)!;
     const preview = $<HTMLElement>('[data-preview]');
-    const verifyBox = $<HTMLInputElement>('[data-verify]');
-    const tokenBox = $<HTMLElement>('[data-token]');
     const formError = $<HTMLElement>('[data-form-error]');
+    const more = $<HTMLDetailsElement>('[data-more]');
+    const moreStatus = $<HTMLElement>('[data-more-status]');
+    const addr = form.elements.namedItem('address') as HTMLInputElement;
+    const version = form.elements.namedItem('version_range') as HTMLInputElement;
+    const customTags = form.elements.namedItem('tags') as HTMLInputElement;
+    const chipInputs = [...form.querySelectorAll<HTMLInputElement>('input[name="tag_chip"]')];
+    const chipIds = chipInputs.map((c) => c.value);
     const steps = (name: string) => document.querySelector<HTMLElement>(`.steps [data-step="${name}"]`);
+    enhanceDetails(more, signal);
 
-    let probedKey: string | null = null; // 最近一次在线探测对应的目标
-    let challengeKey: string | null = null;
+    let probedKey: string | null = null; // 最近一次探测成功对应的目标
     let busy = false;
 
     const edition = () => (form.querySelector<HTMLInputElement>('input[name="edition"]:checked')?.value ?? 'java') as Edition;
     const val = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value.trim() ?? '';
-    const targetKey = () => `${val('address').toLowerCase()}|${val('port') || DEFAULT_PORTS[edition()]}|${edition()}`;
-    function targetBody(): Record<string, unknown> {
-      const port = val('port');
-      return { address: val('address'), edition: edition(), ...(port ? { port: Number(port) } : {}) };
-    }
+    const targetKey = () => keyOf(addr.value, edition());
+    /** 单框原样提交（只规整全角符号），端口由服务端解析；不再发送 port。 */
+    const targetBody = () => ({ address: normalizeAddress(addr.value), edition: edition() });
+    const selectedChips = () => chipInputs.filter((c) => c.checked).map((c) => c.value);
+    const tagList = () => mergeTags(selectedChips(), customTags.value);
 
     // ------------------------------------------------ messages
     const FIELD_MSG: Record<string, string> = {
       required: '必填', too_short: '内容太短', too_long: '内容太长', invalid: '格式不正确',
-      too_many: '最多 8 个标签', conflict: '地址里的端口与端口栏不一致', not_allowed: '不允许的值',
+      too_many: `最多 ${MAX_TAGS} 个标签`, conflict: '地址里的端口不一致', not_allowed: '不允许的值',
     };
     const FIELD_OVERRIDE: Record<string, string> = {
+      'address:required': '请填写服务器地址',
       'address:not_allowed': '仅支持公网域名或公网 IPv4 地址',
-      'address:invalid': '请输入有效的域名或 IPv4 地址，例如 play.example.com',
+      'address:invalid': '请输入有效的域名或 IPv4 地址，例如 play.example.com 或 play.example.com:25565',
       'port:not_allowed': '该端口不可用：需在 1025–65535 之间，且不是常见敏感端口',
       'port:invalid': '端口应为 1025–65535 之间的整数',
+      'port:conflict': '地址里的端口不一致，请只保留一个端口',
+      'name:required': '请填写服务器名称',
       'name:too_short': '名称至少 2 个字',
+      'summary:required': '请填写一句话简介',
       'summary:too_short': '简介至少 4 个字',
       'tags:too_long': '每个标签不超过 12 个字',
       'qq_group:invalid': 'QQ 群号应为 5–12 位数字',
       'kook_url:invalid': '请填写 kook.top 的邀请链接',
       'website_url:invalid': '请填写 http(s) 开头的公网网址',
     };
+    /** 没有独立输入框的字段：错误挂到承载它的输入框上。 */
+    const FIELD_HOST: Record<string, string> = { port: 'address' };
     function apiMessage(d: Record<string, any>): string {
       switch (d?.error) {
+        case 'unauthorized': return '登录状态已变化，请刷新页面确认账号后再提交。';
         case 'forbidden_origin': return '请求来源校验失败，请刷新页面后重试。';
         case 'rate_limited': return `操作太频繁，请 ${d.retryAfter ?? 60} 秒后再试。`;
         case 'busy': return '探测服务繁忙，请稍后再试。';
         case 'invalid_input': return '有字段需要修改，请检查标红的项目。';
         case 'target_not_allowed': return '该地址或端口无法探测：需为公网域名 / IPv4，端口 1025–65535 且非敏感端口。';
         case 'probe_timeout': return '探测超时，请稍后重试。';
-        case 'server_offline': return '提交时服务器未响应，无法核对口令。可取消服主验证，转人工审核。';
         case 'duplicate': return '这台服务器已被收录或正在审核中。';
         case 'too_many_pending': return '你已有多个待审核的投稿，请等审核后再提交。';
         case 'body_too_large': return '内容过长，请精简后再提交。';
-        case 'verification_failed':
-          return d.reason === 'token_not_found'
-            ? '没有在 MOTD 中找到验证口令。请确认已保存并重载服务器，或取消勾选验证后提交。'
-            : d.reason === 'challenge_mismatch'
-              ? '验证口令与当前地址 / 端口 / 端类型或你的网络不匹配，请重新获取口令。'
-              : '验证口令已过期或不存在，请重新获取。';
         default: return '请求失败，请检查网络后重试。';
       }
     }
 
+    // ------------------------------------------------ errors（折叠区里的错误自动展开，绝不藏起来）
+    const errorSlot = (name: string) => form.querySelector<HTMLElement>(`[data-error-for="${CSS.escape(name)}"]`);
+    const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function openMore() {
+      // 收起动画进行中 open 仍为 true：以 data-disclosure 判定，点 summary 反转方向（走同一套双向动效）
+      const shown = more.dataset.disclosure ? more.dataset.disclosure === 'opening' : more.open;
+      if (!shown) $<HTMLElement>(':scope > summary', more).click();
+      if (!more.open) more.open = true;
+    }
+    function updateMoreStatus() {
+      const invalid = more.querySelectorAll('[aria-invalid="true"]').length;
+      const filled = [...more.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input.input, textarea')].filter((el) => el.value.trim()).length;
+      moreStatus.toggleAttribute('data-invalid', invalid > 0);
+      moreStatus.textContent = invalid ? `${invalid} 项需修改` : filled ? `已填 ${filled} 项` : '';
+    }
     function clearErrors() {
       form.querySelectorAll<HTMLElement>('[data-error-for]').forEach((el) => { el.hidden = true; el.textContent = ''; });
       form.querySelectorAll('[aria-invalid="true"]').forEach((el) => el.removeAttribute('aria-invalid'));
       formError.hidden = true;
+      updateMoreStatus();
+    }
+    function clearFieldError(name: string) {
+      const host = FIELD_HOST[name] ?? name;
+      const input = form.elements.namedItem(host);
+      if (input instanceof HTMLElement) input.removeAttribute('aria-invalid');
+      const slot = errorSlot(host);
+      if (slot) { slot.hidden = true; slot.textContent = ''; }
+      updateMoreStatus();
     }
     function showFieldErrors(fields: Record<string, string> | undefined): boolean {
-      let first: HTMLElement | null = null;
+      const msgs = new Map<string, string[]>();
       for (const [k, code] of Object.entries(fields ?? {})) {
-        const slot = form.querySelector<HTMLElement>(`[data-error-for="${CSS.escape(k)}"]`);
-        const input = form.elements.namedItem(k);
+        const host = FIELD_HOST[k] ?? k;
         const msg = readableField(code) ?? FIELD_OVERRIDE[`${k}:${code}`] ?? FIELD_MSG[code] ?? '请检查此项';
-        if (slot) { slot.textContent = msg; slot.hidden = false; }
-        if (input instanceof HTMLElement) { input.setAttribute('aria-invalid', 'true'); first ??= input; }
+        msgs.set(host, [...(msgs.get(host) ?? []), msg]);
       }
-      first?.focus();
-      return first !== null;
+      const invalid: HTMLElement[] = [];
+      for (const [k, list] of msgs) {
+        const slot = errorSlot(k);
+        if (slot) { slot.textContent = [...new Set(list)].join('；'); slot.hidden = false; }
+        const input = form.elements.namedItem(k);
+        if (input instanceof HTMLElement) { input.setAttribute('aria-invalid', 'true'); invalid.push(input); }
+      }
+      if (invalid.some((el) => more.contains(el))) openMore();
+      updateMoreStatus();
+      // 按页面顺序聚焦第一个出错项
+      const first = invalid.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))[0];
+      if (first) {
+        first.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
+        focusWhenReady(first);
+      }
+      return invalid.length > 0;
+    }
+    /** 折叠区刚展开时（::details-content 过渡中）内容暂不可聚焦：逐帧重试，最多约 0.6 秒。 */
+    function focusWhenReady(el: HTMLElement, tries = 36, from = document.activeElement) {
+      // 用户已把焦点移到别处就不再抢
+      if (signal.aborted || tries <= 0 || document.activeElement !== from) return;
+      el.focus({ preventScroll: true });
+      if (document.activeElement !== el) requestAnimationFrame(() => focusWhenReady(el, tries - 1, from));
     }
     function showFormError(msg: string) {
       $<HTMLElement>('[data-form-error-text]').textContent = msg;
@@ -598,42 +703,38 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       $<HTMLElement>('[data-pv-version]').textContent = (r.online && r.version) || '—';
     }
 
-    function markStale() {
-      const key = targetKey();
-      if (probedKey && key !== probedKey) {
-        preview.dataset.stale = '';
-        $<HTMLElement>('[data-pv-stale]').hidden = false;
-      } else if (probedKey) {
-        delete preview.dataset.stale;
-        $<HTMLElement>('[data-pv-stale]').hidden = true;
-      }
-      if (challengeKey && key !== challengeKey) {
-        challengeKey = null;
-        tokenBox.hidden = true;
-        verifyBox.checked = false;
-        verifyBox.disabled = true;
-      }
-      const port = form.elements.namedItem('port') as HTMLInputElement;
-      port.placeholder = String(DEFAULT_PORTS[edition()]);
+    /** 探测在线后，「支持版本」为空（或仍是上次自动预填的值）时填入清理后的版本号；用户手输的内容不动。 */
+    function prefillVersion(r: Reading) {
+      const clean = r.online ? cleanVersion(r.version) : '';
+      if (version.value.trim() && !version.hasAttribute('data-autofilled')) return;
+      const changed = version.value !== clean;
+      version.value = clean;
+      markAutofilled(Boolean(clean));
+      $<HTMLElement>('[data-pv-prefill-value]').textContent = clean;
+      clearFieldError('version_range');
+      if (clean && changed) announce(`已把 ${clean} 预填到支持版本`);
+    }
+    function markAutofilled(auto: boolean) {
+      version.toggleAttribute('data-autofilled', auto);
+      $<HTMLElement>('[data-pv-prefill]').hidden = !auto;
+      $<HTMLElement>('[data-version-hint]').textContent = auto ? '已按探测结果预填，可修改。' : '探测在线后自动预填，可修改。';
     }
 
-    // 粘贴 "host:port" 时自动拆分
-    const addr = form.elements.namedItem('address') as HTMLInputElement;
+    function markStale() {
+      const stale = probedKey !== null && targetKey() !== probedKey;
+      preview.toggleAttribute('data-stale', stale);
+      setStep(probedKey && !stale ? 'info' : 'probe');
+      $<HTMLElement>('[data-pv-stale]').hidden = !stale;
+      $<HTMLElement>('[data-default-port]').textContent = String(DEFAULT_PORTS[edition()]);
+    }
+
+    // 粘贴 / 输入完成后把全角冒号、句号等规整为半角（失焦时改写，不打断输入）
     addr.addEventListener('change', () => {
-      const m = /^([^:\s\[\]]+):(\d{1,5})$/.exec(addr.value.trim());
-      if (m) { addr.value = m[1]; (form.elements.namedItem('port') as HTMLInputElement).value = m[2]; }
+      const v = normalizeAddress(addr.value);
+      if (v !== addr.value) addr.value = v;
       markStale();
     }, on);
-    form.addEventListener('input', (e) => {
-      const t = e.target as HTMLInputElement;
-      if (['address', 'port', 'edition'].includes(t.name)) markStale();
-      if (t.getAttribute('aria-invalid') === 'true') {
-        t.removeAttribute('aria-invalid');
-        const slot = form.querySelector<HTMLElement>(`[data-error-for="${CSS.escape(t.name)}"]`);
-        if (slot) slot.hidden = true;
-      }
-      if (t.dataset.count) updateCounter(t);
-    }, on);
+
     function updateCounter(t: HTMLInputElement | HTMLTextAreaElement) {
       const c = form.querySelector<HTMLElement>(`[data-counter-for="${t.name}"]`);
       if (!c) return;
@@ -641,11 +742,36 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       c.textContent = n ? `${n} / ${max}` : '';
       c.toggleAttribute('data-over', n > max);
     }
+    function updateTagCount() {
+      const n = tagList().length;
+      const c = $<HTMLElement>('[data-tag-count]');
+      c.textContent = n ? `已选 ${n} / ${MAX_TAGS}` : '';
+      c.toggleAttribute('data-over', n > MAX_TAGS);
+    }
+
+    form.addEventListener('input', (e) => {
+      const t = e.target as Field;
+      if (t.name === 'address' || t.name === 'edition') markStale();
+      if (t.name === 'version_range') markAutofilled(false);
+      if (t.name === 'tag_chip' || t.name === 'tags') { updateTagCount(); clearFieldError('tags'); }
+      if (t.getAttribute('aria-invalid') === 'true') clearFieldError(t.name);
+      if (t.name === 'qq_group' || t.name === 'kook_url' || t.name === 'website_url' || t.name === 'hide_address') clearFieldError('hide_address');
+      if ('count' in t.dataset && !(t instanceof HTMLSelectElement)) updateCounter(t);
+      if (more.contains(t)) updateMoreStatus();
+    }, on);
+    // 自定义框里手打了芯片同名标签：失焦时挪到芯片上，避免重复
+    customTags.addEventListener('change', () => {
+      const { chips, rest } = absorbChipTags(customTags.value, chipIds);
+      if (!chips.length) return;
+      for (const c of chipInputs) if (chips.includes(c.value)) c.checked = true;
+      customTags.value = rest;
+      updateTagCount();
+    }, on);
     const authSel = form.elements.namedItem('auth_mode') as HTMLSelectElement;
     authSel.addEventListener('change', () => { $<HTMLElement>('[data-auth-hint]').textContent = AUTH_HINT[authSel.value] ?? ''; }, on);
 
     function setStep(current: string) {
-      const order = ['probe', 'info', 'verify', 'receipt'];
+      const order = ['probe', 'info', 'receipt'];
       const idx = order.indexOf(current);
       order.forEach((s, i) => {
         const el = steps(s);
@@ -655,94 +781,78 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
         if (i === idx) el.setAttribute('aria-current', 'step'); else el.removeAttribute('aria-current');
       });
     }
-    setStep('probe');
+    markStale();
+    updateTagCount();
+    updateMoreStatus();
 
-    // ------------------------------------------------ actions
-    async function doProbe(btn: HTMLButtonElement, challenge: boolean) {
+    // ------------------------------------------------ probe
+    const probeBtn = form.querySelector<HTMLButtonElement>('[data-action="probe"]')!;
+    async function doProbe() {
       if (busy) return;
       clearErrors();
-      if (!val('address')) { showFieldErrors({ address: 'required' }); return; }
+      if (!addr.value.trim()) { showFieldErrors({ address: 'required' }); return; }
       busy = true;
-      setBusy(btn, true);
-      if (!challenge) preview.dataset.state = 'loading';
+      setBusy(probeBtn, true);
+      preview.dataset.state = 'loading';
       const key = targetKey();
-      const { status, data } = await post('/api/probe', { ...targetBody(), challenge });
+      const { status, data } = await post('/api/probe', targetBody());
       if (signal.aborted) return;
-      setBusy(btn, false);
+      setBusy(probeBtn, false);
       busy = false;
       if (status !== 200 || !data.ok) {
         if (data.error === 'invalid_input') showFieldErrors(data.fields);
         const msg = apiMessage(data);
-        if (challenge) showFormError(msg);
-        else { preview.dataset.state = 'error'; $<HTMLElement>('[data-pv-error]').textContent = msg; announce(msg); }
+        preview.dataset.state = 'error';
+        $<HTMLElement>('[data-pv-error]').textContent = msg;
+        announce(msg);
         return;
       }
       if (targetKey() !== key) { preview.dataset.state = 'error'; $<HTMLElement>('[data-pv-error]').textContent = '地址已更改，请重新探测。'; return; }
-      renderReading(data.target, data.reading as Reading);
+      const reading = data.reading as Reading;
+      renderReading(data.target, reading);
       probedKey = key;
-      announce(data.reading.online ? '探测完成：服务器在线' : '探测完成：服务器离线');
+      announce(reading.online ? '探测完成：服务器在线' : '探测完成：服务器离线');
+      prefillVersion(reading);
       setStep('info');
-      if (challenge && data.challenge) {
-        challengeKey = key;
-        verifyBox.checked = false;
-        $<HTMLElement>('[data-check-result]').textContent = '';
-        $<HTMLElement>('[data-token-code]').textContent = data.challenge.token;
-        $<HTMLElement>('[data-token-example]').textContent = data.challenge.token;
-        $<HTMLElement>('[data-token-exp]').textContent = fmtDateTime(data.challenge.expiresAt);
-        tokenBox.hidden = false;
-        verifyBox.disabled = false;
-        setStep('verify');
-        announce(`验证口令 ${data.challenge.token} 已生成`);
-      }
     }
+    probeBtn.addEventListener('click', () => void doProbe(), on);
+    addr.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); probeBtn.click(); }
+    }, on);
 
-    form.querySelector<HTMLButtonElement>('[data-action="probe"]')!.addEventListener('click', (e) => doProbe(e.currentTarget as HTMLButtonElement, false), on);
-    form.querySelector<HTMLButtonElement>('[data-action="challenge"]')!.addEventListener('click', (e) => doProbe(e.currentTarget as HTMLButtonElement, true), on);
-    form.querySelector<HTMLButtonElement>('[data-action="check-token"]')!.addEventListener('click', async e => {
-      if (busy || challengeKey !== targetKey()) return;
-      const btn = e.currentTarget as HTMLButtonElement, key = targetKey();
-      busy = true; setBusy(btn, true);
-      const { status, data } = await post('/api/probe', targetBody());
-      if (signal.aborted) return;
-      busy = false; setBusy(btn, false);
-      if (key !== targetKey() || key !== challengeKey) return;
-      const found = status === 200 && data.reading?.online && (data.reading.motd as Reading['motd']).map(r => r.text).join('').toUpperCase().includes($<HTMLElement>('[data-token-code]').textContent!);
-      verifyBox.checked = Boolean(found);
-      $<HTMLElement>('[data-check-result]').textContent = found ? '已检测到口令，提交时会再核验一次。' : '暂未检测到口令。可重试，也可不验证、直接提交人工审核。';
-    }, on);
-    form.querySelector<HTMLButtonElement>('[data-action="copy-token"]')!.addEventListener('click', async (e) => {
-      const btn = e.currentTarget as HTMLButtonElement;
-      const code = $<HTMLElement>('[data-token-code]');
-      try {
-        await navigator.clipboard.writeText(code.textContent ?? '');
-        if (signal.aborted) return;
-        btn.dataset.state = 'ok';
-        announce('口令已复制');
-      } catch {
-        if (signal.aborted) return;
-        btn.dataset.state = 'fail';
-        getSelection()?.selectAllChildren(code);
-      }
-      window.clearTimeout(copyTimer);
-      copyTimer = window.setTimeout(() => delete btn.dataset.state, 1800);
-    }, on);
-    form.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.target as HTMLElement).matches('[name="address"], [name="port"]')) {
-        e.preventDefault();
-        form.querySelector<HTMLButtonElement>('[data-action="probe"]')!.click();
-      }
-    }, on);
+    // ------------------------------------------------ submit
+    /** 提交前的本地预检（服务端仍会全量复核）：必填、标签数量与长度、隐藏地址需要公开入口。 */
+    function localErrors(tags: string[], hide: boolean): Record<string, string> {
+      const errs: Record<string, string> = {};
+      if (!val('name')) errs.name = 'required';
+      if (!val('summary')) errs.summary = 'required';
+      if (tags.length > MAX_TAGS) errs.tags = 'too_many';
+      else if (tags.some((t) => [...t].length > 12)) errs.tags = 'too_long';
+      const hideErr = hideAddressError(hide, { qq_group: val('qq_group'), kook_url: val('kook_url'), website_url: val('website_url') });
+      if (hideErr) errs.hide_address = hideErr;
+      return errs;
+    }
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (busy) return;
       clearErrors();
-      const hide = (form.elements.namedItem('hide_address') as HTMLInputElement).checked;
-      const hideErr = hideAddressError(hide, { qq_group: val('qq_group'), kook_url: val('kook_url'), website_url: val('website_url') });
-      if (hideErr) { showFieldErrors({ hide_address: hideErr }); showFormError(hideErr); return; }
+      if (!addr.value.trim()) {
+        showFieldErrors({ address: 'required' });
+        showFormError('请先填写服务器地址并点「探测状态」。');
+        return;
+      }
       if (!probedKey || probedKey !== targetKey()) {
         showFormError('请先点「探测状态」，改过地址需重新探测。离线也能提交人工审核。');
-        form.querySelector<HTMLButtonElement>('[data-action="probe"]')!.focus();
+        probeBtn.focus();
+        return;
+      }
+      const hide = (form.elements.namedItem('hide_address') as HTMLInputElement).checked;
+      const tags = tagList();
+      const local = localErrors(tags, hide);
+      if (Object.keys(local).length) {
+        showFieldErrors(local);
+        showFormError(local.hide_address && Object.keys(local).length === 1 ? local.hide_address : apiMessage({ error: 'invalid_input' }));
         return;
       }
       const fd = new FormData(form);
@@ -751,7 +861,7 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
         name: val('name'),
         summary: val('summary'),
         version_range: val('version_range'),
-        tags: val('tags').split(/[,，、\s]+/).filter(Boolean),
+        tags,
         region: String(fd.get('region') ?? 'cn'),
         auth_mode: String(fd.get('auth_mode') ?? 'online'),
         locale: String(fd.get('locale') ?? 'zh-CN'),
@@ -761,7 +871,6 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
         qq_group: val('qq_group'),
         kook_url: val('kook_url'),
         hide_address: hide,
-        verify: verifyBox.checked && !verifyBox.disabled,
         hp: String(fd.get('hp') ?? ''),
       };
       const btn = form.querySelector<HTMLButtonElement>('[data-action="submit"]')!;
@@ -774,7 +883,7 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       if (status !== 201 || !data.ok) {
         const hasField = data.error === 'invalid_input' && showFieldErrors(data.fields);
         showFormError(apiMessage(data));
-        if (!hasField) formError.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        if (!hasField) formError.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
         return;
       }
       showReceipt(data.receipt);
@@ -787,7 +896,6 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       $<HTMLElement>('[data-rc-addr]').textContent = r.hide_address ? '不公开直连地址' : `${r.address}:${r.port}`;
       $<HTMLElement>('[data-rc-edition]').textContent = EDITION_LABEL[r.edition] ?? String(r.edition);
       $<HTMLElement>('[data-rc-time]').textContent = fmtDateTime(Number(r.submittedAt));
-      $<HTMLElement>('[data-rc-verified]').hidden = !r.verified;
       form.hidden = true;
       rc.hidden = false;
       setStep('receipt');

@@ -7,7 +7,8 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS, LOCALES, REGIONS, type ProbeReadin
 import { NAMED_COLORS } from './motd-colors.ts';
 import { isAllowedPort } from './probe/target.ts';
 
-export { cleanText, isPublicIp, normalizeHost, validateUrl };
+import { splitAddress } from './target-address.ts';
+export { cleanText, isPublicIp, normalizeHost, splitAddress, validateUrl };
 
 export type FieldErrors = Record<string, string>;
 export type Validated<T> = { ok: true; value: T } | { ok: false; errors: FieldErrors };
@@ -39,18 +40,6 @@ function oneOf<T extends string>(errors: FieldErrors, key: string, raw: unknown,
   return (fallback ?? allowed[0]) as T;
 }
 
-// ---------------------------------------------------------------- 地址 / 端口策略
-
-/** 解析 "host" / "host:port" / "[v6]:port"。 */
-export function splitAddress(raw: string): { host: string; port?: number } {
-  const s = raw.trim();
-  const v6 = /^\[([^\]]+)\](?::(\d{1,5}))?$/.exec(s);
-  if (v6) return { host: v6[1], port: v6[2] ? Number(v6[2]) : undefined };
-  const m = /^([^:\s]+):(\d{1,5})$/.exec(s);
-  if (m) return { host: m[1], port: Number(m[2]) };
-  return { host: s };
-}
-
 // ---------------------------------------------------------------- 探测输入
 
 function parsePort(raw: unknown): number | null | undefined {
@@ -65,7 +54,7 @@ function validateTarget(raw: Record<string, unknown>, errors: FieldErrors = {}):
   const split = splitAddress(addrRaw.slice(0, 300));
   const host = normalizeHost(split.host);
   if (!addrRaw.trim()) errors.address = 'required';
-  else if (!host) errors.address = 'invalid';
+  else if (addrRaw.length > 300 || !host) errors.address = 'invalid';
   else if (isIP(host) === 6 || (isIP(host) && !isPublicIp(host))) errors.address = 'not_allowed';
 
   let port = parsePort(raw.port);

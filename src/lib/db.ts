@@ -126,8 +126,10 @@ export function snapshotOf<T>(d: DatabaseSync, epoch: unknown, now: number, valu
 const aggregates = `AVG(CASE WHEN sampled_at >= $day THEN online END)*100 AS fresh_day,
  AVG(online)*100 AS fresh_week, MAX(CASE WHEN sampled_at >= $day THEN players_online END) AS fresh_peak`;
 function selectServers(filter: string, bindings: Record<string, string | number>, now: number, order = 's.id',
-  epoch?: { value?: unknown }): Server[] {
-  const rows = db().prepare(`SELECT s.*, ${aggregates}${epoch ? `, ${EPOCH_SQL} AS snapshot_epoch` : ''} FROM servers s
+  epoch?: { value?: unknown }, admin = false): Server[] {
+  const accounts = admin ? ', by_user.id AS valid_submitter, by_user.nickname AS submitter_nickname, by_user.email AS submitter_email, owner.nickname AS owner_nickname' : '';
+  const rows = db().prepare(`SELECT s.*, ${aggregates}${accounts}${epoch ? `, ${EPOCH_SQL} AS snapshot_epoch` : ''} FROM servers s
+    ${admin ? 'LEFT JOIN users by_user ON by_user.id=s.submitted_by_user_id LEFT JOIN users owner ON owner.id=s.owner_user_id' : ''}
     LEFT JOIN server_samples p ON p.server_id=s.id AND p.sampled_at BETWEEN $week AND $now
     WHERE ${filter} GROUP BY s.id ORDER BY ${order}`).all({...bindings,day:now-DAY,week:now-7*DAY,now});
   if (epoch) epoch.value = rows[0]?.snapshot_epoch;
@@ -136,6 +138,8 @@ function selectServers(filter: string, bindings: Record<string, string | number>
     uptime_24h:fresh_day, uptime_7d:fresh_week, peak_24h:fresh_peak,
   } as unknown as Server));
 }
+/** 公开读取不带投稿账号（仅后台可见）；新对象，不改动快照里的原始行。 */
+function publicRow({ submitted_by_user_id: _, ...s }: Server): Server { return publicServer(s); }
 /** 内部读取（脚本/测试）：含真实地址，公开渲染请用 listLiveServers / getServer。 */
 export function listServers(status: Status = 'approved', now = Date.now()): Server[] { return selectServers('s.status=$status',{status},now); }
 let liveSnapshot: Snapshot<Server[]> | undefined;
@@ -153,23 +157,25 @@ function liveServersInSnapshot(now: number): Server[] {
     const epoch: { value?: unknown } = {};
     const rows = selectServers(`s.status='approved' AND ${LIVE_READING_SQL}`, { liveSince: liveSince(now) }, now, 's.id', epoch);
     liveSnapshot = snapshotOf(d, epoch.value, now, rows);
-    if (!liveSnapshot) return rows.map(publicServer);
+    if (!liveSnapshot) return rows.map(publicRow);
   }
   // Clone before projecting: publicServer returns visible rows as-is, and the snapshot must stay raw.
-  return structuredClone(liveSnapshot.value.filter(s => stillLive(s, now))).map(publicServer);
+  return structuredClone(liveSnapshot.value.filter(s => stillLive(s, now))).map(publicRow);
 }
-/** 公开详情读取（任意状态，调用方判断是否上架）。hide_address=1 时已脱敏；需要真实地址请用 serverById 或服主接口。 */
+/** 公开详情读取（任意状态，调用方判断是否上架）。hide_address=1 时已脱敏、不含投稿账号；需要真实地址请用 serverById 或服主接口。 */
 export function getServer(slug: string, now = Date.now()): Server | undefined {
   const s = selectServers('s.slug=$slug',{slug},now)[0];
-  return s && publicServer(s);
+  return s && publicRow(s);
 }
 export function serverById(id: number): Server | undefined {
   return Number.isSafeInteger(id) && id > 0 ? selectServers('s.id=$id',{id},Date.now())[0] : undefined;
 }
-export function listForAdmin(status: Status | 'all'): Server[] {
-  const rows = selectServers(status === 'all' ? '1' : 's.status=$status', status === 'all' ? {} : {status}, Date.now(), 's.created_at DESC,s.id DESC');
-  for (const row of rows) row.last_icon_data_url = null;
-  return rows;
+/** 仅后台读取投稿昵称、邮箱和服主昵称。 */
+export type AdminServer = Server & { submitter_nickname: string | null; submitter_email: string | null; owner_nickname: string | null };
+export function listForAdmin(status: Status | 'all'): AdminServer[] {
+  const rows = selectServers(status === 'all' ? '1' : 's.status=$status', status === 'all' ? {} : {status},
+    Date.now(), 's.created_at DESC,s.id DESC', undefined, true) as (AdminServer & { valid_submitter: number | null })[];
+  return rows.map(({ valid_submitter, ...s }) => ({ ...s, submitted_by_user_id: valid_submitter, last_icon_data_url: null }));
 }
 /** In-flight probe identity: the write is valid only if lease, target and review status still match. */
 export interface SampleGuard extends ProbeTarget { token: string; manual: boolean }

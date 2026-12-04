@@ -19,6 +19,8 @@ export interface Server extends ProbeTarget {
   /** 1 = 公开面隐藏地址（见 address-privacy.ts）；探针与后台仍用真实地址。 */
   hide_address: number;
   owner_user_id?: number | null;
+  /** 登录投稿的账号；仅内部/后台读取，公开投影（getServer、listLiveServers）不含此字段。 */
+  submitted_by_user_id?: number | null;
   contact: string; ip_hash: string; review_note: string;
   last_online: number | null; consecutive_failures: number; last_players_online: number | null; last_players_max: number | null;
   last_latency_ms: number | null; last_version: string | null; last_motd_json: Run[];
