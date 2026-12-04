@@ -2,10 +2,11 @@ import { geometry, HOUR, MIN_POINTS, type Pt } from '../components/chart.ts';
 import { joinAddress } from '../components/format.ts';
 import { health, HEALTH_LABEL, isLive } from '../components/status.ts';
 import type { Server } from './model.ts';
+import { isAddressHidden, redactAddress } from './address-privacy.ts';
 import type { BadgeStyle, BadgeTheme } from './badge-embed.ts';
 
 export type BadgeServer = Pick<Server, 'id' | 'name' | 'address' | 'port' | 'edition' | 'last_online' |
-  'last_checked_at' | 'last_latency_ms' | 'last_players_online' | 'last_players_max'>;
+  'last_checked_at' | 'last_latency_ms' | 'last_players_online' | 'last_players_max'> & Partial<Pick<Server, 'hide_address'>>;
 
 // Standalone images cannot inherit the host page's CSS. Colours mirror global.css.
 const palettes = {
@@ -30,8 +31,11 @@ function fit(s: string, size: number, budget: number) {
   return { label, width: Math.ceil(width) };
 }
 
-export function renderBadge(s: BadgeServer | undefined, style: BadgeStyle, theme: BadgeTheme, now: number, points: Pt[] = []): string {
+export function renderBadge(raw: BadgeServer | undefined, style: BadgeStyle, theme: BadgeTheme, now: number, points: Pt[] = []): string {
   const c = palettes[theme];
+  // Hidden address: never print it, and mask it inside the server name too.
+  const hidden = !!raw && isAddressHidden(raw);
+  const s = raw && hidden ? { ...raw, name: redactAddress(raw.name, raw.address) } : raw;
   const text = (x: number, y: number, value: string, size = 13, fill = c.fg, weight = 500) =>
     `<text x="${x}" y="${y}" fill="${fill}" font-size="${size}" font-weight="${weight}">${xml(value)}</text>`;
   const dot = (x: number, y: number, color: string) => `<circle cx="${x}" cy="${y}" r="4" fill="${color}"/>`;
@@ -51,7 +55,7 @@ export function renderBadge(s: BadgeServer | undefined, style: BadgeStyle, theme
       text(statX, 20, stat.label, 12) + `<path d="M${brandX-10} 7v16" stroke="${c.border}"/>` + text(brandX, 20, 'YuiMC', 12, c.muted, 650));
   }
 
-  const addr = joinAddress(s.address, s.port, s.edition);
+  const addr = hidden ? '地址未公开' : joinAddress(s.address, s.port, s.edition);
   const g = points.length >= MIN_POINTS ? geometry(points, now - 24 * HOUR, now, 132, 26, undefined, 2) : null;
   const trend = g && (g.line || g.offline.length) ? `<g transform="translate(232 65)"><title>最近 24 小时在线人数</title>
     <path d="M0 26h132" stroke="${c.border}"/>${g.offline.map(([a,b]) => `<rect x="${a}" y="24" width="${Math.max(1,b-a)}" height="2" fill="${dots.offline}"/>`).join('')}

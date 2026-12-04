@@ -31,6 +31,20 @@ export function migrateCommunity(d: DatabaseSync) {
     );
     CREATE INDEX IF NOT EXISTS reviews_public ON server_reviews(server_id,status,created_at DESC,id DESC);
     CREATE INDEX IF NOT EXISTS reviews_admin ON server_reviews(updated_at DESC,id DESC);
+    CREATE TABLE IF NOT EXISTS server_reports (
+      id INTEGER PRIMARY KEY, server_id INTEGER NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL CHECK(reason IN ('offline','contact','info','abuse','other')),
+      detail TEXT NOT NULL CHECK(length(detail) BETWEEN 4 AND 300),
+      reporter_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, ip_hash TEXT NOT NULL CHECK(length(ip_hash)>0),
+      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','resolved','dismissed')),
+      admin_note TEXT CHECK(admin_note IS NULL OR length(admin_note) BETWEEN 1 AND 500),
+      created_at INTEGER NOT NULL, resolved_at INTEGER,
+      CHECK((status='open')=(resolved_at IS NULL))
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS reports_open_ip ON server_reports(server_id,ip_hash) WHERE status='open';
+    CREATE UNIQUE INDEX IF NOT EXISTS reports_open_user ON server_reports(server_id,reporter_user_id) WHERE status='open' AND reporter_user_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS reports_queue ON server_reports(status,created_at DESC,id DESC);
+    CREATE INDEX IF NOT EXISTS reports_recent ON server_reports(created_at DESC,id DESC);
     CREATE TABLE IF NOT EXISTS review_helpful (
       review_id INTEGER NOT NULL REFERENCES server_reviews(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       created_at INTEGER NOT NULL, PRIMARY KEY(review_id,user_id)

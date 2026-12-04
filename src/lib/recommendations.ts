@@ -3,6 +3,7 @@ import { isNum } from '../components/format.ts';
 import { LIVE_READING_SQL, liveSince } from './live-directory.ts';
 import { db } from './db.ts';
 import type { Server } from './model.ts';
+import { redactAddress } from './address-privacy.ts';
 
 type Listing = Pick<Server, 'id' | 'slug' | 'name' | 'edition' | 'last_online' | 'last_players_online' |
   'last_players_max' | 'last_checked_at' | 'last_latency_ms'>;
@@ -12,10 +13,14 @@ export type RelatedServer = Listing & Pick<Server, 'last_icon_data_url'> & { sha
 export function relatedServers(server: Pick<Server, 'slug' | 'tags' | 'edition'>, now: number) {
   const d = db(), myTags = new Set(server.tags), myChips = new Set(chipsOf(server.tags, server.edition));
   const candidates = d.prepare(`SELECT id,slug,name,edition,tags,last_online,last_players_online,last_players_max,
-    last_checked_at,last_latency_ms FROM servers WHERE status='approved' AND slug<>$slug AND ${LIVE_READING_SQL} ORDER BY id`)
-    .all({slug:server.slug, liveSince:liveSince(now)}) as unknown as (Listing & { tags: string })[];
-  const ranked = candidates.map(({ tags: json, ...listing }) => {
-    const tags: string[] = JSON.parse(json);
+    last_checked_at,last_latency_ms,address,hide_address FROM servers WHERE status='approved' AND slug<>$slug AND ${LIVE_READING_SQL} ORDER BY id`)
+    .all({slug:server.slug, liveSince:liveSince(now)}) as unknown as (Listing & { tags: string; address: string; hide_address: number })[];
+  // The address is read only to mask a hidden server's name and drop its address-revealing raw tags; it never leaves this function.
+  const ranked = candidates.map(({ tags: json, address, hide_address, ...row }) => {
+    const hidden = hide_address === 1;
+    const listing: Listing = hidden ? { ...row, name: redactAddress(row.name, address) } : row;
+    // A raw tag that reveals a hidden candidate's address must not become a shared label nor count towards ranking.
+    const tags = (JSON.parse(json) as string[]).filter(t => !hidden || redactAddress(t, address) === t);
     const shared = [...new Set([...chipsOf(tags, listing.edition).filter(c => myChips.has(c)), ...tags.filter(t => myTags.has(t))])];
     const players = isNum(listing.last_players_online) ? listing.last_players_online : -1;
     return { listing, shared, players };

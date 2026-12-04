@@ -20,14 +20,17 @@ import type { Health } from './status.ts';
 import type { Run } from './motd.ts';
 import ServerIcon from './ServerIcon.astro';
 import Motd from './Motd.astro';
+import HiddenJoin from './HiddenJoin.astro';
 import CopyButton from './CopyButton.astro';
 import PulseChart from './PulseChart.astro';
 import RichText from './RichText.astro';
 import RelatedServers from './RelatedServers.astro';
 import Icon from './Icon.astro';
 import OwnerClaim from './OwnerClaim.astro';
+import OwnerAddressForm from './OwnerAddressForm.astro';
 import StatusBadge from './StatusBadge.astro';
 import ServerReviews from './ServerReviews.astro';
+import ServerReport from './ServerReport.astro';
 import Stars from './Stars.astro';
 import { currentUser } from '../lib/user-auth.ts';
 import { communityView } from '../lib/community.ts';
@@ -93,6 +96,10 @@ const avg = isNum(community.average) ? community.average : null;
 const reviewCount = isNum(community.count) ? community.count : 0;
 // 未绑定服主账号即可认领：未认证的服，或旧版匿名认证、尚未绑定账号的服（登录后重新验证即绑定）
 const claimable = s.owner_user_id == null;
+// 主按钮已经提供的入口，不再在次要按钮行重复展示。
+const extraQq = !s.hide_address && qq;
+const extraKook = (!s.hide_address || qq) && kook;
+const extraWebsite = (!s.hide_address || qq || kook) && website;
 ---
 
 <Base title={`${s.name} · Minecraft 服务器 IP 地址与在线人数`} description={metaDesc}
@@ -186,25 +193,27 @@ const claimable = s.owner_user_id == null;
       </div>
 
       <div class="dh-join">
-        <div class="dh-addr">
-          <span class="dh-addr-label">服务器地址</span>
-          <code id="server-address" class="dh-addr-code" data-server-address>{addr}</code>
-          {bedrockPort !== null && s.edition === 'bedrock' && <span class="dh-addr-port num">基岩端口 {bedrockPort}</span>}
-          {s.edition === 'crossplay' && <span class="dh-addr-port">基岩玩家端口以服主说明为准</span>}
-        </div>
-        <CopyButton text={addr} what="服务器地址" label="复制地址" variant="primary" size="lg" target="server-address" class="dh-copy" data-copy-address="" />
-        {(website || qq || kook) && (
+        {s.hide_address ? <HiddenJoin server={s} detail /> : <>
+          <div class="dh-addr">
+            <span class="dh-addr-label">服务器地址</span>
+            <code id="server-address" class="dh-addr-code" data-server-address>{addr}</code>
+            {bedrockPort !== null && s.edition === 'bedrock' && <span class="dh-addr-port num">基岩端口 {bedrockPort}</span>}
+            {s.edition === 'crossplay' && <span class="dh-addr-port">基岩玩家端口以服主说明为准</span>}
+          </div>
+          <CopyButton text={addr} what="服务器地址" label="复制地址" variant="primary" size="lg" target="server-address" class="dh-copy" data-copy-address="" />
+        </>}
+        {(extraWebsite || extraKook || extraQq) && (
           <div class="dh-links">
-            {website && (
-              <a href={website} class="btn btn-sm" rel="nofollow ugc noopener noreferrer" target="_blank" data-website>
+            {extraWebsite && (
+              <a href={extraWebsite} class="btn btn-sm" rel="nofollow ugc noopener noreferrer" target="_blank" data-website>
                 <Icon name="globe" size={14} />
                 官网
                 <Icon name="external" size={12} />
               </a>
             )}
-            {qq && <CopyButton text={qq} what="QQ 群号" label={`QQ 群 ${qq}`} okLabel="已复制群号" size="sm" data-copy-qq="" />}
-            {kook && (
-              <a href={kook} class="btn btn-sm" rel="nofollow ugc noopener noreferrer" target="_blank" data-kook>
+            {extraQq && <CopyButton text={extraQq} what="QQ 群号" label={`QQ 群 ${qq}`} okLabel="已复制群号" size="sm" data-copy-qq="" />}
+            {extraKook && (
+              <a href={extraKook} class="btn btn-sm" rel="nofollow ugc noopener noreferrer" target="_blank" data-kook>
                 <Icon name="headset" size={14} />
                 KOOK
                 <Icon name="external" size={12} />
@@ -319,7 +328,7 @@ const claimable = s.owner_user_id == null;
                 <dt>地区</dt>
                 <dd>{(s.region && REGION_LABEL[s.region]) || '未注明'}</dd>
               </div>
-              {isNum(s.port) && s.port !== DEFAULT_PORT[s.edition] && (
+              {!s.hide_address && isNum(s.port) && s.port !== DEFAULT_PORT[s.edition] && (
                 <div>
                   <dt>端口</dt>
                   <dd class="num">{s.port}</dd>
@@ -376,6 +385,7 @@ const claimable = s.owner_user_id == null;
           </div>
         </section>
 
+        <OwnerAddressForm slug={s.slug} ownerUserId={s.verified_owner === 1 ? s.owner_user_id : null} />
         {claimable && (
           <OwnerClaim
             slug={s.slug}
@@ -388,6 +398,7 @@ const claimable = s.owner_user_id == null;
             summary={s.summary}
           />
         )}
+        <ServerReport slug={s.slug} />
       </aside>
     </div>
 

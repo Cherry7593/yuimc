@@ -13,6 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { chromium } from 'playwright-core';
 import { communitySmoke } from './smoke-community.mjs';
 import { navigationSmoke } from './smoke-navigation.mjs';
+import { privacyReportsSmoke } from './smoke-privacy-reports.mjs';
 
 const run = promisify(execFile);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -164,7 +165,8 @@ async function main() {
   assert(existsSync(ENTRY), `缺少生产构建 ${ENTRY}，请先 npm run build`);
   const communityOnly = process.argv.includes('--community-only');
   const navigationOnly = process.argv.includes('--navigation-only');
-  for (const f of !navigationOnly && existsSync(SHOTS) ? readdirSync(SHOTS) : []) if ((communityOnly ? /^smoke-community-.*\.png$/ : /^smoke-.*\.png$/).test(f)) rmSync(join(SHOTS, f));
+  const privacyOnly = process.argv.includes('--privacy-reports-only');
+  for (const f of !privacyOnly && !navigationOnly && existsSync(SHOTS) ? readdirSync(SHOTS) : []) if ((communityOnly ? /^smoke-community-.*\.png$/ : /^smoke-.*\.png$/).test(f)) rmSync(join(SHOTS, f));
   const tmp = mkdtempSync(join(tmpdir(), 'minepulse-e2e-'));
   tempDirs.push(tmp);
 
@@ -177,6 +179,10 @@ async function main() {
   }
 
   if (navigationOnly) return demoUi(tmp, true);
+  if (!communityOnly) await step('隐藏地址、游客复制群号与举报处理', () => privacyReportsSmoke({
+    tmp, startServer, stopServer, localContext, sample, sessionSecret: SESSION,
+  }));
+  if (privacyOnly) return;
   phase('登录与社区');
   await step('隔离邮箱登录、玩家互动、服主回复与评价审核', () => communitySmoke({
     tmp, localContext, startServer, stopServer, shots: SHOTS, noOverflow,
@@ -811,6 +817,41 @@ async function demoUi(tmp, navigationOnly = false) {
       assert(sample, '提示时间必须属于一个原始采样');
       assert(sample[1] ? t1.includes(`在线 ${sample[2]}`) && t1.includes(`${sample[4]} ms`) : t1.includes('离线'), `读数须匹配悬停时刻的同一个样本：${t1}`);
       await shot(page, `c-${vp.n}-detail-7d-tip`);
+      // 离线：每个离线采样一个底部红点，悬停精确命中单个离线采样；均值保留一位小数；图例仅两项
+      const { now, data } = JSON.parse(payload);
+      const pts7 = data['7d'].pts;
+      const offIdx = pts7.flatMap(([, on], i) => on ? [] : [i]);
+      assert(offIdx.length > 0, '演示数据 7D 内应有离线采样');
+      const runs = offIdx.filter((i, k) => k === 0 || offIdx[k - 1] !== i - 1).length;
+      const svg = chart.locator('.plot-svg');
+      eq((String(await svg.locator('.plot-off-mark').getAttribute('d')).match(/M/g) ?? []).length, offIdx.length, '红点数 = 7D 离线采样数');
+      const bands = await svg.locator('.plot-off').count();
+      assert(bands >= 1 && bands <= runs, `淡红带 ${bands} 条应在 1..${runs} 之间`);
+      const one = (v) => v.toLocaleString('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+      eq((await chart.locator('[data-stat="avg"]').textContent()).trim(), one(data['7d'].sum.avg), '7D 平均在线一位小数');
+      eq((await chart.locator('.chart-legend').textContent()).replace(/\s+/g, ' ').trim(), '在线人数 离线', '图例');
+      const [from, to] = [now - 168 * 3_600_000, now]; // 与客户端 renderPlot(pts, '7d', now) 同一窗口（data-from/to 只写首屏）
+      const target = pts7[offIdx[0]][0];
+      const offPos = { x: box.width * (target - from) / (to - from), y: box.height / 2 };
+      if (vp.mobile) await plot.click({ position: offPos });
+      else await plot.hover({ position: offPos });
+      await tip.locator('[data-tip-offline]').waitFor({ state: 'visible' });
+      const hit = Date.parse(await tip.locator('time').getAttribute('datetime'));
+      const hitSample = pts7.find(([ts]) => ts === hit);
+      assert(hitSample && !hitSample[1] && Math.abs(hit - target) <= 300_000, `离线悬停须命中单个真实离线采样：${hit} vs ${target}`);
+      assert(await chart.locator('[data-cursor-dot].is-off').count() === 1, '离线采样光标点落在底部');
+      await shot(page, `c-${vp.n}-detail-7d-offline-tip`);
+      for (const theme of ['light', 'dark']) {
+        const stroke = await page.evaluate((t) => {
+          const root = document.documentElement;
+          const prev = root.dataset.theme;
+          root.dataset.theme = t;
+          const s = getComputedStyle(document.querySelector('.plot-off-mark')).stroke;
+          root.dataset.theme = prev;
+          return s;
+        }, theme);
+        assert(stroke && stroke !== 'none', `${theme} 主题红点有描边色：${stroke}`);
+      }
       // 键盘
       await plot.focus();
       await page.keyboard.press('Home');

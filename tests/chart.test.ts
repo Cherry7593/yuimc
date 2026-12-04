@@ -146,14 +146,74 @@ test('renderPlot 不画出窗口之外的读数', () => {
   assert.match(html, /class="plot-line"/);
 });
 
-test('统计文案：SSR 首屏与范围切换共用，缺数据显示破折号，平均值 10 以下保留一位小数', () => {
+test('统计文案：SSR 首屏与范围切换共用，缺数据显示破折号，平均值始终保留一位小数', () => {
   const empty = chart.summarize([]);
   assert.deepEqual(chart.statTexts(empty), { peak: '—', avg: '—', uptime: '—', latency: '—', count: '0' });
   const base = { count: 2016, peak: 12345, peakAt: NOW, uptime: 0.9996, latency: 12.5, avg: 9.94 };
   assert.deepEqual(chart.statTexts(base), { peak: '12,345', avg: '9.9', uptime: '99.9%', latency: '13 ms', count: '2,016' });
-  assert.equal(chart.statTexts({ ...base, avg: 9.96 }).avg, '10.0', '低于 10 时按一位小数四舍五入');
-  assert.equal(chart.statTexts({ ...base, avg: 10.4 }).avg, '10');
-  assert.equal(chart.statTexts({ ...base, avg: 0 }).avg, '0.0');
+  const avg = (v: number | null) => chart.statTexts({ ...base, avg: v }).avg;
+  assert.equal(avg(null), '—');
+  assert.equal(avg(0), '0.0');
+  assert.equal(avg(0.04), '0.0');
+  assert.equal(avg(0.05), '0.1');
+  assert.equal(avg(9.96), '10.0', '跨过 10 仍按一位小数四舍五入');
+  assert.equal(avg(10), '10.0', '10 及以上也保留一位小数');
+  assert.equal(avg(10.4), '10.4');
+  assert.equal(avg(99.95), '100.0');
+  assert.equal(avg(12345.67), '12,345.7', '千分位与峰值一致');
   assert.equal(chart.statTexts({ ...base, uptime: 1, latency: 0 }).uptime, '100%');
   assert.equal(chart.statTexts({ ...base, latency: 0 }).latency, '0 ms');
+});
+
+test('平均在线：0 人计入，人数未知（null）与离线不计入；全为未知时显示破折号', () => {
+  const nul = (t: number): Pt => ({ ...on(t, 0), p: null });
+  const s = chart.summarize([on(NOW - 3 * HOUR, 0), on(NOW - 2 * HOUR, 15), nul(NOW - HOUR), off(NOW - 30 * MIN)]);
+  assert.equal(s.avg, 7.5);
+  assert.equal(chart.statTexts(s).avg, '7.5');
+  assert.equal(chart.statTexts(chart.summarize([on(NOW - HOUR, 0), on(NOW, 0)])).avg, '0.0', '全为 0 人');
+  assert.equal(chart.summarize([nul(NOW - HOUR), off(NOW)]).avg, null);
+  assert.equal(chart.statTexts(chart.summarize([nul(NOW - HOUR), off(NOW)])).avg, '—');
+  assert.equal(chart.statTexts(chart.summarize([on(NOW - HOUR, 10), on(NOW, 13)])).avg, '11.5', '10 以上不取整');
+});
+
+test('离线标记：每个离线采样一个底部红点，连续离线合并为一条淡红带但红点不合并', () => {
+  const span = 24 * HOUR;
+  const from = NOW - span;
+  const t0 = NOW - 6 * HOUR;
+  const pts = [
+    off(from - 5 * MIN), // 窗口外：不画
+    on(t0, 4), off(t0 + 5 * MIN), off(t0 + 10 * MIN), off(t0 + 15 * MIN), on(t0 + 20 * MIN, 5),
+    off(t0 + 3 * HOUR), // 孤立离线
+    off(NOW + MIN), // now 之后：不画
+  ];
+  const x = (t: number) => Math.round(((t - from) / span) * W * 10) / 10;
+  const g = chart.geometry(pts, from, NOW, W, 260);
+  assert.deepEqual(g.offMarks, [x(t0 + 5 * MIN), x(t0 + 10 * MIN), x(t0 + 15 * MIN), x(t0 + 3 * HOUR)]);
+  assert.equal(g.offline.length, 2, '连续离线一条带 + 孤立离线一条带');
+  const [run, lone] = g.offline as [[number, number], [number, number]];
+  assert.deepEqual(run, [x(t0 + 2.5 * MIN), x(t0 + 17.5 * MIN)], '连续离线带延伸到两侧相邻读数的中点');
+  assert.deepEqual(lone, [x(t0 + 3 * HOUR - 2.5 * MIN), x(t0 + 3 * HOUR + 2.5 * MIN)], '孤立离线只覆盖一个周期');
+  for (const m of g.offMarks) assert.ok(g.offline.some(([a, b]) => a <= m && m <= b), `红点 ${m} 落在离线带内`);
+
+  const { html } = chart.renderPlot(pts, '24h', NOW);
+  assert.equal((html.match(/<rect class="plot-off" /g) ?? []).length, 2);
+  const d = html.match(/<path class="plot-off-mark" d="([^"]+)"\/>/)?.[1] ?? '';
+  assert.deepEqual(d.split('M').filter(Boolean), g.offMarks.map((v) => `${v},256h0`), '每个红点是底部的零长度圆头子路径');
+  assert.ok(html.indexOf('plot-off-mark') > html.indexOf('plot-line'), '红点画在折线之上，0 人时不被遮住');
+  assert.doesNotMatch(chart.renderPlot([on(NOW - HOUR, 1), on(NOW - 55 * MIN, 2)], '24h', NOW).html, /plot-off-mark/, '无离线不输出标记');
+  const edge = chart.geometry([off(from), off(NOW)], from, NOW, W, 260);
+  assert.deepEqual(edge.offMarks, [0, W], '窗口两端的离线采样仍可见');
+  assert.deepEqual(edge.offline, [[0, x(from + 2.5 * MIN)], [x(NOW - 2.5 * MIN), W]], '离线带截在窗口内');
+});
+
+test('hover 命中精确到单个真实采样：离线采样也可命中，阈值含边界，等距取较早读数', () => {
+  const t0 = NOW - 6 * HOUR;
+  const pts = [on(t0, 4), off(t0 + 5 * MIN), off(t0 + 10 * MIN), on(t0 + 15 * MIN, 5)];
+  assert.equal(chart.hitTest(pts, t0 + 5 * MIN, chart.STEP), 1, '离线采样本身');
+  assert.equal(chart.hitTest(pts, t0 + 9 * MIN, chart.STEP), 2, '取最近的那个离线采样，而不是整段');
+  assert.equal(chart.hitTest(pts, t0 + 7.5 * MIN, chart.STEP), 1, '等距取较早读数');
+  assert.equal(chart.hitTest(pts, t0 - chart.STEP, chart.STEP), 0, '恰好在阈值上仍命中');
+  assert.equal(chart.hitTest(pts, t0 - chart.STEP - 1, chart.STEP), -1, '超出阈值 1ms 不命中');
+  assert.equal(chart.hitTest(pts, t0 + 15 * MIN + chart.STEP + 1, chart.STEP), -1);
+  assert.equal(chart.hitTest([pts[1]!], t0 + 5 * MIN, 0), 0, '单点、零阈值精确命中');
 });

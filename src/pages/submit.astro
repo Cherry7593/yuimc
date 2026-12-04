@@ -5,6 +5,7 @@
  */
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
+import HideAddressToggle from '../components/HideAddressToggle.astro';
 import { AUTH_HINT, AUTH_LABEL, EDITION_LABEL, LOCALE_LABEL } from '../components/format.ts';
 import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib/model.ts';
 ---
@@ -183,6 +184,7 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
                 <input id="f-kook" name="kook_url" class="input input-mono" type="url" maxlength="200" placeholder="https://kook.top/xxxxxx" aria-describedby="e-kook_url" />
                 <p class="field-error" id="e-kook_url" data-error-for="kook_url" hidden></p>
               </div>
+              <HideAddressToggle id="f-hide" class="span-2" />
             </div>
             <!-- 蜜罐：真人看不见也不会填写 -->
             <div class="hp" aria-hidden="true">
@@ -464,6 +466,7 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
   import { postJson as post, setBusy } from '../components/api.client.ts';
   import { announce } from '../components/copy.client.ts';
   import { onPage } from '../components/page.client.ts';
+  import { hideAddressError, readableField } from '../components/hide-address.ts';
 
   onPage((signal) => {
     const form = document.querySelector<HTMLFormElement>('#submit-form');
@@ -542,7 +545,7 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       for (const [k, code] of Object.entries(fields ?? {})) {
         const slot = form.querySelector<HTMLElement>(`[data-error-for="${CSS.escape(k)}"]`);
         const input = form.elements.namedItem(k);
-        const msg = FIELD_OVERRIDE[`${k}:${code}`] ?? FIELD_MSG[code] ?? '请检查此项';
+        const msg = readableField(code) ?? FIELD_OVERRIDE[`${k}:${code}`] ?? FIELD_MSG[code] ?? '请检查此项';
         if (slot) { slot.textContent = msg; slot.hidden = false; }
         if (input instanceof HTMLElement) { input.setAttribute('aria-invalid', 'true'); first ??= input; }
       }
@@ -734,6 +737,9 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       e.preventDefault();
       if (busy) return;
       clearErrors();
+      const hide = (form.elements.namedItem('hide_address') as HTMLInputElement).checked;
+      const hideErr = hideAddressError(hide, { qq_group: val('qq_group'), kook_url: val('kook_url'), website_url: val('website_url') });
+      if (hideErr) { showFieldErrors({ hide_address: hideErr }); showFormError(hideErr); return; }
       if (!probedKey || probedKey !== targetKey()) {
         showFormError('请先点「探测状态」，改过地址需重新探测。离线也能提交人工审核。');
         form.querySelector<HTMLButtonElement>('[data-action="probe"]')!.focus();
@@ -754,6 +760,7 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
         website_url: val('website_url'),
         qq_group: val('qq_group'),
         kook_url: val('kook_url'),
+        hide_address: hide,
         verify: verifyBox.checked && !verifyBox.disabled,
         hp: String(fd.get('hp') ?? ''),
       };
@@ -777,7 +784,7 @@ import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib
       const rc = $<HTMLElement>('[data-receipt]');
       $<HTMLElement>('[data-rc-code]').textContent = String(r.code ?? '');
       $<HTMLElement>('[data-rc-name]').textContent = String(r.name ?? '');
-      $<HTMLElement>('[data-rc-addr]').textContent = `${r.address}:${r.port}`;
+      $<HTMLElement>('[data-rc-addr]').textContent = r.hide_address ? '不公开直连地址' : `${r.address}:${r.port}`;
       $<HTMLElement>('[data-rc-edition]').textContent = EDITION_LABEL[r.edition] ?? String(r.edition);
       $<HTMLElement>('[data-rc-time]').textContent = fmtDateTime(Number(r.submittedAt));
       $<HTMLElement>('[data-rc-verified]').hidden = !r.verified;

@@ -3,6 +3,7 @@
 import type { APIContext } from 'astro';
 import type { DatabaseSync } from 'node:sqlite';
 import { db } from './db.ts';
+import { redactAddress } from './address-privacy.ts';
 import { isSameOrigin, json, jsonError, RateLimiter, rateLimited, readJsonBody } from './security.ts';
 import { sameSession, type SessionIdentity as CommunityUser } from './user-auth.ts';
 import { cleanText, SLUG_RE, type FieldErrors } from './validation.ts';
@@ -33,11 +34,17 @@ function offset(page: unknown): number {
 }
 const validId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
 
-/** 公开详情页互动数据：只统计、只列出已上架服务器的可见评价；隐藏评价仅作者本人可在 mine 中看到。 */
+/**
+ * 公开详情页互动数据：只统计、只列出已上架服务器的可见评价；隐藏评价仅作者本人可在 mine 中看到。
+ * 服务器隐藏地址时，昵称、公开评价、编辑框与服主回复都不回显登记地址。
+ */
 export function communityView(serverId: number, userId: number | null, page = 1): CommunityView {
   const empty: CommunityView = { likes: 0, liked: false, count: 0, average: null, reviews: [], mine: null, canReply: false };
   const d = db();
-  if (!validId(serverId) || !d.prepare("SELECT 1 FROM servers WHERE id=? AND status='approved'").get(serverId)) return empty;
+  const server = validId(serverId)
+    ? d.prepare("SELECT address, hide_address FROM servers WHERE id=? AND status='approved'").get(serverId) : undefined;
+  if (!server) return empty;
+  const mask = (text: string) => server.hide_address === 1 ? redactAddress(text, String(server.address)) : text;
   const u = validId(userId) ? userId : null;
   const s = d.prepare(`SELECT
       (SELECT COUNT(*) FROM server_likes WHERE server_id=$s) AS likes,
@@ -53,8 +60,8 @@ export function communityView(serverId: number, userId: number | null, page = 1)
     WHERE r.server_id=$s AND r.status='visible' ORDER BY r.created_at DESC, r.id DESC LIMIT $n OFFSET $o`)
     .all({ s: serverId, u, n: PAGE_SIZE, o: offset(page) })
     .map((r) => ({
-      id: Number(r.id), nickname: String(r.nickname), rating: Number(r.rating), content: String(r.content),
-      owner_reply: r.owner_reply == null ? null : String(r.owner_reply),
+      id: Number(r.id), nickname: mask(String(r.nickname)), rating: Number(r.rating), content: mask(String(r.content)),
+      owner_reply: r.owner_reply == null ? null : mask(String(r.owner_reply)),
       helpful: Number(r.helpful), helped: Boolean(r.helped), created_at: Number(r.created_at),
     }));
   const mine = u === null ? undefined
@@ -63,7 +70,7 @@ export function communityView(serverId: number, userId: number | null, page = 1)
   return {
     likes: Number(s.likes), liked: Boolean(s.liked), count,
     average: count >= MIN_RATED_REVIEWS && s.avg != null ? Math.round(Number(s.avg) * 10) / 10 : null,
-    reviews, mine: mine ? { rating: Number(mine.rating), content: String(mine.content), hidden: mine.status === 'hidden' } : null,
+    reviews, mine: mine ? { rating: Number(mine.rating), content: mask(String(mine.content)), hidden: mine.status === 'hidden' } : null,
     canReply: Boolean(s.can_reply),
   };
 }

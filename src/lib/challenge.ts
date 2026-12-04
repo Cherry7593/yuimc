@@ -1,8 +1,9 @@
 // 服主可选验证：签发一次性口令，用户把它放进 MOTD，提交时服务端重新探测核对。
 // 口令通过签名 HttpOnly cookie 绑定「本次用户（IP 哈希）+ 目标（地址/端口/版本）」，不信任前端回传的任何结果。
 // 服主认领口令另外绑定服务器 id 与登录账号 uid+会话版本，只能由同一账号（未吊销/未删号重建）、同一网络、同一目标兑现。
-import { randomBytes } from 'node:crypto';
-import type { Edition, ProbeTarget as ChallengeTarget, Run } from './model.ts';
+// cookie 体是可解码的 base64url JSON，目标只以带密钥 HMAC（g）出现，不写可恢复的地址/端口（隐藏地址的服也会签发给任意登录用户）。
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { ProbeTarget as ChallengeTarget, Run } from './model.ts';
 import { deriveKey, signToken, verifyToken } from './signed-token.ts';
 
 type Env = Record<string, string | undefined>;
@@ -24,11 +25,9 @@ interface ChallengePayload {
   id?: number; // 仅收录后认领绑定数据库身份
   o?: number; // 仅认领：登录账号 uid
   s?: number; // 仅认领：该账号的会话版本
-  v: 1;
+  v: 2; // v1 含明文 a/p/e，已作废
   t: string; // token
-  a: string;
-  p: number;
-  e: Edition;
+  g: string; // 目标绑定：HMAC(地址小写, 端口, 版本)，不可逆
   u: string; // 用户绑定（IP 哈希）
   exp: number;
 }
@@ -42,6 +41,16 @@ export function newChallengeToken(): string {
   return `MP-${s}`;
 }
 
+/** 目标指纹：用该用途的签名密钥加 `target\0` 域前缀做 HMAC（cookie 体是 base64url，不含 \0，与签名输入不冲突），不知密钥无法还原或枚举地址/端口。 */
+function targetMac(target: ChallengeTarget, key: Buffer): string {
+  return createHmac('sha256', key).update(`target\0${target.address.toLowerCase()}\0${target.port}\0${target.edition}`).digest('base64url');
+}
+
+function sameMac(a: unknown, b: string): boolean {
+  if (typeof a !== 'string' || a.length !== b.length) return false;
+  return timingSafeEqual(Buffer.from(a), Buffer.from(b));
+}
+
 function issue(target: ChallengeTarget, userKey: string, key: Buffer, now: number, claimId?: number, ownerId?: number, ownerSv?: number) {
   const token = newChallengeToken();
   const expiresAt = now + CHALLENGE_TTL_MS;
@@ -49,11 +58,9 @@ function issue(target: ChallengeTarget, userKey: string, key: Buffer, now: numbe
     id: claimId,
     o: ownerId,
     s: ownerSv,
-    v: 1,
+    v: 2,
     t: token,
-    a: target.address.toLowerCase(),
-    p: target.port,
-    e: target.edition,
+    g: targetMac(target, key),
     u: userKey,
     exp: expiresAt,
   };
@@ -96,8 +103,9 @@ export function readClaimChallenge(
 function check(cookie: string | undefined | null, target: ChallengeTarget, userKey: string, key: Buffer, now: number, claimId?: number, ownerId?: number, ownerSv?: number):
   { ok: true; token: string; expiresAt: number } | Extract<ChallengeCheck, { ok: false }> {
   const p = verifyToken<ChallengePayload>(cookie, key, now);
-  if (!p || p.v !== 1 || typeof p.t !== 'string') return { ok: false, reason: 'challenge_missing' };
-  if (p.id !== claimId || p.o !== ownerId || p.s !== ownerSv || p.u !== userKey || p.a !== target.address.toLowerCase() || p.p !== target.port || p.e !== target.edition) {
+  if (!p || typeof p.t !== 'string') return { ok: false, reason: 'challenge_missing' };
+  // 旧版（v1，明文目标）签名有效但格式作废：按不匹配处理，前端会提示重新获取。
+  if (p.v !== 2 || p.id !== claimId || p.o !== ownerId || p.s !== ownerSv || p.u !== userKey || !sameMac(p.g, targetMac(target, key))) {
     return { ok: false, reason: 'challenge_mismatch' };
   }
   return { ok: true, token: p.t, expiresAt: p.exp };

@@ -3,6 +3,16 @@ import { db } from '../../lib/db.ts';
 import { LOCALES } from '../../lib/model.ts';
 import { LIVE_READING_SQL, liveSince } from '../../lib/live-directory.ts';
 import { json, jsonError } from '../../lib/security.ts';
+import { redactAddress } from '../../lib/address-privacy.ts';
+
+/** hide_address=1: address/port are null and listed text has the registered host masked. */
+function project({ hide_address, ...s }: Record<string, unknown>) {
+  const tags = (JSON.parse(String(s.tags)) as unknown[]).map(String);
+  if (hide_address !== 1) return { ...s, tags, hide_address: 0 };
+  const a = String(s.address), t = (v: unknown) => redactAddress(String(v ?? ''), a);
+  return { ...s, address: null, port: null, name: t(s.name), summary: t(s.summary), version_range: t(s.version_range),
+    last_version: s.last_version == null ? null : t(s.last_version), tags: tags.map(t), hide_address: 1 };
+}
 
 /** Public directory, ordered by editorial pick then id. No contact or moderation fields. */
 export const GET: APIRoute = ({ url }) => {
@@ -21,8 +31,8 @@ export const GET: APIRoute = ({ url }) => {
   const d = db();
   const total = d.prepare(`SELECT count(*) n FROM servers WHERE ${where}`).get(args)!.n;
   const data = d.prepare(`SELECT slug,name,address,port,edition,region,locale,auth_mode,version_range,tags,summary,
-    featured,verified_owner,last_checked_at,last_online,last_players_online,last_players_max,last_latency_ms,last_version
+    featured,verified_owner,last_checked_at,last_online,last_players_online,last_players_max,last_latency_ms,last_version,hide_address
     FROM servers WHERE ${where} ORDER BY featured DESC,id LIMIT $limit OFFSET $offset`).all({...args, limit, offset:(page-1)*limit})
-    .map(s => ({...s, tags: JSON.parse(String(s.tags))}));
+    .map(project);
   return json({ok:true, page,limit,total,servers:data});
 };

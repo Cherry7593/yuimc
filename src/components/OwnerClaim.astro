@@ -68,7 +68,7 @@ const login = loginHref(Astro.url.pathname + Astro.url.search);
           <span class="cs-num num" aria-hidden="true">1</span>
           <div class="cs-body">
             <h3 class="cs-title">获取认领口令</h3>
-            <p class="cs-hint">请在当前账号和网络下，验证 <code class="num cs-addr" data-claim-target>{address}</code>。口令 30 分钟内有效。</p>
+            <p class="cs-hint">请在当前账号和网络下，验证 <code class="num cs-addr" data-claim-target>{address || '本服的 MOTD'}</code>。口令 30 分钟内有效。</p>
             <button type="button" class="btn btn-sm cs-get" data-claim-action="challenge">
               <Icon name="shield" size={14} />
               <span data-claim-challenge-label>获取认领口令</span>

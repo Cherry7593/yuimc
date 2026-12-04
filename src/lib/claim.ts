@@ -1,4 +1,5 @@
 import type { APIContext } from 'astro';
+import { hiddenAddressErrors } from './address-privacy.ts';
 import { safeProbe } from './api-guard.ts';
 import { isSecureRequest } from './auth.ts';
 import { CLAIM_ACCOUNT_HEADER, claimAccountKey } from './claim-account.ts';
@@ -48,6 +49,12 @@ export async function handleClaim(ctx: ClaimContext, action: 'challenge' | 'veri
   if (!target) return jsonError(404, 'not_found', { message: '服务器不存在或尚未上架。' });
   // 已认证但未绑定账号的旧服允许用新口令绑定；已绑定账号的不可转移。
   if (target.owner_user_id !== null) return jsonError(409, 'already_verified', { message: '这台服务器已由服主认领。' });
+  // 隐藏地址的服：认领带来的联系方式合并后仍须保留一个可公开入口（探测前快速拒绝，不消耗口令；commitClaim 在事务内按最新行再验）。
+  if (verify && target.hide_address === 1 && (patch.qq_group || patch.kook_url || patch.website_url)) {
+    const fields = hiddenAddressErrors({ address: target.address, qq_group: patch.qq_group || target.qq_group,
+      kook_url: patch.kook_url || target.kook_url, website_url: patch.website_url || target.website_url });
+    if (Object.keys(fields).length) return jsonError(400, 'invalid_input', { fields, message: '请检查认领资料的格式。' });
+  }
   const owner = { ipHash: hashIp(key), uid: user.id, sessionVersion: user.sessionVersion };
   const { address, port, edition } = target;
   if (!verify) {
@@ -55,7 +62,10 @@ export async function handleClaim(ctx: ClaimContext, action: 'challenge' | 'veri
     ctx.cookies.set(CLAIM_COOKIE, cookie, {
       path: CLAIM_COOKIE_PATH, httpOnly: true, sameSite: 'strict', secure: isSecureRequest(ctx.request), maxAge: CHALLENGE_TTL_MS / 1000,
     });
-    return json({ ok: true, token, expiresAt, address, port, edition });
+    // 隐藏地址的服不向认领者回显地址：真服主自己知道，回显会让任何登录用户都能取到。
+    return json(target.hide_address === 1
+      ? { ok: true, token, expiresAt, edition, hide_address: true }
+      : { ok: true, token, expiresAt, address, port, edition });
   }
 
   const proof = readClaimChallenge(ctx.cookies.get(CLAIM_COOKIE)?.value, target, owner);
@@ -72,6 +82,8 @@ export async function handleClaim(ctx: ClaimContext, action: 'challenge' | 'veri
   if (outcome === 'unauthorized') return loginRequired();
   if (outcome === 'expired') return invalidChallenge('challenge_missing');
   if (outcome === 'changed') return jsonError(409, 'claim_conflict', { message: '服务器状态或探测目标已变更，请刷新页面查看。' });
+  // 探测期间隐藏设置或公开入口被改动：事务内再验未通过，不写库、不消耗口令。
+  if (typeof outcome === 'object') return jsonError(400, 'invalid_input', { fields: outcome.fields, message: '请检查认领资料的格式。' });
   ctx.cookies.delete(CLAIM_COOKIE, { path: CLAIM_COOKIE_PATH });
   return json({ ok: true, verified_owner: true });
 }

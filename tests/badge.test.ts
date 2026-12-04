@@ -66,7 +66,7 @@ test('徽章路由：仅公开已上架条目；相同的图片响应头，pill 
   const request = (slug: string, query = '') => GET({ params:{slug}, url:new URL(`http://localhost/badge/${slug}.svg${query}`) });
   const headers = (r: Response) => {
     assert.equal(r.headers.get('content-type'),'image/svg+xml; charset=utf-8');
-    assert.equal(r.headers.get('cache-control'),'public, max-age=60, s-maxage=60');
+    assert.equal(r.headers.get('cache-control'),'public, no-cache');
     assert.equal(r.headers.get('x-content-type-options'),'nosniff');
   };
   d.setAuthorizer((op, table, col) => op === constants.SQLITE_READ && (table === 'server_samples' || ['contact','review_note','last_icon_data_url'].includes(String(col))) ? constants.SQLITE_DENY : constants.SQLITE_OK);

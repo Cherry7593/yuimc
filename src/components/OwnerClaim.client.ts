@@ -1,12 +1,14 @@
 /**
  * 服主认领面板行为（OwnerClaim.astro 已登录变体；未登录变体只有登录链接）。
- * - POST /api/claim/challenge { slug } → { ok, token, expiresAt, address, port, edition }
+ * - POST /api/claim/challenge { slug } → { ok, token, expiresAt, edition, address?, port? }（隐藏地址的服不回地址）
  * - POST /api/claim/verify { slug, ...非空可选字段 } → { ok, verified_owner: true }
  * 失败：{ ok:false, error, message?, reason?, fields? }；401 / login_required 锁定面板并引导重新登录。
  *
  * 口令缓存：localStorage「mp-owner-claim」= { account: "u<id>v<version>", claim?: 最近一次口令 }，
  * 与服务端唯一的签名 cookie 同范围，凭据始终由服务端校验。页面以其他账号渲染时整条替换、未登录时删除，
  * 因此旧账号或访客都恢复不了别人的口令；其他标签页经 storage 事件同步口令，发现账号变化则锁定并提示刷新。
+ * 缓存与界面都不保存/回显服务器地址：核对目标始终用页面渲染的公开地址（隐藏地址的服已脱敏）；旧版缓存里的 address/port
+ * 读取时丢弃，并在页面进入时从 localStorage 中抹掉。
  */
 import { CLAIM_ACCOUNT_HEADER, CLAIM_ACCOUNT_RE } from '../lib/claim-account.ts';
 import { apiError, postJson, setBusy, type ApiResult } from './api.client.ts';
@@ -14,7 +16,7 @@ import { announce } from './copy.client.ts';
 import { reveal } from './disclosure.client.ts';
 import { fmtDateTime } from './format.ts';
 
-type Claim = { slug: string; token: string; expiresAt: number; address?: string; port?: number };
+type Claim = { slug: string; token: string; expiresAt: number };
 type Saved = { account: string; claim?: Claim };
 
 const KEY = 'mp-owner-claim';
@@ -88,10 +90,21 @@ function save(s: Saved | null) {
     /* 忽略 */
   }
 }
-/** 只返回属于本账号、本服且未过期的口令。 */
+/** 只返回属于本账号、本服且未过期的口令；只取白名单字段，旧缓存里的地址/端口不会带出。 */
 function claimOf(s: Saved | null, account: string, slug: string): Claim | null {
   const c = s?.account === account ? s.claim : undefined;
-  return c && c.slug === slug && typeof c.token === 'string' && c.expiresAt > Date.now() ? c : null;
+  return c && c.slug === slug && typeof c.token === 'string' && c.expiresAt > Date.now()
+    ? { slug: c.slug, token: c.token, expiresAt: c.expiresAt }
+    : null;
+}
+/** 旧版缓存可能存有地址/端口：去掉这两个字段后写回（其余字段不变，过期或他服口令同样剔除）。 */
+function scrub(s: Saved): Saved {
+  const c = s.claim as (Claim & Record<string, unknown>) | undefined;
+  if (!c || typeof c !== 'object' || (!('address' in c) && !('port' in c))) return s;
+  const rest: Record<string, unknown> = { ...c };
+  delete rest.address;
+  delete rest.port;
+  return { account: s.account, claim: rest as Claim };
 }
 
 /** 每次页面进入调用一次（page.client.ts onPage）；离开页面时 signal 解绑全部监听。 */
@@ -101,7 +114,12 @@ export function initOwnerClaim(signal: AbortSignal) {
   const raw = root.dataset.claimAccount ?? '';
   const account = CLAIM_ACCOUNT_RE.test(raw) ? raw : null;
   // 本页身份接管缓存：旧版 / 其他账号的记录整条丢弃，未登录直接删除（其他标签页据此锁定）
-  if (load()?.account !== account) save(account ? { account } : null);
+  const saved = load();
+  if (saved?.account !== account) save(account ? { account } : null);
+  else if (saved) {
+    const clean = scrub(saved);
+    if (clean !== saved) save(clean);
+  }
   if (account) setup(root, account, signal);
 }
 
@@ -203,10 +221,8 @@ function setup(root: HTMLElement, account: string, signal: AbortSignal) {
     copyBtn.setAttribute('aria-label', c ? `复制认领口令 ${c.token}` : '复制认领口令');
     challengeLabel.textContent = c ? '重新获取口令' : '获取认领口令';
     verifyBtn.disabled = !c;
-    if (c) {
-      $('[data-claim-exp]').textContent = fmtDateTime(c.expiresAt);
-      if (c.address) $('[data-claim-target]').textContent = `${c.address}${typeof c.port === 'number' ? `:${c.port}` : ''}`;
-    }
+    // 只更新有效期；[data-claim-target] 保留服务端渲染的公开地址，不用接口或缓存里的地址覆盖。
+    if (c) $('[data-claim-exp]').textContent = fmtDateTime(c.expiresAt);
     setStep(c ? 'info' : 'token');
   }
   /** 清掉本账号在本服的缓存口令；缓存已归其他身份时不动。 */
@@ -279,13 +295,7 @@ function setup(root: HTMLElement, account: string, signal: AbortSignal) {
     // 写入前再核对一次缓存归属，避免把口令记到已被其他标签页换掉的账号名下
     const owner = load();
     if (owner && owner.account !== account) return lock('stale');
-    const c: Claim = {
-      slug,
-      token: data.token,
-      expiresAt: Number(data.expiresAt) || Date.now() + 30 * 60 * 1000,
-      address: typeof data.address === 'string' ? data.address : undefined,
-      port: typeof data.port === 'number' ? data.port : undefined,
-    };
+    const c: Claim = { slug, token: data.token, expiresAt: Number(data.expiresAt) || Date.now() + 30 * 60 * 1000 };
     save({ account, claim: c });
     showToken(c);
     announce(`认领口令 ${c.token} 已生成，请复制后放进服务器 MOTD`);

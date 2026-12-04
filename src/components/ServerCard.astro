@@ -12,6 +12,7 @@ import { AUTH_LABEL, EDITION_SHORT, fmtInt, fmtPct, joinAddress, relTime, toRati
 import { normalizeRuns } from './motd.ts';
 import ServerIcon from './ServerIcon.astro';
 import Sparkline from './Sparkline.astro';
+import HiddenJoin from './HiddenJoin.astro';
 import CopyButton from './CopyButton.astro';
 import Motd from './Motd.astro';
 import Icon from './Icon.astro';
@@ -133,8 +134,10 @@ const uptime = toRatio(s.uptime_7d);
     <Sparkline points={pts} sum={sum} now={now} id={s.slug} />
 
     <div class="srv-foot">
-      <code class="srv-addr" id={addrId} title={addr}>{addr}</code>
-      <CopyButton text={addr} what="服务器地址" size="sm" target={addrId} class="srv-copy" />
+      {s.hide_address ? <HiddenJoin server={s} /> : <>
+        <code class="srv-addr" id={addrId} title={addr}>{addr}</code>
+        <CopyButton text={addr} what="服务器地址" size="sm" target={addrId} class="srv-copy" />
+      </>}
       <span class="srv-go" aria-hidden="true"><Icon name="arrow-right" size={16} /></span>
     </div>
   </div>

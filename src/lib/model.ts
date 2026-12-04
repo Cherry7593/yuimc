@@ -16,6 +16,8 @@ export interface Server extends ProbeTarget {
   region: (typeof REGIONS)[number]; locale: string; auth_mode: (typeof AUTH_MODES)[number];
   version_range: string; tags: string[]; summary: string; description: string;
   website_url: string; qq_group: string; kook_url: string; status: Status; featured: number; verified_owner: number;
+  /** 1 = 公开面隐藏地址（见 address-privacy.ts）；探针与后台仍用真实地址。 */
+  hide_address: number;
   owner_user_id?: number | null;
   contact: string; ip_hash: string; review_note: string;
   last_online: number | null; consecutive_failures: number; last_players_online: number | null; last_players_max: number | null;

@@ -1,10 +1,13 @@
 // 输入校验：探测目标格式/端口（与协议模块策略一致）、投稿、管理员编辑、探测结果清洗。
 // DNS 解析、SRV、公网地址固定连接等 SSRF 防护由 protocol.ts 的 probe() 内部强制执行。
-import { BlockList, isIP } from 'node:net';
-import { domainToASCII } from 'node:url';
+import { isIP } from 'node:net';
+import { hiddenAddressErrors } from './address-privacy.ts';
+import { cleanText, CONTROL, isPublicIp, KOOK_HOSTS, normalizeHost, QQ_GROUP_RE, validateUrl } from './contact-validation.ts';
 import { AUTH_MODES, DEFAULT_PORTS, EDITIONS, LOCALES, REGIONS, type ProbeReading, type ProbeTarget, type Run, type Status } from './model.ts';
 import { NAMED_COLORS } from './motd-colors.ts';
-import { isAllowedPort, isPublicIPv4 } from './probe/target.ts';
+import { isAllowedPort } from './probe/target.ts';
+
+export { cleanText, isPublicIp, normalizeHost, validateUrl };
 
 export type FieldErrors = Record<string, string>;
 export type Validated<T> = { ok: true; value: T } | { ok: false; errors: FieldErrors };
@@ -12,16 +15,6 @@ export type Validated<T> = { ok: true; value: T } | { ok: false; errors: FieldEr
 export const STATUSES: readonly Status[] = ['pending', 'approved', 'rejected', 'archived'];
 
 // ---------------------------------------------------------------- 通用文本
-
-const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
-
-/** NFC + 去控制字符/双向覆盖字符 + 去首尾空白；multiline 时保留换行并压缩为最多两个连续换行。 */
-export function cleanText(v: unknown, multiline = false): string {
-  if (typeof v !== 'string') return '';
-  let s = v.normalize('NFC').replace(/\r\n?/g, '\n').replace(CONTROL, '');
-  s = multiline ? s.replace(/\t/g, ' ').replace(/\n{3,}/g, '\n\n') : s.replace(/\s+/g, ' ');
-  return s.trim();
-}
 
 function textField(
   errors: FieldErrors,
@@ -48,29 +41,6 @@ function oneOf<T extends string>(errors: FieldErrors, key: string, raw: unknown,
 
 // ---------------------------------------------------------------- 地址 / 端口策略
 
-const BLOCKED_SUFFIXES = [
-  'localhost', 'local', 'localdomain', 'internal', 'intranet', 'lan', 'home', 'corp', 'private',
-  'arpa', 'test', 'invalid', 'example', 'onion',
-];
-
-const LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
-
-/** 规范化主机名：去括号、转 punycode 小写；返回 null 表示格式不合法或属于保留域。 */
-export function normalizeHost(raw: string): string | null {
-  let s = raw.trim().toLowerCase().replace(/\.$/, '');
-  if (s.startsWith('[') && s.endsWith(']')) s = s.slice(1, -1);
-  if (!s || s.length > 253) return null;
-  if (isIP(s)) return s;
-  const ascii = domainToASCII(s);
-  if (!ascii || ascii.length > 253) return null;
-  const labels = ascii.split('.');
-  if (labels.length < 2 || !labels.every((l) => LABEL.test(l))) return null;
-  const tld = labels[labels.length - 1];
-  if (!/^(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/.test(tld)) return null;
-  if (BLOCKED_SUFFIXES.some((x) => ascii === x || ascii.endsWith(`.${x}`))) return null;
-  return ascii;
-}
-
 /** 解析 "host" / "host:port" / "[v6]:port"。 */
 export function splitAddress(raw: string): { host: string; port?: number } {
   const s = raw.trim();
@@ -79,24 +49,6 @@ export function splitAddress(raw: string): { host: string; port?: number } {
   const m = /^([^:\s]+):(\d{1,5})$/.exec(s);
   if (m) return { host: m[1], port: Number(m[2]) };
   return { host: s };
-}
-
-const GLOBAL_V6 = new BlockList();
-GLOBAL_V6.addSubnet('2000::', 3, 'ipv6');
-const SPECIAL_V6 = new BlockList();
-for (const [net, prefix] of [
-  ['2001::', 23], // Teredo、ORCHID、基准测试等 IETF 保留段
-  ['2001:db8::', 32],
-  ['2002::', 16], // 6to4 内嵌 IPv4
-  ['3fff::', 20],
-] as const) SPECIAL_V6.addSubnet(net, prefix, 'ipv6');
-
-/** 是否为公网可路由地址。IPv6 仅允许全球单播 2000::/3，排除内嵌 IPv4 与文档段。 */
-export function isPublicIp(ip: string): boolean {
-  const kind = isIP(ip);
-  if (kind === 4) return isPublicIPv4(ip);
-  if (kind === 6) return GLOBAL_V6.check(ip, 'ipv6') && !SPECIAL_V6.check(ip, 'ipv6');
-  return false;
 }
 
 // ---------------------------------------------------------------- 探测输入
@@ -150,32 +102,13 @@ export interface ServerFields extends ProbeTarget {
   qq_group: string;
   kook_url: string;
   contact: string;
+  /** 0/1：公开页面、API、徽章不展示地址。 */
+  hide_address: number;
 }
 
 interface SubmissionInput extends ServerFields {
   verify: boolean;
 }
-
-export function validateUrl(raw: unknown, hosts?: readonly string[]): string | null {
-  if (raw != null && typeof raw !== 'string') return null;
-  const s = cleanText(raw);
-  if (!s) return '';
-  if (s.length > 200) return null;
-  let u: URL;
-  try {
-    u = new URL(s);
-  } catch {
-    return null;
-  }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-  if (u.username || u.password) return null;
-  const h = normalizeHost(u.hostname);
-  if (!h || (isIP(h) && !isPublicIp(h))) return null;
-  if (hosts && !hosts.some((x) => h === x || h.endsWith(`.${x}`))) return null;
-  return u.href;
-}
-
-const KOOK_HOSTS = ['kook.top', 'kookapp.cn', 'kaihei.co'] as const;
 
 function validateTags(raw: unknown, errors: FieldErrors): string[] {
   if (raw === undefined || raw === null || raw === '') return [];
@@ -205,7 +138,7 @@ function validateTags(raw: unknown, errors: FieldErrors): string[] {
 function contactField(key: 'website_url' | 'kook_url' | 'qq_group', raw: unknown, errors: FieldErrors): string {
   if (key === 'qq_group') {
     const qq = cleanText(raw);
-    if ((raw != null && typeof raw !== 'string') || (qq && !/^[1-9]\d{4,11}$/.test(qq))) errors[key] = 'invalid';
+    if ((raw != null && typeof raw !== 'string') || (qq && !QQ_GROUP_RE.test(qq))) errors[key] = 'invalid';
     return qq;
   }
   const url = validateUrl(raw, key === 'kook_url' ? KOOK_HOSTS : undefined);
@@ -229,6 +162,8 @@ function serverFields(raw: Record<string, unknown>, errors: FieldErrors): Server
     qq_group: contactField('qq_group', raw.qq_group, errors),
     kook_url: contactField('kook_url', raw.kook_url, errors),
     contact: textField(errors, 'contact', raw.contact, { max: 100 }),
+    hide_address: raw.hide_address === undefined || typeof raw.hide_address === 'boolean'
+      ? Number(raw.hide_address === true) : (errors.hide_address = 'invalid', 0),
   };
 }
 
@@ -238,6 +173,10 @@ export function validateSubmission(raw: Record<string, unknown>): Validated<Subm
   const errors: FieldErrors = {};
   const fields = serverFields(raw, errors);
   if (raw.verify !== undefined && typeof raw.verify !== 'boolean') errors.verify = 'invalid';
+  // 隐藏地址必须有可公开入口；slug 尚未生成，由 createSubmission 保证不含地址。格式错误码优先保留。
+  if (fields.hide_address === 1) {
+    for (const [k, v] of Object.entries(hiddenAddressErrors(fields))) errors[k] ??= v;
+  }
   if (Object.keys(errors).length) return { ok: false, errors };
   return { ok: true, value: { ...fields, verify: raw.verify === true } };
 }
@@ -256,7 +195,7 @@ export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 
 export const ADMIN_PATCH_COLUMNS = [
   'name', 'slug', 'address', 'port', 'edition', 'region', 'locale', 'auth_mode', 'version_range', 'tags', 'summary',
-  'description', 'website_url', 'qq_group', 'kook_url', 'contact', 'review_note', 'status', 'featured', 'verified_owner',
+  'description', 'website_url', 'qq_group', 'kook_url', 'contact', 'review_note', 'status', 'featured', 'verified_owner', 'hide_address',
 ] as const satisfies readonly (keyof AdminPatch)[];
 const patchKeys = new Set<string>(ADMIN_PATCH_COLUMNS);
 
@@ -291,7 +230,7 @@ export function validateAdminPatch(raw: unknown): Validated<AdminPatch> {
   for (const k of ['website_url', 'kook_url', 'qq_group'] as const) {
     if (has(k)) out[k] = contactField(k, r[k], errors);
   }
-  for (const k of ['featured', 'verified_owner'] as const) {
+  for (const k of ['featured', 'verified_owner', 'hide_address'] as const) {
     if (!has(k)) continue;
     const v = r[k];
     if (typeof v === 'boolean' || v === 0 || v === 1) out[k] = Number(v);

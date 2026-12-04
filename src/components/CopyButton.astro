@@ -25,10 +25,10 @@ const classes = ['btn', variant !== 'default' && `btn-${variant}`, size === 'sm'
 ---
 
 <button type="button" class={classes} data-copy={text} data-copy-what={what} data-copy-target={target} aria-label={`复制${what} ${text}`} {...rest}>
-  <svg class="ic-idle" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <slot><svg class="ic-idle" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect>
     <path d="M10.5 3.5V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5"></path>
-  </svg>
+  </svg></slot>
   <svg class="ic-ok" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="m3 8.5 3.2 3L13 4.5"></path>
   </svg>

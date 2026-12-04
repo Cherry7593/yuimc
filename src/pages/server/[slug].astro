@@ -45,7 +45,7 @@ function view(s: Server) {
 
   const blurb = (s.summary?.trim() || motdPlain(motdRuns)).slice(0, 90).trimEnd();
   const intro = blurb ? `${blurb}${/[。！？.!?…]$/u.test(blurb) ? '' : '。'}` : '';
-  const metaDesc = `${s.name} 的 Minecraft 服务器 IP 地址：${addr}。${intro}查看在线人数、近期走势和加入方式。`;
+  const metaDesc = `${s.name} 的 Minecraft 服务器${s.hide_address ? '不公开直连地址' : ` IP 地址：${addr}`}。${intro}查看在线人数、近期走势和加入方式。`;
   const pageUrl = `${base}/server/${encodeURIComponent(s.slug)}`;
   const jsonLd = [
     {

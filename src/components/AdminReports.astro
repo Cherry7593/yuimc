@@ -1,0 +1,79 @@
+---
+/**
+ * 后台「信息纠错 / 举报」列表（/admin?view=reports[&rstatus=…][&rpage=n]）。数据与筛选由 admin.astro 提供。
+ * 待处理项可填备注并「标记已处理 / 驳回」：button[data-act="report-status"][data-value] 由 admin.astro 委托处理，
+ * POST /api/admin/reports { reportId, status, note? }。结案后不可重开。所有用户文本按文本节点输出。
+ * Hooks: section[data-admin-reports][data-filter][data-page] · li[data-report-id][data-status] · input[name=note]
+ */
+import Icon from './Icon.astro';
+import { fmtDateTime, isoTime, relTime } from './format.ts';
+import {
+  REPORT_NOTE_MAX, REPORT_PAGE_SIZE, REPORT_REASON_LABEL, REPORT_STATUS_LABEL,
+  adminReportsHref, isReportReason, isReportStatus, type AdminReportRow, type ReportFilter,
+} from './report.ts';
+
+interface Props { rows: AdminReportRow[]; filter: ReportFilter; page: number; now: number }
+const { rows, filter, page, now } = Astro.props;
+const BADGE = { open: 'badge-amber', resolved: 'badge-pulse', dismissed: '' } as const;
+const hasNext = rows.length === REPORT_PAGE_SIZE;
+---
+
+<section class="reports" aria-label="信息纠错 / 举报列表" data-admin-reports data-filter={filter} data-page={page}>
+  {rows.length === 0 ? (
+    <div class="empty">
+      <h2>{page > 1 ? '这一页没有了' : '暂无记录'}</h2>
+      {page > 1 && <p><a class="link" href={adminReportsHref(filter, 1)}>回到第一页</a></p>}
+    </div>
+  ) : (
+    <ol class="rp-list">
+      {rows.map((r) => {
+        const status = isReportStatus(r.status) ? r.status : 'open';
+        return (
+          <li class="rp" id={`rp-${r.id}`} data-report-id={r.id} data-status={status}>
+            <div class="rp-head">
+              <h3><a class="link" href={r.server_status === 'approved' ? `/server/${r.server_slug}` : `/admin?status=${r.server_status}#s-${r.server_id}`} data-astro-reload>{r.server_name}</a></h3>
+              <span class="badge">{isReportReason(r.reason) ? REPORT_REASON_LABEL[r.reason] : r.reason}</span>
+              <span class={`badge ${BADGE[status]}`}>{REPORT_STATUS_LABEL[status]}</span>
+            </div>
+            <p class="rp-text">{r.detail}</p>
+            <p class="rp-meta muted">
+              <span class="num">#{r.id}</span> · {r.reporter?.trim() || '游客'} · <time datetime={isoTime(r.created_at)} title={fmtDateTime(r.created_at)}>{relTime(r.created_at, now)}</time>
+              {r.handled_at != null && <> · 结案于 <span class="num">{fmtDateTime(r.handled_at)}</span></>}
+            </p>
+            {r.admin_note?.trim() && <p class="rp-text rp-note"><b>备注：</b>{r.admin_note}</p>}
+            {status === 'open' && (
+              <div class="rp-actions">
+                <input class="input" name="note" maxlength={REPORT_NOTE_MAX} placeholder="处理备注（选填）" aria-label={`举报 #${r.id} 的处理备注`} />
+                <button type="button" class="btn btn-sm" data-act="report-status" data-value="dismissed"><Icon name="x" size={14} />忽略</button>
+                <button type="button" class="btn btn-sm btn-primary" data-act="report-status" data-value="resolved"><Icon name="check" size={14} />标记已处理</button>
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  )}
+  {(page > 1 || hasNext) && (
+    <nav class="rp-pager" aria-label="分页">
+      {page > 1 ? <a class="btn btn-sm" rel="prev" href={adminReportsHref(filter, page - 1)}>上一页</a> : <span />}
+      <span class="num muted">第 {page} 页</span>
+      {hasNext ? <a class="btn btn-sm" rel="next" href={adminReportsHref(filter, page + 1)}>下一页</a> : <span />}
+    </nav>
+  )}
+</section>
+
+<style>
+  .reports, .rp-list { display: grid; gap: 1rem; }
+  .rp-list { margin: 0; padding: 0; list-style: none; }
+  .rp { display: grid; gap: 0.5rem; min-width: 0; padding: 1rem 1.15rem; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-sm); }
+  .rp:not([data-status='open']) { background: var(--surface-2); box-shadow: none; }
+  .rp[aria-busy='true'] { opacity: 0.7; }
+  .rp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; min-width: 0; }
+  .rp-head h3 { flex: 1 1 12rem; min-width: 0; font-size: 0.98rem; font-weight: 700; overflow-wrap: anywhere; }
+  .rp-text { font-size: 0.9rem; color: var(--fg-2); white-space: pre-line; overflow-wrap: anywhere; }
+  .rp-note { font-size: 0.85rem; color: var(--fg-3); }
+  .rp-meta { font-size: 0.78rem; overflow-wrap: anywhere; }
+  .rp-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--line-soft); }
+  .rp-actions .input { flex: 1 1 14rem; min-height: 2.125rem; font-size: 0.85rem; }
+  .rp-pager { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.8rem; }
+</style>

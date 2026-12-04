@@ -4,7 +4,8 @@
  * (range switch + hover), so every rendering of a series is identical.
  *
  * Honesty rules: only real samples are drawn, never aggregated. Gaps longer than the probe cadence
- * break the line (no interpolation), offline samples become coral bands about one probe period wide,
+ * break the line (no interpolation), offline samples become light-red bands about one probe period wide
+ * with one red marker dot per offline sample on the baseline,
  * nothing after `now` is shown, and fewer than MIN_POINTS samples render an empty state.
  */
 
@@ -75,10 +76,12 @@ export function summarize(pts: Pt[]): Summary {
 
 type StatKey = 'peak' | 'avg' | 'uptime' | 'latency' | 'count';
 
+const avgFmt = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
 /** Text of the detail chart's dd[data-stat] cells; SSR first paint and the range switch share it. */
 export const statTexts = (s: Summary): Record<StatKey, string> => ({
   peak: fmtInt(s.peak),
-  avg: isNum(s.avg) ? (s.avg < 10 ? s.avg.toFixed(1) : fmtInt(s.avg)) : '—',
+  avg: isNum(s.avg) ? avgFmt.format(s.avg) : '—',
   uptime: fmtPct(s.uptime),
   latency: isNum(s.latency) ? `${fmtInt(s.latency)} ms` : '—',
   count: fmtInt(s.count),
@@ -120,6 +123,8 @@ interface Geometry {
   area: string;
   /** offline spans in x units */
   offline: [number, number][];
+  /** x of every offline sample (one marker each, even where bands merge) */
+  offMarks: number[];
   /** last drawn point (x, y) or null */
   last: [number, number] | null;
   yMax: number;
@@ -201,8 +206,10 @@ export function geometry(pts: Pt[], from: number, to: number, w: number, h: numb
   }
 
   const offline: [number, number][] = [];
+  const offMarks: number[] = [];
   inRange.forEach((p, i) => {
     if (p.on) return;
+    offMarks.push(x(p.t));
     const before = inRange[i - 1];
     const after = inRange[i + 1];
     const start = before && p.t - before.t <= GAP ? (before.t + p.t) / 2 : p.t - STEP / 2;
@@ -216,7 +223,7 @@ export function geometry(pts: Pt[], from: number, to: number, w: number, h: numb
 
   const lastSeg = segs[segs.length - 1];
   const lp = lastSeg?.[lastSeg.length - 1];
-  return { line, area, offline, last: lp ? [x(lp.t), y(lp.p!)] : null, yMax: ceil };
+  return { line, area, offline, offMarks, last: lp ? [x(lp.t), y(lp.p!)] : null, yMax: ceil };
 }
 
 /* ------------------------------------------------------------------ detail plot */
@@ -230,6 +237,8 @@ export const RANGES: Record<RangeKey, { hours: number; label: string; tick: numb
 export const PLOT_W = 1000;
 const PLOT_H = 260;
 const PAD_TOP = 14;
+/** Offline marker centre, in viewBox units above the baseline. */
+const OFF_MARK_Y = 4;
 
 /** Vertical position (% from top) of a value in the detail plot; matches renderPlot(). */
 export const yPercent = (v: number, yMax: number) => (1 - (v / yMax) * ((PLOT_H - PAD_TOP) / PLOT_H)) * 100;
@@ -263,9 +272,11 @@ export function renderPlot(pts: Pt[], range: RangeKey, now: number): { html: str
     `<defs><linearGradient id="plot-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="plot-stop" stop-opacity=".28"/><stop offset="1" class="plot-stop" stop-opacity="0"/></linearGradient></defs>`,
     ...grid.map((v, i) => `<line class="plot-grid${i === 0 ? ' is-base' : ''}" x1="0" x2="${PLOT_W}" y1="${r1((yPct(v) / 100) * PLOT_H)}" y2="${r1((yPct(v) / 100) * PLOT_H)}"/>`),
     ...xt.map((t) => `<line class="plot-vgrid" y1="0" y2="${PLOT_H}" x1="${r1((pct(t) / 100) * PLOT_W)}" x2="${r1((pct(t) / 100) * PLOT_W)}"/>`),
-    ...g.offline.map(([a, b]) => `<rect class="plot-off" x="${a}" y="0" width="${r1(b - a)}" height="${PLOT_H}"/><rect class="plot-off-mark" x="${a}" y="${PLOT_H - 4}" width="${r1(b - a)}" height="4"/>`),
+    ...g.offline.map(([a, b]) => `<rect class="plot-off" x="${a}" y="0" width="${r1(b - a)}" height="${PLOT_H}"/>`),
     g.area ? `<path class="plot-area" d="${g.area}" fill="url(#plot-fill)"/>` : '',
     g.line ? `<path class="plot-line" d="${g.line}"/>` : '',
+    // Zero-length round-capped subpaths with a non-scaling stroke stay circular in the stretched viewBox.
+    g.offMarks.length ? `<path class="plot-off-mark" d="${g.offMarks.map((v) => `M${v},${PLOT_H - OFF_MARK_Y}h0`).join('')}"/>` : '',
     `</svg>`,
   ].join('');
 

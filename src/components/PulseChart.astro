@@ -123,7 +123,7 @@ const live = isLive(reading.health);
 
     <p class="chart-legend" id="chart-legend">
       <span class="lg-line" aria-hidden="true"></span>在线人数
-      <span class="lg-off" aria-hidden="true"></span>离线时段
+      <span class="lg-off" aria-hidden="true"></span>离线
     </p>
   </div>
   <script is:inline type="application/json" data-chart-data set:html={json} />
@@ -232,5 +232,5 @@ const live = isLive(reading.health);
     color: var(--fg-3);
   }
   .lg-line { width: 14px; height: 3px; border-radius: 2px; background: var(--chart-line); }
-  .lg-off { width: 10px; height: 10px; margin-left: 0.6rem; border-radius: 3px; background: var(--chart-off); box-shadow: inset 0 -3px 0 var(--chart-off-mark); }
+  .lg-off { width: 10px; height: 12px; margin-left: 0.6rem; border-radius: 3px; background: radial-gradient(circle at 50% 8.5px, var(--chart-off-mark) 2.5px, transparent 3px), var(--chart-off); }
 </style>

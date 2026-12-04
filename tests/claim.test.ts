@@ -429,3 +429,81 @@ test('插入样本触发器报错，认证、账号绑定及资料同步回滚',
   assert.equal(sql.isTransaction, false);
   assert.deepEqual(state(), before);
 });
+
+// ---------------------------------------------------------------- 地址隐私
+
+/** 认领 cookie 的 payload（base64url 明文部分）。 */
+const decodeClaimCookie = (cookie: string) => {
+  const text = Buffer.from(cookie.split('.')[0], 'base64url').toString('utf8');
+  return { text, payload: JSON.parse(text) as Record<string, unknown> };
+};
+
+for (const hidden of [0, 1]) {
+  test(`认领 cookie 只绑定目标 HMAC，解码后不含主机/端口（hide_address=${hidden}）；verify 仍以真实目标探测并认领成功`, async () => {
+    sql.prepare("UPDATE servers SET hide_address=?, qq_group='12345', port=31337").run(hidden);
+    const real = { ...target, port: 31337 };
+    const { res, body, cookies } = await call('challenge');
+    assert.equal(res.status, 200);
+    if (hidden) {
+      assert.equal(body.address, undefined);
+      assert.equal(body.port, undefined);
+      assert.equal(body.hide_address, true);
+    }
+    const cookie = cookies.get(CLAIM_COOKIE)?.value;
+    assert.ok(cookie);
+    const { text, payload } = decodeClaimCookie(cookie);
+    assert.doesNotMatch(text, /play\.test/i);
+    for (const k of ['a', 'p', 'e']) assert.equal(k in payload, false, `payload 不应含 ${k}`);
+    for (const v of Object.values(payload)) {
+      assert.notEqual(v, real.port);
+      if (typeof v === 'string') assert.ok(!v.toLowerCase().includes(real.address), v);
+    }
+    let probed: unknown[] | undefined;
+    const ok = await call('verify', { cookie, fields: { contact: '服主私聊' }, probe: async (...args) => {
+      probed = args;
+      return result(String(body.token));
+    } });
+    assert.equal(ok.res.status, 200, JSON.stringify(ok.body));
+    assert.deepEqual(probed, [real.address, real.port, real.edition]);
+    assert.equal(state().server!.owner_user_id, OWNER);
+    assert.equal(state().server!.verified_owner, 1);
+    assert.equal(state().server!.contact, '服主私聊');
+  });
+}
+
+test('投稿 challenge cookie 同样不含可恢复的地址与端口，换目标即拒绝', () => {
+  const c = issueChallenge({ address: 'Play.Test', port: 31337, edition: 'java' }, hashIp(ip));
+  const { text, payload } = decodeClaimCookie(c.cookie);
+  assert.doesNotMatch(text, /play\.test/i);
+  assert.ok(!Object.values(payload).includes(31337));
+  assert.deepEqual(readChallenge(c.cookie, { address: 'play.test', port: 31337, edition: 'java' }, hashIp(ip)), { ok: true, token: c.token });
+  assert.equal(readChallenge(c.cookie, { address: 'play.test', port: 31338, edition: 'java' }, hashIp(ip)).ok, false);
+});
+
+test('隐藏服：探测期间安全入口被清空，认领带来的含地址链接在事务内再验并拒绝，不写库', async () => {
+  sql.exec("UPDATE servers SET hide_address=1, qq_group='12345', address='play.example.com'");
+  const { cookie, token } = await challenge();
+  let before: ReturnType<typeof state> | undefined;
+  const { body, cookies } = await rejected(call('verify', { cookie, fields: { website_url: 'https://play.example.com/', contact: '不要写入' },
+    probe: async () => { sql.exec("UPDATE servers SET qq_group=''"); before = state(); return result(token); } }), 400, 'invalid_input');
+  assert.ok(body.fields.hide_address);
+  assert.match(body.fields.website_url, /包含服务器地址/);
+  assert.deepEqual(setCookies(cookies), [], '再验失败不消耗口令');
+  assert.deepEqual(state(), before);
+  assert.equal(sql.isTransaction, false);
+});
+
+test('探测期间被改为隐藏地址：事务内按最新 hide_address 再验认领带来的联系方式', async () => {
+  sql.exec("UPDATE servers SET address='play.example.com'");
+  const { cookie, token } = await challenge();
+  let before: ReturnType<typeof state> | undefined;
+  const { body } = await rejected(call('verify', { cookie, fields: { website_url: 'https://play.example.com/' },
+    probe: async () => { sql.exec('UPDATE servers SET hide_address=1'); before = state(); return result(token); } }), 400, 'invalid_input');
+  assert.ok(body.fields.hide_address);
+  assert.deepEqual(state(), before);
+  // 公开入口安全时照常认领。
+  limiters.claimVerify.reset();
+  const ok = await call('verify', { cookie, fields: { qq_group: '12345', website_url: 'https://play.example.com/' }, probe: async () => result(token) });
+  assert.equal(ok.res.status, 200, JSON.stringify(ok.body));
+  assert.equal(state().server!.owner_user_id, OWNER);
+});

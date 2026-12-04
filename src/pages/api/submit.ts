@@ -1,6 +1,7 @@
 // POST /api/submit —— 提交服务器（无需登录）。服务端重新探测，不信任前端预览结果；
 // verify=true 时用签名 cookie 中的口令核对实时 MOTD，通过才标记 verified_owner。
 import type { APIRoute } from 'astro';
+import { redactAddress } from '../../lib/address-privacy.ts';
 import { createSubmission } from '../../lib/actions.ts';
 import { guardJsonWrite, safeProbe } from '../../lib/api-guard.ts';
 import { CHALLENGE_COOKIE, motdContainsToken, readChallenge } from '../../lib/challenge.ts';
@@ -54,12 +55,13 @@ export const POST: APIRoute = async (ctx) => {
         id: created.id,
         code: `MP-${String(created.id).padStart(6, '0')}`,
         slug: created.slug,
-        name: input.name,
-        address: input.address,
-        port: input.port,
+        name: input.hide_address ? redactAddress(input.name, input.address) : input.name,
+        address: input.hide_address ? null : input.address,
+        port: input.hide_address ? null : input.port,
         edition: input.edition,
         status: 'pending',
         verified: token !== null,
+        hide_address: input.hide_address === 1,
         submittedAt: created.createdAt,
       },
     },

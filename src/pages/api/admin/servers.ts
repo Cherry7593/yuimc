@@ -25,7 +25,9 @@ export const POST: APIRoute = async (ctx) => {
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return jsonError(400, 'invalid_input', { fields: { id: 'invalid' } });
   const v = validateAdminPatch(body.data.patch);
   if (!v.ok) return jsonError(400, 'invalid_input', { fields: v.errors });
+  // 隐藏地址约束按“原值 + patch”合并后在写锁内判断，失败同字段校验一样返回 400 fields。
   const r = updateServer(id, v.value);
+  if (!r.ok && r.error === 'invalid_input') return jsonError(400, 'invalid_input', { fields: r.fields });
   if (!r.ok) return jsonError(r.error === 'not_found' ? 404 : 409, r.error);
   return json({ ok: true, server: { ...r.server, last_icon_data_url: null } });
 };

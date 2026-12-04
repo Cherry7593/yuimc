@@ -166,7 +166,8 @@ export function facetOf(s: Server, opts: { catalog: number[]; live: boolean; pea
   return {
     slug: s.slug,
     name: s.name,
-    hay: [s.name, s.slug, s.address, s.summary ?? '', tags.join(' '), s.version_range ?? ''].join(' ').toLowerCase(),
+    // Hidden addresses must not be searchable: the facet is serialised into public HTML.
+    hay: [s.name, s.slug, s.hide_address ? '' : s.address, s.summary ?? '', tags.join(' '), s.version_range ?? ''].join(' ').toLowerCase(),
     region: s.region || 'cn',
     locale: s.locale || '',
     chips: chipsOf(tags, s.edition),

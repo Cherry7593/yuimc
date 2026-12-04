@@ -1,0 +1,71 @@
+---
+/**
+ * 详情页侧栏「信息纠错 / 举报」：原生 <details data-motion> 小入口，游客与登录用户都可提交。
+ * 行为在 ServerReport.client.ts；契约见 report.ts。需要 JS（无 JS 时整块隐藏）。
+ * Hooks: details#report[data-server-report][data-slug] · select[name=reason] · textarea[name=detail]
+ *        · [data-report-error]（role=alert）· button[data-report-submit] · [data-report-done]（role=status）
+ */
+import Icon from './Icon.astro';
+import { REPORT_DETAIL_MAX, REPORT_DETAIL_MIN, REPORT_REASONS, REPORT_REASON_LABEL } from './report.ts';
+
+interface Props { slug: string }
+const { slug } = Astro.props;
+---
+
+<details id="report" class="report" data-motion data-server-report data-slug={slug} data-requires-js>
+  <summary><Icon name="flag" size={14} />信息纠错 / 举报</summary>
+  <form class="report-body" method="post" novalidate data-report-form>
+    <div class="field">
+      <label class="field-label" for="report-reason">问题类型<span class="req" aria-hidden="true">*</span></label>
+      <select id="report-reason" name="reason" class="select" required>
+        <option value="" selected disabled>请选择</option>
+        {REPORT_REASONS.map((r) => <option value={r}>{REPORT_REASON_LABEL[r]}</option>)}
+      </select>
+    </div>
+    <div class="field">
+      <label class="field-label" for="report-detail">具体说明<span class="req" aria-hidden="true">*</span></label>
+      <textarea id="report-detail" name="detail" class="textarea" required rows="3" data-min={REPORT_DETAIL_MIN} data-max={REPORT_DETAIL_MAX}
+        placeholder="例如：群公告里的版本与页面标注不一致" aria-describedby="report-hint"></textarea>
+      <p class="field-hint" id="report-hint">{REPORT_DETAIL_MIN}–{REPORT_DETAIL_MAX} 字，仅管理员可见。</p>
+    </div>
+    <div class="hp" aria-hidden="true"><label>请留空 <input name="hp" tabindex="-1" autocomplete="off" /></label></div>
+    <p class="field-error" role="alert" data-report-error hidden></p>
+    <button type="submit" class="btn btn-sm" data-report-submit>提交</button>
+  </form>
+  <p class="notice notice-ok" role="status" tabindex="-1" data-report-done hidden>
+    <Icon name="check-circle" size={16} /><span>已收到，谢谢！管理员会尽快核实。</span>
+  </p>
+</details>
+
+<script>
+  import { initServerReport } from './ServerReport.client.ts';
+  import { onPage } from './page.client.ts';
+  onPage(initServerReport);
+</script>
+
+<style>
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: fit-content;
+    min-height: 2rem;
+    list-style: none;
+    cursor: pointer;
+    font-size: 0.8rem;
+    color: var(--fg-3);
+    border-radius: var(--r-sm);
+    transition: color 150ms;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary:hover,
+  .report[open] summary { color: var(--fg); }
+  summary:focus-visible { outline: 2px solid var(--brand-fg); outline-offset: 2px; }
+  .report-body,
+  .notice { margin-top: 0.5rem; }
+  .report-body { display: grid; gap: 0.75rem; padding: 0.85rem; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); }
+  .report-body .textarea { min-height: 5rem; font-size: 0.875rem; }
+  .report-body .btn { justify-self: end; }
+  .notice { font-size: 0.82rem; }
+  .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+</style>

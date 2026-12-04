@@ -1,0 +1,149 @@
+---
+/**
+ * 服主地址设置：仅当前登录账号是本服已绑定的认证服主时渲染（服务端判定）。
+ * HTML 中不含真实地址/端口；展开后才 GET /api/owner/address?slug= 读取，保存 POST 同一接口。行为见 OwnerAddressForm.client.ts。
+ * Hooks（E2E）:
+ *   section[data-owner-address][data-slug] · button[data-oa-toggle]（aria-expanded）→ [data-oa-panel]
+ *   [data-oa-loading] · [data-oa-load-error]（含 button[data-oa-retry]）· form[data-oa-form]
+ *   字段 name=address|port|qq_group|kook_url|website_url|hide_address，错误槽 [data-error-for=<name>]
+ *   [data-oa-slug-warn] · [data-oa-error]（role=alert）· [data-oa-success]
+ */
+import Icon from './Icon.astro';
+import HideAddressToggle from './HideAddressToggle.astro';
+import { currentUser } from '../lib/user-auth.ts';
+
+interface Props { slug: string; /** 已认证（verified_owner=1）时的绑定账号 id，否则 null */ ownerUserId: number | null | undefined }
+const { slug, ownerUserId } = Astro.props;
+const user = currentUser(Astro.cookies);
+const isOwner = user != null && ownerUserId != null && user.id === ownerUserId;
+---
+
+{isOwner && (
+<section class="oa" aria-labelledby="oa-title" data-owner-address data-slug={slug}>
+  <div class="oa-intro">
+    <span class="oa-mark" aria-hidden="true"><Icon name="eye-off" size={17} /></span>
+    <div class="oa-copy">
+      <h2 id="oa-title" class="oa-title">地址与公开入口</h2>
+      <p class="oa-lede">仅你可见。可隐藏直连 IP，让玩家改为加群获取。</p>
+    </div>
+  </div>
+  <noscript><p class="notice notice-warn">地址设置需要启用 JavaScript。</p></noscript>
+  <button type="button" class="btn btn-sm oa-toggle" aria-expanded="false" aria-controls="oa-panel" data-oa-toggle data-requires-js>
+    <Icon name="edit" size={14} />
+    <span class="lbl-closed">编辑地址设置</span><span class="lbl-open">收起</span>
+    <Icon name="chevron-down" size={14} class="oa-chev" />
+  </button>
+
+  <div class="oa-panel" id="oa-panel" data-oa-panel hidden>
+    <p class="oa-status" role="status" data-oa-loading hidden>正在读取当前设置…</p>
+    <div class="notice notice-error oa-msg" role="alert" data-oa-load-error hidden>
+      <Icon name="alert" size={16} />
+      <span data-oa-load-error-text></span>
+      <button type="button" class="btn btn-sm" data-oa-retry>重试</button>
+    </div>
+    <form class="oa-form" method="post" novalidate data-oa-form hidden>
+      <div class="oa-row">
+        <div class="field grow">
+          <label class="field-label" for="oa-address">服务器地址</label>
+          <input id="oa-address" name="address" class="input input-mono" maxlength="253" autocomplete="off" autocapitalize="off"
+            spellcheck="false" inputmode="url" aria-describedby="oa-target-note oa-e-address" />
+        </div>
+        <div class="field port">
+          <label class="field-label" for="oa-port">端口</label>
+          <input id="oa-port" name="port" class="input input-mono" inputmode="numeric" maxlength="5" autocomplete="off" aria-describedby="oa-target-note oa-e-port" />
+        </div>
+      </div>
+      <p class="field-hint" id="oa-target-note">更改地址或端口并保存后，当前服主认证将失效。请在新目标的服务器简介（MOTD）中填写认领口令，重新认领。只改其他设置不影响认证。</p>
+      <p class="field-error" id="oa-e-address" data-error-for="address" hidden></p>
+      <p class="field-error" id="oa-e-port" data-error-for="port" hidden></p>
+
+      <div class="field">
+        <label class="field-label" for="oa-qq">QQ 群号</label>
+        <input id="oa-qq" name="qq_group" class="input input-mono" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="123456789" aria-describedby="oa-e-qq_group" />
+        <p class="field-error" id="oa-e-qq_group" data-error-for="qq_group" hidden></p>
+      </div>
+      <div class="field">
+        <label class="field-label" for="oa-kook">KOOK 邀请链接</label>
+        <input id="oa-kook" name="kook_url" class="input input-mono" type="url" maxlength="200" autocomplete="off" spellcheck="false" placeholder="https://kook.top/xxxxxx" aria-describedby="oa-e-kook_url" />
+        <p class="field-error" id="oa-e-kook_url" data-error-for="kook_url" hidden></p>
+      </div>
+      <div class="field">
+        <label class="field-label" for="oa-web">官网</label>
+        <input id="oa-web" name="website_url" class="input input-mono" type="url" maxlength="200" autocomplete="url" spellcheck="false" placeholder="https://" aria-describedby="oa-e-website_url" />
+        <p class="field-error" id="oa-e-website_url" data-error-for="website_url" hidden></p>
+      </div>
+
+      <HideAddressToggle id="oa-hide" />
+      <p class="notice notice-warn oa-msg" data-oa-slug-warn hidden>
+        <Icon name="info" size={16} />
+        <span>本页链接 <code class="num">/server/{slug}</code> 含有地址，隐藏后仍可能被推断；如需更换链接请联系管理员。</span>
+      </p>
+
+      <div class="notice notice-error oa-msg" role="alert" data-oa-error hidden>
+        <Icon name="alert" size={16} />
+        <span data-oa-error-text></span>
+      </div>
+      <div class="notice notice-ok oa-msg" role="status" data-oa-success hidden>
+        <Icon name="check-circle" size={16} />
+        <span>已保存，正在刷新页面…</span>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block" data-oa-save>保存设置</button>
+    </form>
+  </div>
+</section>
+)}
+
+<script>
+  import { initOwnerAddress } from './OwnerAddressForm.client.ts';
+  import { onPage } from './page.client.ts';
+  onPage(initOwnerAddress);
+</script>
+
+<style>
+  .oa {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    min-width: 0;
+    padding: 1rem 1.1rem;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .oa[data-open] { box-shadow: var(--shadow-sm); }
+  .oa-intro { display: flex; align-items: flex-start; gap: 0.75rem; min-width: 0; }
+  .oa-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--r-md);
+    background: var(--amber-soft);
+    color: var(--amber-fg);
+  }
+  .oa-copy { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+  .oa-title { font-size: 0.92rem; font-weight: 700; color: var(--fg); line-height: 1.4; }
+  .oa-lede { font-size: 0.8rem; color: var(--fg-3); line-height: 1.6; }
+
+  .oa-toggle { align-self: stretch; }
+  .oa-toggle .lbl-open,
+  .oa-toggle[aria-expanded='true'] .lbl-closed { display: none; }
+  .oa-toggle[aria-expanded='true'] .lbl-open { display: inline; }
+  .oa-toggle :global(.oa-chev) { margin-left: auto; transition: transform 200ms var(--ease-out); }
+  .oa-toggle[aria-expanded='true'] :global(.oa-chev) { transform: rotate(180deg); }
+
+  .oa-panel { min-width: 0; padding-top: 0.85rem; border-top: 1px solid var(--line-soft); }
+  .oa-status { font-size: 0.8rem; color: var(--fg-3); }
+  .oa-form { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+  .oa-form[aria-busy='true'] { opacity: 0.6; }
+  .oa-row { display: flex; gap: 0.6rem; min-width: 0; }
+  .oa-row .grow { flex: 1; min-width: 0; }
+  .oa-row .port { width: 5.5rem; flex: none; }
+  .oa-form .input { min-height: 2.5rem; font-size: 0.875rem; }
+  .oa-form .input-mono { font-size: 0.82rem; }
+  .oa-form .field-label { font-size: 0.8rem; }
+  .oa-msg { font-size: 0.82rem; }
+  .oa-msg > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  [data-oa-load-error] { flex-wrap: wrap; align-items: center; }
+</style>

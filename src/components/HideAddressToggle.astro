@@ -1,0 +1,43 @@
+---
+/**
+ * 「隐藏直连 IP」开关：checkbox[name=hide_address] + 简短说明 + 错误槽 [data-error-for="hide_address"]。
+ * 不含任何地址；校验与提交由所在表单负责（见 hide-address.ts）。
+ */
+import Icon from './Icon.astro';
+import { HIDE_ADDRESS_HINT, HIDE_ADDRESS_LABEL } from './hide-address.ts';
+
+interface Props { id: string; checked?: boolean; class?: string }
+const { id, checked = false, class: cls } = Astro.props;
+---
+
+<div class:list={['hide-addr', cls]} data-hide-address>
+  <label class="check hide-check">
+    <input type="checkbox" id={id} name="hide_address" checked={checked} aria-describedby={`${id}-h ${id}-e`} />
+    <span class="hide-text">
+      <span class="hide-label"><Icon name="eye-off" size={14} />{HIDE_ADDRESS_LABEL}</span>
+      <span class="hide-hint" id={`${id}-h`}>{HIDE_ADDRESS_HINT}</span>
+    </span>
+  </label>
+  <p class="field-error" id={`${id}-e`} data-error-for="hide_address" role="alert" hidden></p>
+</div>
+
+<style>
+  .hide-addr { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+  .hide-check {
+    display: flex;
+    width: 100%;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--surface-2);
+    transition: border-color 150ms, background-color 150ms;
+  }
+  .hide-check:hover { border-color: var(--line-2); }
+  .hide-check:has(input:checked) { border-color: var(--amber-line); background: var(--amber-soft); }
+  .hide-check:has(input:focus-visible) { box-shadow: 0 0 0 3px var(--ring); }
+  .hide-check:has(input[aria-invalid='true']) { border-color: var(--danger-fg); }
+  .hide-text { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+  .hide-label { display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 600; color: var(--fg); }
+  .hide-check:has(input:checked) .hide-label { color: var(--amber-fg); }
+  .hide-hint { font-size: 0.78rem; line-height: 1.55; color: var(--fg-3); }
+</style>

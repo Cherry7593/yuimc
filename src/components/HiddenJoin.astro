@@ -1,0 +1,22 @@
+---
+import CopyButton from './CopyButton.astro';
+import Icon from './Icon.astro';
+import { safeHttpUrl } from './format.ts';
+import type { Server } from '../lib/model.ts';
+
+interface Props { server: Pick<Server, 'qq_group' | 'kook_url' | 'website_url'>; detail?: boolean }
+const { server, detail = false } = Astro.props;
+const qq = server.qq_group;
+const kook = safeHttpUrl(server.kook_url);
+const href = kook || safeHttpUrl(server.website_url);
+---
+{qq ? (
+  <CopyButton text={qq} what="QQ 群号" label={detail ? `加群获取 IP（${qq}）` : '加群获取 IP'} okLabel="已复制群号"
+    size={detail ? 'lg' : 'sm'} variant={detail ? 'primary' : 'default'} data-copy-qq="">
+    <Icon name="lock" size={15} class="ic-idle" />
+  </CopyButton>
+) : href ? (
+  <a href={href} class:list={['btn', detail ? 'btn-primary btn-lg' : 'btn-sm']} rel="nofollow ugc noopener noreferrer" target="_blank">
+    <Icon name="lock" size={15} /><span>{kook ? '前往 KOOK 获取 IP' : '前往官网获取 IP'}</span><Icon name="external" size={12} />
+  </a>
+) : <span class="muted"><Icon name="lock" size={15} /> 地址未公开</span>}

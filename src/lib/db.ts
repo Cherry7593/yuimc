@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { migrateCommunity } from './community-schema.ts';
 import { LIVE_READING_SQL, liveSince, stillLive } from './live-directory.ts';
+import { hiddenAddressErrors, publicServer } from './address-privacy.ts';
 import type { ClaimPatch } from './validation.ts';
 import type { ClaimTarget } from './challenge.ts';
 import type { ProbeTarget, ProbeReading, Server, Status } from './model.ts';
@@ -68,6 +69,9 @@ export function db(): DatabaseSync {
     if (!d.prepare("SELECT 1 FROM pragma_table_info('servers') WHERE name='consecutive_failures'").get()) {
       d.exec('ALTER TABLE servers ADD COLUMN consecutive_failures INTEGER NOT NULL DEFAULT 0');
     }
+    if (!d.prepare("SELECT 1 FROM pragma_table_info('servers') WHERE name='hide_address'").get()) {
+      d.exec('ALTER TABLE servers ADD COLUMN hide_address INTEGER NOT NULL DEFAULT 0 CHECK(hide_address IN (0,1))');
+    }
     migrateCommunity(d);
     d.exec('COMMIT');
     connection = d;
@@ -132,11 +136,13 @@ function selectServers(filter: string, bindings: Record<string, string | number>
     uptime_24h:fresh_day, uptime_7d:fresh_week, peak_24h:fresh_peak,
   } as unknown as Server));
 }
+/** 内部读取（脚本/测试）：含真实地址，公开渲染请用 listLiveServers / getServer。 */
 export function listServers(status: Status = 'approved', now = Date.now()): Server[] { return selectServers('s.status=$status',{status},now); }
 let liveSnapshot: Snapshot<Server[]> | undefined;
 /**
  * Public live list. Reuses one read for up to SNAPSHOT_SKEW_MS of later clocks until any write: membership is
  * re-cut exactly at `now`; 24h/7d aggregates may lag by at most that skew. Each call gets its own copies.
+ * Rows are public projections: hide_address=1 rows come back redacted (address-privacy.ts).
  */
 export function listLiveServers(now: number): Server[] {
   return readConsistent(() => liveServersInSnapshot(now));
@@ -147,11 +153,16 @@ function liveServersInSnapshot(now: number): Server[] {
     const epoch: { value?: unknown } = {};
     const rows = selectServers(`s.status='approved' AND ${LIVE_READING_SQL}`, { liveSince: liveSince(now) }, now, 's.id', epoch);
     liveSnapshot = snapshotOf(d, epoch.value, now, rows);
-    if (!liveSnapshot) return rows;
+    if (!liveSnapshot) return rows.map(publicServer);
   }
-  return structuredClone(liveSnapshot.value.filter(s => stillLive(s, now)));
+  // Clone before projecting: publicServer returns visible rows as-is, and the snapshot must stay raw.
+  return structuredClone(liveSnapshot.value.filter(s => stillLive(s, now))).map(publicServer);
 }
-export function getServer(slug: string, now = Date.now()): Server | undefined { return selectServers('s.slug=$slug',{slug},now)[0]; }
+/** 公开详情读取（任意状态，调用方判断是否上架）。hide_address=1 时已脱敏；需要真实地址请用 serverById 或服主接口。 */
+export function getServer(slug: string, now = Date.now()): Server | undefined {
+  const s = selectServers('s.slug=$slug',{slug},now)[0];
+  return s && publicServer(s);
+}
 export function serverById(id: number): Server | undefined {
   return Number.isSafeInteger(id) && id > 0 ? selectServers('s.id=$id',{id},Date.now())[0] : undefined;
 }
@@ -220,19 +231,23 @@ function writeSample(d: DatabaseSync, id: number, r: ProbeReading, at: number, n
   return true;
 }
 
-/** 不读历史、不取私有资料，只读取当前公开认领所需的身份和目标。 */
+/** 不读历史、不取私有资料，只读取当前公开认领所需的身份、目标与（隐藏地址校验用的）公开联系入口。 */
 export function claimTarget(slug: string) {
-  return db().prepare("SELECT id,address,port,edition,verified_owner,owner_user_id FROM servers WHERE slug=? AND status='approved'")
-    .get(slug) as (ClaimTarget & { verified_owner: number; owner_user_id: number | null }) | undefined;
+  return db().prepare(`SELECT id,address,port,edition,verified_owner,owner_user_id,hide_address,qq_group,kook_url,website_url
+    FROM servers WHERE slug=? AND status='approved'`)
+    .get(slug) as (ClaimTarget & { verified_owner: number; owner_user_id: number | null; hide_address: number;
+      qq_group: string | null; kook_url: string | null; website_url: string | null }) | undefined;
 }
 
 /**
  * 在同一写锁内绑定核验过的身份、目标、期限和账号，同时更新认证、非空资料、样本。
  * 必须绑定有效 uid+会话版本：非正整数直接抛错（调用方漏传）；账号已不存在、已吊销或删号后复用 uid 重建（版本不符）
  * 返回 unauthorized 且不写库。
+ * 认领带来联系方式时，按写入后的行（最新 hide_address 与合并后的公开入口）再验隐藏地址约束：探测期间被改为隐藏或安全入口被清空，
+ * 返回 { fields } 且整体回滚——调用方的探测前检查只是快速失败，这里才是并发下的权威校验。
  */
 export function commitClaim(target: ClaimTarget & { verified_owner: number }, expiresAt: number, patch: ClaimPatch, reading: ProbeReading,
-  owner: { id: number; sessionVersion: number }): 'ok' | 'changed' | 'expired' | 'unauthorized' {
+  owner: { id: number; sessionVersion: number }): 'ok' | 'changed' | 'expired' | 'unauthorized' | { fields: Record<string, string> } {
   const ownerId = owner?.id, sv = owner?.sessionVersion;
   if (![ownerId, sv].every(n => typeof n === 'number' && Number.isSafeInteger(n) && n > 0)) throw new TypeError('认领必须绑定已登录账号');
   const d = db();
@@ -248,6 +263,12 @@ export function commitClaim(target: ClaimTarget & { verified_owner: number }, ex
       .run(ownerId, now, patch.summary || null, patch.description || null, patch.website_url || null,
         patch.qq_group || null, patch.kook_url || null, patch.contact || null, target.id, target.address, target.port, target.edition, target.verified_owner);
     if (!updated.changes) { d.exec('ROLLBACK'); return 'changed'; }
+    if (patch.qq_group || patch.kook_url || patch.website_url) {
+      const row = d.prepare('SELECT address,hide_address,qq_group,kook_url,website_url FROM servers WHERE id=?').get(target.id) as
+        { address: string; hide_address: number; qq_group: string | null; kook_url: string | null; website_url: string | null };
+      const fields = row.hide_address === 1 ? hiddenAddressErrors(row) : {};
+      if (Object.keys(fields).length) { d.exec('ROLLBACK'); return { fields }; }
+    }
     writeSample(d, target.id, reading, now, now);
     d.exec('COMMIT');
     return 'ok';

@@ -6,6 +6,10 @@
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
 import Stars from '../components/Stars.astro';
+import HideAddressToggle from '../components/HideAddressToggle.astro';
+import AdminReports from '../components/AdminReports.astro';
+import { adminReports, reportCounts } from '../lib/reports.ts';
+import { REPORT_STATUSES, REPORT_STATUS_LABEL, adminReportsHref, parseReportFilter, type AdminReportRow, type ReportFilter } from '../components/report.ts';
 import { adminReviews, PAGE_SIZE as REVIEW_PAGE_SIZE, type AdminReviewRow } from '../lib/community.ts';
 import { adminEmails, adminPassword, isAdmin } from '../lib/auth.ts';
 import { listForAdmin } from '../lib/db.ts';
@@ -28,11 +32,19 @@ const passwordLogin = adminPassword() !== null;
 const configured = emailLogin || passwordLogin;
 const authed = configured && isAdmin(Astro.cookies);
 const filter: AdminStatusFilter = parseStatusFilter(Astro.url.searchParams.get('status'));
-const view: 'servers' | 'reviews' = Astro.url.searchParams.get('view') === 'reviews' ? 'reviews' : 'servers';
+const viewParam = Astro.url.searchParams.get('view');
+const view: 'servers' | 'reviews' | 'reports' = viewParam === 'reviews' ? 'reviews' : viewParam === 'reports' ? 'reports' : 'servers';
 const rpage = pageNumber(Astro.url.searchParams.get('rpage'));
 const servers: Server[] = authed && view === 'servers' ? listForAdmin(filter) : [];
 const reviews: AdminReviewRow[] = authed && view === 'reviews' ? adminReviews(rpage) : [];
 const reviewHref = (n: number) => (n <= 1 ? '/admin?view=reviews' : `/admin?view=reviews&rpage=${n}`);
+// 信息纠错 / 举报：默认只看待处理；待处理数显示在视图切换角标上
+const reportFilter: ReportFilter = parseReportFilter(Astro.url.searchParams.get('rstatus'));
+const reports: AdminReportRow[] = authed && view === 'reports' ? adminReports(reportFilter, rpage) : [];
+const rcounts = authed ? reportCounts() : null;
+const openReports = rcounts?.open ?? 0;
+const reportTabs = rcounts ? [...REPORT_STATUSES.map((k) => ({ key: k as ReportFilter, label: REPORT_STATUS_LABEL[k], n: rcounts[k] })),
+  { key: 'all' as ReportFilter, label: '全部', n: REPORT_STATUSES.reduce((a, k) => a + rcounts[k], 0) }] : [];
 const counts = authed ? statusCounts() : null;
 const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
 const now = Date.now();
@@ -50,7 +62,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
   : [];
 ---
 
-<Base title={authed ? '收录管理' : '管理员登录'} noindex bare={!authed} router={false}>
+<Base title={authed ? (view === 'reports' ? '信息纠错 / 举报' : '收录管理') : '管理员登录'} noindex bare={!authed} router={false}>
   {!configured && (
     <div class="gate">
       <section class="module gate-card" aria-labelledby="g-off">
@@ -92,11 +104,15 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
       <header class="page-head">
         <div>
           <p class="eyebrow">YuiMC 控制台</p>
-          <h1>{view === 'reviews' ? '评价管理' : '收录管理'}</h1>
+          <h1>{view === 'reviews' ? '评价管理' : view === 'reports' ? '信息纠错 / 举报' : '收录管理'}</h1>
         </div>
         <nav class="views" aria-label="管理视图" data-admin-views>
           <a data-astro-reload data-astro-prefetch="false" href="/admin" class="view-tab" aria-current={view === 'servers' ? 'page' : undefined}><Icon name="signal" size={14} />服务器</a>
           <a data-astro-reload data-astro-prefetch="false" href="/admin?view=reviews" class="view-tab" aria-current={view === 'reviews' ? 'page' : undefined} data-admin-reviews-tab><Icon name="chat" size={14} />玩家评价</a>
+          <a data-astro-reload data-astro-prefetch="false" href={adminReportsHref()} class="view-tab" aria-current={view === 'reports' ? 'page' : undefined} data-admin-reports-tab>
+            <Icon name="flag" size={14} />信息纠错 / 举报
+            {openReports > 0 && <span class="num tab-n" data-admin-reports-open>{openReports}<span class="visually-hidden"> 条待处理</span></span>}
+          </a>
         </nav>
         <div class="head-actions">
           <button type="button" class="btn" data-act="probe-all"><Icon name="pulse" size={16} />全量探测</button>
@@ -112,7 +128,17 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
         ))}
       </nav>}
 
+      {view === 'reports' && <nav class="tabs" aria-label="按处理状态筛选" data-admin-report-filter>
+        {reportTabs.map((t) => (
+          <a data-astro-reload data-astro-prefetch="false" href={adminReportsHref(t.key)} class="tab" aria-current={reportFilter === t.key ? 'page' : undefined}>
+            {t.label}<span class="num tab-n" data-zero={t.n === 0 ? '' : undefined}>{t.n}</span>
+          </a>
+        ))}
+      </nav>}
+
       <div class="notice" data-flash role="status" hidden><Icon name="info" size={16} /><span data-flash-text></span></div>
+
+      {view === 'reports' && <AdminReports rows={reports} filter={reportFilter} page={rpage} now={now} />}
 
       {view === 'reviews' && (
         <section class="reviews" aria-labelledby="rv-admin-title" data-admin-reviews data-page={rpage}>
@@ -301,6 +327,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
                       <div class="field"><label class="field-label" for={`k-${s.id}`}>KOOK</label><input id={`k-${s.id}`} class="input input-mono" name="kook_url" value={s.kook_url} /></div>
                       <div class="field"><label class="field-label" for={`q-${s.id}`}>QQ 群</label><input id={`q-${s.id}`} class="input input-mono" name="qq_group" value={s.qq_group} inputmode="numeric" /></div>
                       <div class="field"><label class="field-label" for={`c-${s.id}`}>联系方式</label><input id={`c-${s.id}`} class="input" name="contact" value={s.contact} maxlength="100" /></div>
+                      <HideAddressToggle id={`h-${s.id}`} checked={s.hide_address === 1} class="span-2" />
                       <div class="field span-2"><label class="field-label" for={`rn-${s.id}`}>审核备注<span class="opt">仅管理员可见</span></label><textarea id={`rn-${s.id}`} class="textarea note-input" name="review_note" maxlength="1000" placeholder="例如：已联系服主确认 / 拒绝原因">{s.review_note}</textarea></div>
                     </div>
                     <p class="field-error" data-edit-error role="alert" hidden></p>
@@ -514,6 +541,8 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
   import { postJson as post, reloadWithFlash, takeFlash, setBusy as busy, type ApiResult } from '../components/api.client.ts';
   import { announce } from '../components/copy.client.ts';
   import { onPage } from '../components/page.client.ts';
+  import { hideAddressError, readableField } from '../components/hide-address.ts';
+  import { REPORT_NOTE_MAX, REPORT_STATUS_LABEL, reportFieldMessage } from '../components/report.ts';
 
   function message(r: ApiResult): string {
     const e = r.data?.error;
@@ -532,7 +561,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
       probe_partial_failure: '部分服务器探测失败，其余已更新。',
     };
     if (e === 'invalid_input') {
-      const f = Object.entries(r.data.fields ?? {}).map(([k, v]) => `${k}: ${v}`).join('，');
+      const f = Object.entries(r.data.fields ?? {}).map(([k, v]) => readableField(v) ?? `${k}: ${v}`).join('，');
       return `字段校验失败：${f}`;
     }
     return map[e] ?? (r.status === 0 ? '网络错误，请重试。' : `请求失败（${r.status}）。`);
@@ -620,6 +649,31 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
           return reloadWith(`评价 #${reviewId} ${status === 'hidden' ? '已隐藏' : '已恢复显示'}`, undefined, `r-${reviewId}`);
         }
 
+        if (act === 'report-status') {
+          const item = btn.closest<HTMLElement>('[data-report-id]');
+          const reportId = Number(item?.dataset.reportId);
+          const status = btn.dataset.value;
+          // 只能从待处理结案（已处理 / 驳回），不可重开；请求中整条锁定，避免两个按钮互相覆盖
+          if (!item || !reportId || (status !== 'resolved' && status !== 'dismissed') || item.getAttribute('aria-busy') === 'true') return;
+          const noteEl = item.querySelector<HTMLInputElement>('[name="note"]');
+          const note = noteEl?.value.trim() ?? '';
+          if ([...note].length > REPORT_NOTE_MAX) {
+            noteEl?.focus();
+            return show(reportFieldMessage('note', 'too_long'), 'error');
+          }
+          const lock = (on: boolean) => {
+            item.setAttribute('aria-busy', String(on));
+            item.querySelectorAll<HTMLButtonElement>('button[data-act]').forEach((b) => busy(b, on));
+          };
+          lock(true);
+          const r = await post('/api/admin/reports', note ? { reportId, status, note } : { reportId, status });
+          if (r.status !== 200 || !r.data.ok) {
+            lock(false);
+            return show(r.data?.fields?.note ? reportFieldMessage('note', r.data.fields.note) : message(r), 'error');
+          }
+          return reloadWith(`举报 #${reportId} 已标记为${REPORT_STATUS_LABEL[status]}`, undefined, `rp-${reportId}`);
+        }
+
         const row = btn.closest<HTMLElement>('[data-id]');
         const id = Number(row?.dataset.id);
         if (!id) return;
@@ -649,7 +703,20 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
           const row = form.closest<HTMLElement>('[data-id]');
           const id = Number(row?.dataset.id);
           const err = form.querySelector<HTMLElement>('[data-edit-error]')!;
+          const hideBox = form.querySelector<HTMLInputElement>('input[name="hide_address"]');
+          const hideSlot = form.querySelector<HTMLElement>('[data-error-for="hide_address"]');
           err.hidden = true;
+          if (hideSlot) hideSlot.hidden = true;
+          hideBox?.removeAttribute('aria-invalid');
+          const v = (n: string) => (form.elements.namedItem(n) as HTMLInputElement | null)?.value ?? '';
+          const hideErr = hideAddressError(!!hideBox?.checked, { qq_group: v('qq_group'), kook_url: v('kook_url'), website_url: v('website_url') });
+          if (hideErr && hideBox && hideSlot) {
+            hideSlot.textContent = hideErr;
+            hideSlot.hidden = false;
+            hideBox.setAttribute('aria-invalid', 'true');
+            hideBox.focus();
+            return;
+          }
           const patch: Record<string, unknown> = {};
           const controls = [...form.elements].filter(
             (el): el is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
@@ -658,12 +725,14 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
           const changed = (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) =>
             el instanceof HTMLSelectElement
               ? [...el.options].some((o) => o.selected !== o.defaultSelected)
+              : el instanceof HTMLInputElement && el.type === 'checkbox' ? el.checked !== el.defaultChecked
               : el.value !== el.defaultValue;
           const target = ['address', 'port', 'edition'];
           const targetChanged = controls.some((el) => target.includes(el.name) && changed(el));
           for (const el of controls) {
             if (!(changed(el) || (targetChanged && target.includes(el.name)))) continue;
             if (el.name === 'port') patch.port = Number(el.value);
+            else if (el.name === 'hide_address') patch.hide_address = (el as HTMLInputElement).checked;
             else if (el.name === 'tags') patch.tags = el.value.split(/[,，、\s]+/).filter(Boolean);
             else patch[el.name] = el.value;
           }
