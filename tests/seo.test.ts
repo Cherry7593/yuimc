@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { brandAssetVersion } from '../src/config/site.ts';
+import { brandAssetVersion, site } from '../src/config/site.ts';
 import { db } from '../src/lib/db.ts';
 import { updateServer } from '../src/lib/actions.ts';
 import { GET as sitemap } from '../src/pages/sitemap.xml.ts';
@@ -79,5 +79,9 @@ describe('public SEO topics', () => {
   it('versions manifest icons with the same cache key as the page links', () => {
     const manifest = JSON.parse(readFileSync(new URL('../public/site.webmanifest', import.meta.url), 'utf8'));
     assert.deepEqual(manifest.icons.map((i: { src: string }) => i.src), [192, 512].map(s => `/brand/icon-${s}.png?v=${brandAssetVersion}`));
+  });
+  it('configures a safe HTTPS feedback QQ group link and valid numeric group ID', () => {
+    assert.equal(site.feedbackGroup.url, 'https://qm.qq.com/q/dxnTvwhVYY');
+    assert.match(site.feedbackGroup.qq, /^\d{5,12}$/);
   });
 });

@@ -6,5 +6,11 @@ export const brandAssetVersion = '20261204';
 export const site = {
   name: 'YuiMC', chineseName: '方块脉搏', url: origin.origin,
   description: '按玩法和版本查找我的世界（Minecraft）Java、基岩和互通服务器，查看 IP 地址、在线人数与近期走势。',
-  email: 'hello@yuimc.com', partners: [{ name: 'SpecRAM', url: 'https://specram.com' }],
+  email: 'hello@yuimc.com',
+  feedbackGroup: {
+    name: 'YuiMC 反馈群',
+    qq: '1137017033',
+    url: 'https://qm.qq.com/q/dxnTvwhVYY',
+  },
+  partners: [{ name: 'SpecRAM', url: 'https://specram.com' }],
 };

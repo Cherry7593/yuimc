@@ -15,13 +15,18 @@
  */
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
+import CopyButton from '../components/CopyButton.astro';
 import HideAddressToggle from '../components/HideAddressToggle.astro';
-import { AUTH_HINT, AUTH_LABEL, EDITION_LABEL, LOCALE_LABEL } from '../components/format.ts';
+import { AUTH_HINT, AUTH_LABEL, EDITION_LABEL, LOCALE_LABEL, safeHttpUrl } from '../components/format.ts';
 import { loginHref } from '../components/return-to.ts';
 import { MAX_TAGS } from '../components/submit-form.ts';
+import { site } from '../config/site.ts';
 import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib/model.ts';
 import { TAG_CHIPS } from '../lib/play-styles.ts';
 import { currentUser } from '../lib/user-auth.ts';
+
+const feedbackUrl = site.feedbackGroup ? safeHttpUrl(site.feedbackGroup.url) : null;
+const feedbackQq = site.feedbackGroup?.qq?.trim() ?? '';
 
 let nickname: string | null = null;
 try {
@@ -280,8 +285,23 @@ try {
           <div><dt>端类型</dt><dd data-rc-edition></dd></div>
           <div><dt>提交时间</dt><dd class="num" data-rc-time></dd></div>
         </dl>
-        <p class="field-hint">请保存回执编号，修改资料或催审时提供。</p>
-        <div><a href="/submit" class="btn btn-ghost"><Icon name="plus" size={14} />再提交一个</a></div>
+        <p class="field-hint">
+          请保存回执编号，修改资料或催审时提供。
+          {feedbackUrl && <>催审、报错或提建议，欢迎加入 QQ 反馈群{feedbackQq && <>（<span class="num" id="rc-feedback-qq">{feedbackQq}</span>）</>}。</>}
+        </p>
+        <div class="rc-actions">
+          {feedbackUrl && (
+            <a href={feedbackUrl} class="btn btn-primary" rel="noopener noreferrer" target="_blank" data-feedback-group>
+              <Icon name="chat" size={15} />
+              <span>加入反馈群</span>
+              <Icon name="external" size={12} />
+            </a>
+          )}
+          {feedbackQq && (
+            <CopyButton text={feedbackQq} what="QQ 反馈群号" label={`复制群号 ${feedbackQq}`} okLabel="已复制群号" target="rc-feedback-qq" data-copy-feedback-qq="" />
+          )}
+          <a href="/submit" class="btn btn-ghost"><Icon name="plus" size={14} />再提交一个</a>
+        </div>
       </div>
     </section>
   </div>
@@ -509,6 +529,7 @@ try {
   }
   .rc-title { font-size: 1.1rem; font-weight: 750; color: var(--fg); }
   .rc-code { font-size: 1.05rem; font-weight: 700; color: var(--brand-fg); letter-spacing: 0.06em; }
+  .rc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
 </style>
 
 <script>
