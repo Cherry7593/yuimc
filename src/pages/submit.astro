@@ -10,6 +10,7 @@
  *   [data-preview][data-state="idle"|"loading"|"live"|"error"] · [data-pv-version] · [data-pv-prefill]
  *   [data-tag-chips] input[name="tag_chip"] 一键标签芯片 · #f-tags[name=tags] 自定义标签 · [data-tag-count]
  *   details[data-more] 补充更多资料（默认收起）· [data-more-status][data-invalid]
+ *   [data-charity-fields] select[name=donation_policy|redstone_policy|wipe_policy|whitelist_mode]（公益体检档案，全部可选，空 = 未标注）
  *   #f-version[name=version_range][data-autofilled] · [data-error-for="<field>"] · [data-form-error]
  *   input[name=auth_mode]（只有 online / littleskin）· [data-charity-redline] · #f-nonp2w[name=nonP2wConfirm]（必勾）
  *   button[data-action="submit"] · [data-receipt] · [data-rc-code]
@@ -26,6 +27,7 @@ import { site } from '../config/site.ts';
 import { DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib/model.ts';
 import { CHARITY_COPY, PUBLIC_AUTH_MODES } from '../lib/directory-policy.ts';
 import { TAG_CHIPS } from '../lib/play-styles.ts';
+import { CHARITY_FIELDS, PROFILE_COPY } from '../components/charity-profile.ts';
 import { currentUser } from '../lib/user-auth.ts';
 
 const feedbackUrl = site.feedbackGroup ? safeHttpUrl(site.feedbackGroup.url) : null;
@@ -234,6 +236,23 @@ try {
                   <input id="f-kook" name="kook_url" class="input input-mono" type="url" maxlength="200" placeholder="https://kook.top/xxxxxx" aria-describedby="e-kook_url" />
                   <p class="field-error" id="e-kook_url" data-error-for="kook_url" hidden></p>
                 </div>
+                <fieldset class="field span-2 charity-fields" data-charity-fields aria-describedby="h-charity">
+                  <legend class="field-label">公益体检档案<span class="opt">可选 · 帮玩家一眼看懂你的服</span></legend>
+                  <div class="charity-grid">
+                    {CHARITY_FIELDS.map((k) => (
+                      <div class="field">
+                        <label class="field-label charity-label" for={`f-${k}`}>{PROFILE_COPY[k].title}</label>
+                        <select id={`f-${k}`} name={k} class="select" data-charity aria-describedby={`h-${k} e-${k}`}>
+                          <option value="">暂不填写</option>
+                          {Object.entries(PROFILE_COPY[k].options).map(([v, o]) => <option value={v} data-hint={o.hint}>{o.label}</option>)}
+                        </select>
+                        <p class="field-hint charity-hint" id={`h-${k}`} data-charity-hint></p>
+                        <p class="field-error" id={`e-${k}`} data-error-for={k} hidden></p>
+                      </div>
+                    ))}
+                  </div>
+                  <p class="field-hint" id="h-charity">如实填写即可，展示在详情页「公益体检档案」并用于首页筛选；上架后服主认领也能修改。</p>
+                </fieldset>
                 <div class="field span-2">
                   <label class="field-label" for="f-contact">联系方式<span class="opt">仅管理员可见</span></label>
                   <input id="f-contact" name="contact" class="input" maxlength="100" placeholder="QQ / 邮箱，审核有疑问时联系你" aria-describedby="e-contact" />
@@ -421,6 +440,12 @@ try {
   .more > summary:hover .more-title :global(svg) { color: var(--fg); }
   .more[open]:not([data-disclosure='closing']) > summary :global(.more-chev) { transform: rotate(180deg); }
   .more-body { padding: 0.35rem 0.9rem 1rem; }
+  .charity-fields { display: flex; flex-direction: column; gap: 0.5rem; }
+  .charity-fields > legend { margin-bottom: 0.6rem; }
+  .charity-grid { display: grid; gap: 0.75rem; }
+  @media (min-width: 480px) { .charity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .charity-label { font-size: 0.8rem; font-weight: 600; color: var(--fg-2); }
+  .charity-hint:empty { display: none; }
   @media (min-width: 640px) { .more-body { padding: 0.35rem 1rem 1.1rem; } }
   @media (prefers-reduced-motion: reduce) { .more > summary :global(.more-chev) { transition: none; } }
 
@@ -659,7 +684,7 @@ try {
     }
     function updateMoreStatus() {
       const invalid = more.querySelectorAll('[aria-invalid="true"]').length;
-      const filled = [...more.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input.input, textarea')].filter((el) => el.value.trim()).length;
+      const filled = [...more.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input.input, textarea, select[data-charity]')].filter((el) => el.value.trim()).length;
       moreStatus.toggleAttribute('data-invalid', invalid > 0);
       moreStatus.textContent = invalid ? `${invalid} 项需修改` : filled ? `已填 ${filled} 项` : '';
     }
@@ -832,6 +857,14 @@ try {
       const t = e.target as HTMLInputElement;
       if (t.name === 'auth_mode') { $<HTMLElement>('[data-auth-hint]').textContent = AUTH_HINT[authMode()] ?? ''; clearFieldError('auth_mode'); }
       if (t === confirm && confirm.checked) clearFieldError('nonP2wConfirm');
+      const sel = e.target;
+      if (sel instanceof HTMLSelectElement && 'charity' in sel.dataset) {
+        // 选中项的一句说明（定稿文案）显示在下拉框下方
+        const hint = sel.parentElement?.querySelector<HTMLElement>('[data-charity-hint]');
+        if (hint) hint.textContent = sel.selectedOptions[0]?.dataset.hint ?? '';
+        clearFieldError(sel.name);
+        updateMoreStatus();
+      }
     }, on);
 
     function setStep(current: string) {
@@ -939,6 +972,11 @@ try {
         qq_group: val('qq_group'),
         kook_url: val('kook_url'),
         hide_address: hide,
+        // 公益体检档案：空串 = 未标注（服务端存 NULL）
+        donation_policy: val('donation_policy'),
+        redstone_policy: val('redstone_policy'),
+        wipe_policy: val('wipe_policy'),
+        whitelist_mode: val('whitelist_mode'),
         hp: String(fd.get('hp') ?? ''),
       };
       const btn = form.querySelector<HTMLButtonElement>('[data-action="submit"]')!;

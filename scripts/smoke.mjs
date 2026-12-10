@@ -333,6 +333,7 @@ async function submissionAndModeration(tmp) {
     eq(j.total, 1, '公开 total'); eq(j.servers[0].slug, slug, '公开 slug');
     eq(j.servers[0].port, 25566, '单框中的非默认端口');
     sameList([...j.servers[0].tags].sort(), ['纯净生存', '红石剧场'].sort(), '预设与自定义标签均已保存');
+    sameList(['donation_policy', 'redstone_policy', 'wipe_policy', 'whitelist_mode'].map(k => j.servers[0][k]), ['none', null, null, 'apply'], '投稿时填写的公益档案已保存，未填为 null');
     eq((await get(A, `/server/${slug}`)).status, 200, '详情');
     const home = await (await get(A, '/')).text();
     assert(home.includes(`data-slug="${slug}"`), '首页应出现该卡片');
@@ -350,10 +351,16 @@ async function submissionAndModeration(tmp) {
     await row().locator('details.edit > summary').click();
     await row().locator('input[name="summary"]').fill('E2E 编辑后的简介');
     await row().locator('textarea[name="review_note"]').fill('e2e 审核备注');
+    eq(await row().locator('select[name="donation_policy"]').inputValue(), 'none', '后台编辑回显投稿档案');
+    await row().locator('select[name="donation_policy"]').selectOption('cosmetic');
+    await row().locator('select[name="wipe_policy"]').selectOption('seasonal');
     await rowAction('form[data-edit] button[type="submit"]', '资料已保存');
     eq((await pub()).servers[0].summary, 'E2E 编辑后的简介', '公开简介');
+    const edited = (await pub()).servers[0];
+    sameList(['donation_policy', 'wipe_policy', 'whitelist_mode'].map(k => edited[k]), ['cosmetic', 'seasonal', 'apply'], '后台修改公益档案，未改字段保持');
     const page = await (await get(A, `/server/${slug}`)).text();
     assert(page.includes('E2E 编辑后的简介'), '详情页应显示新简介');
+    assert(page.includes('仅外观赞助') && page.includes('按周目轮换') && page.includes('需白名单审核'), '详情页公益体检档案同步');
     assert(!page.includes('e2e 审核备注') && !(JSON.stringify(await pub())).includes('审核备注'), '审核备注不得公开');
     await shot(pageA, 'a5-admin-edited');
   });
@@ -566,6 +573,10 @@ async function seededDirectory(tmp) {
       assert((await page.locator('meta[name="keywords"]').getAttribute('content'))?.trim(), `${s} 缺 keywords`);
       const description = await page.locator('meta[name="description"]').getAttribute('content');
       assert(description?.trim() && !description.includes('。。'), `${s} description：${description}`);
+      // 刚 seed、未探测、未标注：热力条显示样本积累中，体检卡温和提示认领后补充
+      await page.locator('[data-activity][data-enough="false"] [data-heat-empty]').filter({ hasText: '样本积累中，持续监测满 6 小时后自动生成作息热力' }).waitFor();
+      eq(await page.locator('[data-activity] [data-heat-bar]').count(), 0, `${s} 样本不足不画热力条`);
+      await page.locator('[data-charity-profile][data-filled="0"] [data-cp-empty]').filter({ hasText: '服主认领后可补充完整公益档案' }).waitFor();
     }
     eq((await get(B, '/server/nope')).status, 404, '未知 slug');
   });
@@ -610,6 +621,7 @@ async function seededDirectory(tmp) {
     const j = await getJson(B, '/api/servers?region=all&limit=100');
     eq(j.total, 6, 'total'); eq(j.servers.length, 6, 'servers');
     assert(!JSON.stringify(j).match(/ip_hash|contact|review_note/), 'API 不应暴露内部字段');
+    assert(j.servers.every(s => ['donation_policy', 'redstone_policy', 'wipe_policy', 'whitelist_mode'].every(k => k in s)), '公开列表暴露公益档案字段（未标注为 null）');
     eq((await getJson(B, '/api/servers')).total, 6, '默认列表');
     for (const query of ['', '?region=global', '?region=all&include_offline=1', '?region=global&auth=offline&include_offline=1']) {
       const r = await get(B, '/api/servers' + query);
@@ -829,6 +841,120 @@ async function demoUi(tmp, navigationOnly = false) {
       await shot(page, `c-${vp.n}-tag-filter`);
       await noOverflow(page, `${tag} 标签筛选`);
       w.expectClean(`${tag} 筛选`);
+    });
+
+    await step(`${tag} 公益特征筛选：互斥勾选、URL 同步、SSR 首屏与客户端一致、卡片微标签`, async () => {
+      await goto('/');
+      const tog = page.locator('[data-finder-toggle]');
+      if (await tog.isVisible()) await tog.click();
+      const group = page.locator('[data-charity-filter]');
+      await group.waitFor();
+      const chip = (name, value) => group.locator(`label:has(input[name="${name}"][value="${value}"])`);
+      const count = n => page.waitForFunction(k => document.querySelectorAll('[data-server-card]:not([hidden])').length === k, n);
+      await chip('donation', 'none').click();
+      await count(3);
+      eq(new URL(page.url()).search, '?donation=none', '零赞助写入 URL');
+      await chip('donation', 'nopriv').click();
+      await count(6);
+      eq(await group.locator('input[name="donation"][value="none"]').isChecked(), false, '零赞助 / 无特权互斥');
+      await chip('redstone', 'friendly').click();
+      await count(2);
+      await chip('wl', 'apply').click();
+      await count(1);
+      const query = '?donation=nopriv&redstone=friendly&wl=apply';
+      eq(new URL(page.url()).search, query, '多个公益条件写入 URL');
+      eq(await visibleCards(page).first().getAttribute('data-slug'), 'tsl', '交集结果');
+      eq(await page.locator('[data-active-count]').first().textContent(), '3', '筛选徽标计入公益条件');
+      await noOverflow(page, `${tag} 公益筛选`);
+      await shot(page, `c-${vp.n}-charity-filter`);
+      // SSR 首屏：直接打开带参数的地址，服务端渲染的可见卡片与客户端一致
+      const ssr = await (await get(C, `/${query}`)).text();
+      const shown = [...ssr.matchAll(/<article[^>]*data-server-card[^>]*>/g)].filter(m => !/\shidden(?=[\s>])/.test(m[0])).map(m => /data-slug="([^"]+)"/.exec(m[0])[1]);
+      sameList(shown, ['tsl'], 'SSR 可见卡片');
+      await goto(`/${query}`);
+      eq(await visibleCards(page).count(), 1, '首屏与客户端一致');
+      assert(await page.locator('input[name="wl"][value="apply"]').isChecked(), 'SSR 回显勾选');
+      await goto('/');
+      const tsl = page.locator('[data-server-card][data-slug="tsl"]');
+      sameList(await tsl.locator('[data-charity-tag]').allTextContents(), ['长期不换档', '生电友好'], 'TSL 卡片公益微标签（最多 2 个，按优先级）');
+      assert((await page.locator('[data-server-card] [data-activity-badge]').count()) >= 1, '演示库卡片应露出自动活跃徽章');
+      for (const card of await page.locator('[data-server-card]').all()) {
+        assert((await card.locator('[data-charity-tag]').count()) <= 2, '每张卡最多 2 个公益微标签');
+        assert((await card.locator('[data-activity-badge]').count()) <= 1, '每张卡最多 1 个活跃徽章');
+      }
+      w.expectClean(`${tag} 公益筛选`);
+    });
+
+    await step(`${tag} 帮我挑服：3 步出 Top 3、ESC / 遮罩关闭、换个偏好重挑、查看详情软导航`, async () => {
+      await goto('/');
+      const realm = `picker-${Date.now()}`;
+      await page.evaluate(id => { window.__pickerRealm = id; }, realm);
+      const dialog = page.locator('dialog[data-picker]');
+      const open = async () => {
+        await page.locator('[data-picker-open]').click();
+        await page.waitForFunction(() => document.querySelector('dialog[data-picker]')?.open === true);
+      };
+      const closed = () => page.waitForFunction(() => document.querySelector('dialog[data-picker]')?.open === false);
+      const answer = async (play, entry, schedule) => {
+        for (const [q, v] of [['play', play], ['entry', entry], ['schedule', schedule]]) await dialog.locator(`[data-picker-q="${q}"][data-picker-v="${v}"]`).click();
+        await dialog.locator('[data-picker-results]:not([hidden])').waitFor();
+      };
+      await open();
+      eq(await dialog.getAttribute('data-step'), '0', '从第 1 题开始');
+      await page.keyboard.press('Escape');
+      await closed();
+      await open();
+      // 点遮罩（对话框外）关闭
+      await page.mouse.click(4, vp.h - 4);
+      await closed();
+      await open();
+      await answer('redstone', 'strict', 'night');
+      const cards = dialog.locator('[data-picker-list] > li');
+      eq(await cards.count(), 3, 'Top 3');
+      eq(await cards.first().getAttribute('data-pick-slug'), 'tsl', '红石 + 白名单 + 夜猫子首推 TSL');
+      eq(await cards.first().getAttribute('data-exact'), 'true', '首推为强匹配');
+      assert(/生电友好/.test(await cards.first().locator('.pick-why').textContent()), '推荐理由为大白话');
+      assert(/在线 \d+ 人/.test(await cards.first().locator('.pick-live').textContent()), '卡片展示在线人数');
+      assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `${tag} 弹窗内部无横向溢出`);
+      await noOverflow(page, `${tag} 挑服弹窗`);
+      await shot(page, `c-${vp.n}-picker`);
+      await dialog.locator('[data-picker-retry]').click();
+      eq(await dialog.getAttribute('data-step'), '0', '重挑回到第 1 题');
+      await answer('building', 'open', 'evening');
+      const building = await cards.evaluateAll(els => els.map(el => el.dataset.pickSlug));
+      assert(building[0] !== 'tsl', `换偏好后首推不同：${building.join(',')}`);
+      const target = await cards.first().getAttribute('data-pick-slug');
+      await cards.first().locator('[data-picker-go]').click();
+      await page.waitForURL(`${C.base}/server/${target}`);
+      await page.locator('#server-title').waitFor();
+      eq(await page.evaluate(() => window.__pickerRealm), realm, '查看详情走软导航（同一 JS realm）');
+      eq(await page.locator('dialog[data-picker]').count(), 0, '弹窗随页面切换收起');
+      w.expectClean(`${tag} 帮我挑服`);
+    });
+
+    await step(`${tag} 详情：公益体检卡与 24 小时热力条（浅色 / 深色）`, async () => {
+      for (const theme of ['light', 'dark']) {
+        await page.evaluate(t => localStorage.setItem('mp-theme', t), theme);
+        await goto('/server/tsl');
+        eq(await page.getAttribute('html', 'data-theme'), theme, `${theme} 主题`);
+        const cp = page.locator('[data-charity-profile]');
+        eq(await cp.getAttribute('data-filled'), '4', 'TSL 档案已标注 4 项');
+        for (const text of ['正版验证', '纯自愿无特权', '生电友好', '长期不换档', '需白名单审核']) await cp.getByText(text, { exact: true }).waitFor();
+        const heat = page.locator('[data-activity]');
+        eq(await heat.getAttribute('data-enough'), 'true', '演示库样本足够');
+        eq(await heat.locator('[data-heat-bar] [data-hour]').count(), 24, '24 个小时色块');
+        const cell = heat.locator('[data-hour="21"]');
+        if (vp.mobile) await cell.click(); else await cell.hover();
+        const readout = (await heat.locator('[data-heat-readout]').textContent()).trim();
+        assert(/^21:00–22:00 · 平均 [\d.]+ 人在线 · \d+ 次采样$/.test(readout), `小时读数：${readout}`);
+        assert((await heat.locator('[data-activity-badge]').count()) >= 1, '自动活跃标签');
+        for (const el of [cp, heat]) assert(await el.evaluate(n => n.scrollWidth <= n.clientWidth + 1), `${tag} ${theme} 区块内部无横向溢出`);
+        await noOverflow(page, `${tag} ${theme} 详情体检卡`);
+        await heat.screenshot({ path: join(SHOTS, `smoke-c-${vp.n}-${theme}-activity-heat.png`) });
+        await cp.screenshot({ path: join(SHOTS, `smoke-c-${vp.n}-${theme}-charity-profile.png`) });
+      }
+      await page.evaluate(() => localStorage.setItem('mp-theme', 'light'));
+      w.expectClean(`${tag} 体检卡与热力条`);
     });
 
     await step(`${tag} 详情：24H/7D 切换、图表交互、复制`, async () => {

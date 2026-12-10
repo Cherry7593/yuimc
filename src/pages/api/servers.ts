@@ -17,6 +17,7 @@ function project({ hide_address, ...s }: Record<string, unknown>) {
 
 /**
  * Public directory, ordered by editorial pick then id. No contact or moderation fields.
+ * 公益体检档案四列（donation_policy / redstone_policy / wipe_policy / whitelist_mode）原样暴露，未标注为 null。
  * 只列中文正版 / 外置皮肤站公益服（PUBLIC_LISTING_SQL）。旧外链的 region=global|all 不再报错，回退到同一份默认列表；
  * auth 等未知参数一律忽略。
  */
@@ -35,7 +36,8 @@ export const GET: APIRoute = ({ url }) => {
   const d = db();
   const total = d.prepare(`SELECT count(*) n FROM servers WHERE ${where}`).get(args)!.n;
   const data = d.prepare(`SELECT slug,name,address,port,edition,region,locale,auth_mode,version_range,tags,summary,
-    featured,verified_owner,last_checked_at,last_online,last_players_online,last_players_max,last_latency_ms,last_version,hide_address
+    featured,verified_owner,last_checked_at,last_online,last_players_online,last_players_max,last_latency_ms,last_version,hide_address,
+    donation_policy,redstone_policy,wipe_policy,whitelist_mode
     FROM servers WHERE ${where} ORDER BY featured DESC,id LIMIT $limit OFFSET $offset`).all({...args, limit, offset:(page-1)*limit})
     .map(project);
   return json({ok:true, page,limit,total,servers:data});

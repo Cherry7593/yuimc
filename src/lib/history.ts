@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { db, readConsistent, EPOCH_SQL, SNAPSHOT_SKEW_MS, snapshotHit, snapshotOf, type Snapshot } from './db.ts';
 import { HOUR, type Pt } from '../components/chart.ts';
 import { isNum } from '../components/format.ts';
+import { ACTIVITY_WINDOW_MS, BJ_HOUR_SQL, type HourBucket } from './activity-profile.ts';
 
 type Row = [number, number, number, number | null, number | null, number | null, string?];
 
@@ -49,6 +50,40 @@ export function snapshotPoints(ids: number[], hours: number, now: number): Map<n
   if (!ids.length) return new Map();
   return readConsistent(() => pointsInSnapshot(ids, hours, now));
 }
+interface BucketsCache { ids: Set<number>; byId: Map<number, readonly HourBucket[]> }
+let listBuckets: Snapshot<BucketsCache> | undefined;
+
+/**
+ * 首页作息标签用的近 7 天北京时间小时聚合：整张列表只有一条 GROUP BY 查询（每服至多 24 行），绝不按服务器逐个查。
+ * 与 snapshotPoints 同一套短时快照缓存：在任何写入前、SNAPSHOT_SKEW_MS 内的后续时钟和成员子集都复用同一次读取（聚合最多滞后这么久）。
+ */
+export function snapshotHourBuckets(ids: number[], now: number): Map<number, readonly HourBucket[]> {
+  if (!ids.length) return new Map();
+  // 每次返回只含所请求成员的新 Map；共享的小时槽数组与元素都已冻结。
+  const pick = (all: Map<number, readonly HourBucket[]>) => new Map(ids.flatMap(id => (all.has(id) ? [[id, all.get(id)!] as const] : [])));
+  return readConsistent(() => {
+    const d = db(), snap = listBuckets;
+    if (snap && ids.every(id => snap.value.ids.has(id)) && snapshotHit(snap, d, now)) return pick(snap.value.byId);
+    const byId = new Map<number, HourBucket[]>();
+    let epoch: unknown;
+    const rows = d.prepare(`SELECT server_id, ${BJ_HOUR_SQL} AS hour, COUNT(*) AS total, SUM(online) AS online,
+      SUM(CASE WHEN online=1 AND players_online IS NOT NULL THEN 1 ELSE 0 END) AS valid,
+      SUM(CASE WHEN online=1 AND players_online > 0 THEN players_online ELSE 0 END) AS players, ${EPOCH_SQL} AS epoch
+      FROM server_samples WHERE server_id IN (SELECT value FROM json_each(?)) AND sampled_at BETWEEN ? AND ?
+      GROUP BY server_id, hour ORDER BY server_id, hour`).all(JSON.stringify(ids), now - ACTIVITY_WINDOW_MS, now) as
+      { server_id: number; hour: number; total: number; online: number; valid: number; players: number; epoch: string }[];
+    for (const r of rows) {
+      epoch ??= r.epoch;
+      let list = byId.get(r.server_id);
+      if (!list) byId.set(r.server_id, list = []);
+      list.push(Object.freeze({ hour: Number(r.hour), total: Number(r.total), online: Number(r.online), valid: Number(r.valid), players: Number(r.players) }));
+    }
+    for (const list of byId.values()) Object.freeze(list);
+    listBuckets = snapshotOf(d, epoch, now, { ids: new Set(ids), byId });
+    return pick(byId);
+  });
+}
+
 function pointsInSnapshot(ids: number[], hours: number, now: number): Map<number, Pt[]> {
   const out = new Map<number, Pt[]>();
   const d = db(), from = now - hours * HOUR;

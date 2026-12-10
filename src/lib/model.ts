@@ -1,3 +1,5 @@
+import type { CharityProfile } from '../components/charity-profile.ts';
+
 export type Run = { text: string; color?: string; bold?: boolean; italic?: boolean };
 export const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja'] as const;
 export const EDITIONS = ['java', 'bedrock', 'crossplay'] as const;
@@ -11,7 +13,8 @@ export type Status = 'approved' | 'pending' | 'rejected' | 'archived';
 export const REGIONS = ['cn', 'global'] as const;
 export const AUTH_MODES = ['online', 'littleskin', 'offline'] as const;
 export interface ProbeTarget { address: string; port: number; edition: Edition }
-export interface Server extends ProbeTarget {
+/** 公益体检档案四列（可空：未标注即 null，见 components/charity-profile.ts）。 */
+export interface Server extends ProbeTarget, CharityProfile {
   id: number; slug: string; name: string;
   region: (typeof REGIONS)[number]; locale: string; auth_mode: (typeof AUTH_MODES)[number];
   version_range: string; tags: string[]; summary: string; description: string;

@@ -10,6 +10,7 @@ import ServerDetail from '../../components/ServerDetail.astro';
 import { samplePoints } from '../../lib/history.ts';
 import { HOUR, inWindow, summarize } from '../../components/chart.ts';
 import { relatedServers } from '../../lib/recommendations.ts';
+import { activityProfile } from '../../lib/activity-profile.ts';
 import { health, isLive } from '../../components/status.ts';
 import { motdPlain, normalizeRuns } from '../../components/motd.ts';
 import { isNum, isoTime, joinAddress, safeHttpUrl, toRatio, truthy } from '../../components/format.ts';
@@ -28,6 +29,8 @@ function view(s: Server) {
   const pts = samplePoints([s.id], 168, now).get(s.id) ?? [];
   const sum24 = summarize(inWindow(pts, now - 24 * HOUR, now));
   const sum7 = summarize(pts);
+  // 与首页卡片徽章同一算法、同一 7 天窗口，复用已读到的点，不再查库。
+  const activity = activityProfile(pts, now);
   const h = health(s, now);
   const live = isLive(h);
   const featured = truthy(s.featured);
@@ -71,7 +74,7 @@ function view(s: Server) {
   ];
   const specram = (site.partners ?? []).find((p) => /specram/i.test(p.name));
   const specramUrl = specram ? safeHttpUrl(specram.url) : null;
-  return { uptime7Count: sum7.count, s, pts, h, live, featured, verified, addr, tags, version, peak24, uptime7, website, kook, qq, motdRuns, bedrockPort, relatedRows, relatedTitle, metaDesc, jsonLd, specram, specramUrl };
+  return { activity, uptime7Count: sum7.count, s, pts, h, live, featured, verified, addr, tags, version, peak24, uptime7, website, kook, qq, motdRuns, bedrockPort, relatedRows, relatedTitle, metaDesc, jsonLd, specram, specramUrl };
 }
 const v = server ? view(server) : null;
 ---

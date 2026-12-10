@@ -17,6 +17,10 @@ export function initFinder(signal: AbortSignal) {
   const tags = [...form.querySelectorAll<HTMLInputElement>('input[name="tag"]')];
   const resets = [...form.querySelectorAll<HTMLElement>('[data-filter-reset], [data-filter-empty-reset]')];
   const quick = [...form.querySelectorAll<HTMLButtonElement>('[data-ver-quick]')];
+  // 公益特征：同 name 的复选框至多勾一个（无 JS 时同时勾选以第一个为准，见 parseState）。
+  const CHARITY = ['donation', 'redstone', 'wipe', 'wl'] as const;
+  const charityBoxes = [...form.querySelectorAll<HTMLInputElement>('[data-charity-filter] input[type="checkbox"]')];
+  const charityValue = (name: string) => charityBoxes.find(el => el.name === name && el.checked)?.value ?? '';
   const cards = [...(grid?.querySelectorAll<HTMLElement>('[data-server-card]') ?? [])].map(el => ({ el, facet: JSON.parse(el.dataset.facet!) as Facet }));
   const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | RadioNodeList | null;
   const value = (name: string) => field(name)?.value ?? '';
@@ -27,11 +31,14 @@ export function initFinder(signal: AbortSignal) {
       if (control) control.value = s[k];
     }
     tags.forEach(el => { el.checked = s.tags.includes(el.value); });
+    charityBoxes.forEach(el => { el.checked = s[el.name as (typeof CHARITY)[number]] === el.value; });
   };
   const read = (): FilterState => ({
     q: search.value.slice(0, 80),
     tags: tags.filter(el => el.checked).map(el => el.value), ver: value('ver'), locale: value('locale'),
     edition: value('edition') as FilterState['edition'], auth: value('auth') as FilterState['auth'],
+    donation: charityValue('donation') as FilterState['donation'], redstone: charityValue('redstone') as FilterState['redstone'],
+    wipe: charityValue('wipe') as FilterState['wipe'], wl: charityValue('wl') as FilterState['wl'],
     sort: (value('sort') || DEFAULT_STATE.sort) as FilterState['sort'],
   });
 
@@ -91,7 +98,11 @@ export function initFinder(signal: AbortSignal) {
     }
   }, on);
   search.addEventListener('input', () => { clearTimeout(timer); timer = window.setTimeout(apply, 90); }, on);
-  form.addEventListener('change', e => { if (e.target !== search) apply(); }, on);
+  form.addEventListener('change', e => {
+    const t = e.target as HTMLInputElement;
+    if (t.checked && charityBoxes.includes(t)) charityBoxes.forEach(el => { if (el !== t && el.name === t.name) el.checked = false; });
+    if (t !== search) apply();
+  }, on);
   form.addEventListener('submit', e => { e.preventDefault(); clearTimeout(timer); apply(); }, on);
   quick.forEach(b => b.addEventListener('click', () => {
     const ver = field('ver')!; ver.value = ver.value === b.dataset.verQuick ? '' : b.dataset.verQuick ?? ''; apply();

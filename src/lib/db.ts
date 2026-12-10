@@ -8,6 +8,7 @@ import { PUBLIC_LISTING_SQL, publicListingSql } from './directory-policy.ts';
 import type { ClaimPatch } from './validation.ts';
 import type { ClaimTarget } from './challenge.ts';
 import type { ProbeTarget, ProbeReading, Server, Status } from './model.ts';
+import { CHARITY_VALUES } from '../components/charity-profile.ts';
 
 export const DEMO_APPLICATION_ID = 0x4d50444d; // MPDM, survives renames and SQLite backup
 export const DEMO_FILENAME = 'minepulse-demo.db';
@@ -73,6 +74,7 @@ export function db(): DatabaseSync {
     if (!d.prepare("SELECT 1 FROM pragma_table_info('servers') WHERE name='hide_address'").get()) {
       d.exec('ALTER TABLE servers ADD COLUMN hide_address INTEGER NOT NULL DEFAULT 0 CHECK(hide_address IN (0,1))');
     }
+    migrateCharityProfile(d);
     migrateCommunity(d);
     d.exec('COMMIT');
     connection = d;
@@ -80,6 +82,17 @@ export function db(): DatabaseSync {
   } catch (error) { d.close(); throw error; }
 }
 export function isDemoDatabase() { db(); return demo; }
+
+/**
+ * 公益体检档案四列：幂等补列，可空、默认 NULL（历史行保持「未标注」）。CHECK 只认白名单取值，NULL 恒通过。
+ * 取值来自常量白名单（非用户输入），可安全拼进 DDL。
+ */
+export function migrateCharityProfile(d: DatabaseSync) {
+  for (const [col, values] of Object.entries(CHARITY_VALUES)) {
+    if (d.prepare("SELECT 1 FROM pragma_table_info('servers') WHERE name=?").get(col)) continue;
+    d.exec(`ALTER TABLE servers ADD COLUMN ${col} TEXT DEFAULT NULL CHECK(${col} IN (${values.map(v => `'${v}'`).join(',')}))`);
+  }
+}
 
 /** A snapshot serves only clocks in [filled-at now, now + SNAPSHOT_SKEW_MS]. */
 export const SNAPSHOT_SKEW_MS = 10_000;

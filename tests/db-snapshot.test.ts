@@ -65,17 +65,18 @@ test('自定义 now 超出窗口、时间倒退或墙钟 TTL 到期都不命中'
   const count = reads(t);
   assert.deepEqual(slugs(T + SNAPSHOT_SKEW_MS + 1), ['a']);
   assert.deepEqual(pts(T + SNAPSHOT_SKEW_MS + 1), [[1, [3, 4]]]);
-  assert.equal(count.data(), 2);
+  // 列表 1 次 + 卡片历史点 1 次 + 作息小时聚合 1 次（列表本身命中刚才的快照）
+  assert.equal(count.data(), 3);
   assert.deepEqual(slugs(T - 1), ['a', 'b'], '比快照更早的时钟重新查询');
   assert.deepEqual(pts(T - 2_001), [[1, [1, 2]], [2, [7]]]);
-  assert.equal(count.data(), 5);
+  assert.equal(count.data(), 7);
   let clock = performance.now();
   t.mock.method(performance, 'now', () => clock);
   slugs(T); pts(T);
   const before = count.data();
   clock += SNAPSHOT_TTL_MS + 1;
   slugs(T); pts(T);
-  assert.equal(count.data() - before, 2, 'TTL 过期后两份快照都重读');
+  assert.equal(count.data() - before, 3, 'TTL 过期后列表、历史点与小时聚合三份快照都重读');
   db().exec('UPDATE servers SET name=name WHERE id=3'); // 任意写入：下一次只读成员 1
   pts(T, [1]);
   assert.deepEqual(pts(T, [1, 2]), [[1, [1, 2, 3]], [2, [7]]], '超出快照成员的请求重读');

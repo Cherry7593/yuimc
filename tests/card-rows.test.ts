@@ -6,7 +6,7 @@ import { samplePoints } from '../src/lib/history.ts';
 
 process.env.DB_PATH = ':memory:';
 
-test('卡片只读选中成员的一段历史；空列表 0 次，非空列表 1 次，含两端不含未来', t => {
+test('卡片只读选中成员的一段历史；空列表 0 次，非空列表 2 次批量读取（历史点 + 作息小时聚合），含两端不含未来', t => {
   const d = db(), now = Date.now();
   t.after(() => d.close());
   d.exec(`INSERT INTO servers(slug,name,address,status) VALUES
@@ -25,7 +25,9 @@ test('卡片只读选中成员的一段历史；空列表 0 次，非空列表 1
   assert.deepEqual(cardRows([], [], now), []);
   assert.equal(count(), 0);
   const [missing, row] = cardRows([empty, one], [], now);
-  assert.equal(count(), 1);
+  assert.equal(count(), 2, '不论多少台服，只有两条批量查询');
+  assert.deepEqual(missing.facet.act, []);
+  assert.equal(missing.badge, null);
   assert.equal(missing.s.id, empty.id);
   assert.deepEqual(missing.pts, []);
   assert.deepEqual(row.pts.map(p => [p.t, p.p, p.ms]), [[now-DAY,0,10], [now-2,null,30], [now-1,null,null], [now,0,20]]);

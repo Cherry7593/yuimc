@@ -1,7 +1,7 @@
 /**
  * 服主地址设置（OwnerAddressForm.astro）。真实地址只在展开时从私有接口读取，不进入公开 HTML。
  * - GET  /api/owner/address?slug= → { ok, address, port, edition, hide_address, slug_reveals_address, qq_group, kook_url, website_url }
- * - POST /api/owner/address { slug, hide_address, address, port, qq_group, kook_url, website_url } → 目标变更时仅返回 { ok:true, requires_reclaim:true }，否则同上；两者均刷新页面。
+ * - POST /api/owner/address { slug, hide_address, address, port, qq_group, kook_url, website_url, donation_policy, redstone_policy, wipe_policy, whitelist_mode } → 目标变更时仅返回 { ok:true, requires_reclaim:true }，否则同上；两者均刷新页面。
  * 失败：{ ok:false, error, fields? }；fields 值可能是错误码，也可能是中文说明（如 hide_address）。
  */
 import { DEFAULT_PORTS, type Edition } from '../lib/model.ts';
@@ -9,6 +9,7 @@ import { apiError, postJson, setBusy, type ApiResult } from './api.client.ts';
 import { announce } from './copy.client.ts';
 import { reveal } from './disclosure.client.ts';
 import { CONTACT_FIELDS, hideAddressError, ownerFieldMessage } from './hide-address.ts';
+import { CHARITY_FIELDS } from './charity-profile.ts';
 
 const TEXT_FIELDS = ['address', 'port', ...CONTACT_FIELDS] as const;
 
@@ -48,6 +49,9 @@ export function initOwnerAddress(signal: AbortSignal) {
   const saveBtn = q<HTMLButtonElement>('[data-oa-save]');
   const input = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
   const hideBox = input('hide_address');
+  const charity = (n: string) => form.elements.namedItem(n) as HTMLSelectElement;
+  /** 展开时读到的档案：保存时只发有改动的项，免得旧表单把期间被后台补上的值清空。 */
+  const loadedCharity: Record<string, string> = {};
   let edition: Edition = 'java';
   let slugReveals = false;
   let state: 'idle' | 'loading' | 'ready' = 'idle';
@@ -62,6 +66,7 @@ export function initOwnerAddress(signal: AbortSignal) {
     input('port').placeholder = String(DEFAULT_PORTS[edition]);
     for (const k of CONTACT_FIELDS) input(k).value = String(d[k] ?? '');
     hideBox.checked = d.hide_address === true || d.hide_address === 1;
+    for (const k of CHARITY_FIELDS) charity(k).value = loadedCharity[k] = String(d.charity?.[k] ?? '');
     slugReveals = d.slug_reveals_address === true;
     syncWarn();
   }
@@ -153,6 +158,8 @@ export function initOwnerAddress(signal: AbortSignal) {
       qq_group: v.qq_group,
       kook_url: v.kook_url,
       website_url: v.website_url,
+      // 只发相对读取时有变化的档案项；空串 = 改回未标注（服务端存 NULL）
+      ...Object.fromEntries(CHARITY_FIELDS.filter((k) => charity(k).value !== loadedCharity[k]).map((k) => [k, charity(k).value])),
     });
     if (signal.aborted) return;
     if (r.status === 200 && r.data?.ok === true) {

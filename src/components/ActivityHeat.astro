@@ -1,0 +1,162 @@
+---
+/**
+ * 详情页「24 小时活跃时段（北京时间）」热力条：近 7 天真实采样按小时平均，24 个圆角色块 + 00/06/12/18/24 刻度。
+ * 悬停、键盘聚焦（左右方向键移动）或点按色块，在下方读数行显示该小时平均在线人数与采样数。
+ * 自动活跃标签与防假人提示同样来自 activity-profile.ts，与首页卡片徽章同一算法。
+ * Hooks: section[data-activity][data-enough] · [data-heat-bar] > button[data-hour][data-level][data-avg]
+ *   · [data-heat-readout] · [data-heat-empty] · [data-activity-badges] > li[data-activity-badge] · [data-flatline]
+ */
+import Icon from './Icon.astro';
+import { BADGE_HINT, BADGE_LABEL, FLATLINE_HINT, NOT_ENOUGH_HINT, hourRange, type ActivityProfile } from '../lib/activity-profile.ts';
+
+interface Props { activity: ActivityProfile }
+const { activity } = Astro.props;
+const { hours, enoughData, badges, flatlineSuspected } = activity;
+const fmtAvg = (v: number) => v.toLocaleString('zh-CN', { maximumFractionDigits: 1 });
+const describe = (h: ActivityProfile['hours'][number]) =>
+  h.avgPlayers === null ? `${hourRange(h.hour)} · 暂无在线采样` : `${hourRange(h.hour)} · 平均 ${fmtAvg(h.avgPlayers)} 人在线 · ${h.samples} 次采样`;
+// 默认可 Tab 到的色块：最热的小时（读屏一进来就听到峰值）
+const peakHour = hours.reduce((best, h) => ((h.avgPlayers ?? -1) > (hours[best]!.avgPlayers ?? -1) ? h.hour : best), 0);
+const DEFAULT_READOUT = '悬停或点按色块，查看该小时平均在线人数';
+---
+
+<section class="module heat" aria-labelledby="heat-title" data-activity data-enough={enoughData ? 'true' : 'false'}>
+  <div class="module-head">
+    <h2 id="heat-title">24 小时活跃时段（北京时间）</h2>
+    <span class="heat-note">近 7 天按小时平均</span>
+  </div>
+  <div class="module-body">
+    {enoughData ? (
+      <div class="heat-wrap">
+        <div class="heat-bar" role="group" aria-label="每小时平均在线人数，方向键切换小时" data-heat-bar>
+          {hours.map((h) => (
+            <button
+              type="button"
+              class="heat-cell"
+              data-hour={h.hour}
+              data-level={h.level}
+              data-avg={h.avgPlayers ?? ''}
+              data-label={describe(h)}
+              data-empty={h.avgPlayers === null ? '' : undefined}
+              aria-label={describe(h)}
+              title={describe(h)}
+              tabindex={h.hour === peakHour ? 0 : -1}
+            />
+          ))}
+        </div>
+        <div class="heat-axis num" aria-hidden="true">
+          <span>00</span><span>06</span><span>12</span><span>18</span><span>24</span>
+        </div>
+        <p class="heat-readout" aria-live="polite" data-heat-readout data-default={DEFAULT_READOUT}>{DEFAULT_READOUT}</p>
+      </div>
+    ) : (
+      <p class="heat-empty" data-heat-empty>
+        <Icon name="clock" size={15} />
+        <span>{NOT_ENOUGH_HINT}</span>
+      </p>
+    )}
+    {badges.length > 0 && (
+      <ul class="heat-badges" aria-label="自动活跃标签" data-activity-badges>
+        {badges.map((b) => (
+          <li class="badge badge-pulse" data-activity-badge={b} title={BADGE_HINT[b]}>
+            <Icon name={b === 'night_active' ? 'moon' : b === 'evening_peak' ? 'flame' : 'signal'} size={12} />
+            {BADGE_LABEL[b]}
+          </li>
+        ))}
+      </ul>
+    )}
+    {flatlineSuspected && (
+      <p class="heat-flat" data-flatline>
+        <Icon name="info" size={14} />
+        <span>{FLATLINE_HINT}</span>
+      </p>
+    )}
+  </div>
+</section>
+
+<script>
+  import { onPage } from './page.client.ts';
+  onPage((signal) => {
+    const bar = document.querySelector<HTMLElement>('[data-heat-bar]');
+    const readout = document.querySelector<HTMLElement>('[data-heat-readout]');
+    if (!bar || !readout) return;
+    const on = { signal };
+    const cells = [...bar.querySelectorAll<HTMLButtonElement>('[data-hour]')];
+    let pinned: HTMLButtonElement | null = null;
+    const show = (cell: HTMLButtonElement | null) => {
+      cells.forEach((c) => c.toggleAttribute('data-active', c === cell));
+      readout.textContent = cell?.dataset.label ?? readout.dataset.default ?? '';
+    };
+    bar.addEventListener('pointerover', (e) => { const c = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-hour]'); if (c) show(c); }, on);
+    bar.addEventListener('pointerleave', () => show(pinned), on);
+    bar.addEventListener('focusin', (e) => { const c = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-hour]'); if (c) show(c); }, on);
+    bar.addEventListener('click', (e) => {
+      const c = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-hour]');
+      if (!c) return;
+      pinned = pinned === c ? null : c; // 手机端点按固定读数，再点一次取消
+      show(pinned ?? c);
+    }, on);
+    bar.addEventListener('keydown', (e) => {
+      const i = cells.indexOf(document.activeElement as HTMLButtonElement);
+      if (i < 0) return;
+      const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? cells.length - 1 : -1;
+      if (next < 0 || next >= cells.length) return;
+      e.preventDefault();
+      cells.forEach((c, k) => { c.tabIndex = k === next ? 0 : -1; });
+      cells[next]!.focus();
+    }, on);
+  });
+</script>
+
+<style>
+  .heat .module-head h2 { margin-right: auto; }
+  .heat-note { font-size: 0.75rem; color: var(--fg-3); }
+  .heat .module-body { gap: 0.75rem; }
+  .heat-wrap { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+  .heat-bar { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; }
+  .heat-cell {
+    --heat: var(--chip-bg);
+    height: 2rem;
+    min-width: 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: var(--heat);
+    cursor: pointer;
+    transition: transform 140ms var(--ease-out), box-shadow 140ms;
+  }
+  .heat-cell[data-level='1'] { --heat: color-mix(in srgb, var(--brand) 22%, var(--surface)); }
+  .heat-cell[data-level='2'] { --heat: color-mix(in srgb, var(--brand) 45%, var(--surface)); }
+  .heat-cell[data-level='3'] { --heat: color-mix(in srgb, var(--brand) 70%, var(--surface)); }
+  .heat-cell[data-level='4'] { --heat: var(--brand); }
+  .heat-cell[data-empty] { background: transparent; border: 1px dashed var(--line-2); }
+  .heat-cell:hover,
+  .heat-cell[data-active] { transform: translateY(-2px); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--brand-fg); }
+  .heat-cell:focus-visible { outline: 2px solid var(--brand-fg); outline-offset: 2px; }
+  @media (min-width: 640px) { .heat-bar { gap: 4px; } .heat-cell { height: 2.25rem; border-radius: 6px; } }
+  /* 刻度对准色块边界：0 / 25% / 50% / 75% / 100%，两端贴边不越出模块 */
+  .heat-axis { position: relative; height: 1rem; font-size: 0.68rem; line-height: 1rem; color: var(--fg-3); }
+  .heat-axis span { position: absolute; top: 0; transform: translateX(-50%); }
+  .heat-axis span:nth-child(1) { left: 0; transform: none; }
+  .heat-axis span:nth-child(2) { left: 25%; }
+  .heat-axis span:nth-child(3) { left: 50%; }
+  .heat-axis span:nth-child(4) { left: 75%; }
+  .heat-axis span:nth-child(5) { right: 0; transform: none; }
+  .heat-readout { min-height: 1.4rem; font-size: 0.8rem; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+  .heat-empty,
+  .heat-flat {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--r-md);
+    font-size: 0.82rem;
+  }
+  .heat-empty { background: var(--surface-2); border: 1px dashed var(--line-2); color: var(--fg-3); }
+  .heat-flat { background: var(--amber-soft); border: 1px solid var(--amber-line); color: var(--fg-2); }
+  .heat-empty :global(svg),
+  .heat-flat :global(svg) { flex: none; margin-top: 0.2rem; }
+  .heat-flat :global(svg) { color: var(--amber-fg); }
+  .heat-badges { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  @media (forced-colors: active) { .heat-cell { border: 1px solid CanvasText; } .heat-cell[data-level='4'] { background: Highlight; } }
+</style>

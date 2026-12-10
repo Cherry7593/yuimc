@@ -4,7 +4,8 @@
  * + address). Stacks naturally when its container is narrow (container query on the list).
  * Hooks: article[data-server-card][data-slug][data-health][data-featured][data-facet],
  *        a[data-server-link] (accessible name = server name), [data-status], [data-players],
- *        [data-motd], button[data-copy] "复制服务器地址 …".
+ *        [data-motd], button[data-copy] "复制服务器地址 …",
+ *        li[data-charity-tag=<field>]（公益微标签，最多 2 个）, [data-activity-badge=<badge>]（自动活跃徽章，最多 1 个）.
  */
 import type { CardRow } from '../lib/card-row.ts';
 import { HEALTH_LABEL, isLive } from './status.ts';
@@ -16,6 +17,8 @@ import HiddenJoin from './HiddenJoin.astro';
 import CopyButton from './CopyButton.astro';
 import Motd from './Motd.astro';
 import Icon from './Icon.astro';
+import { cardCharityTags } from './charity-profile.ts';
+import { BADGE_HINT, BADGE_LABEL } from '../lib/activity-profile.ts';
 
 interface Props {
   row: CardRow;
@@ -27,14 +30,16 @@ interface Props {
   level?: 2 | 3;
 }
 
-const { row: { s, pts, sum, h, facet }, now, index = 0, hidden = false, eager = index < 4 && !hidden, level = 3 } = Astro.props;
+const { row: { s, pts, sum, h, facet, badge }, now, index = 0, hidden = false, eager = index < 4 && !hidden, level = 3 } = Astro.props;
 const live = isLive(h);
 const featured = truthy(s.featured);
 const verified = truthy(s.verified_owner);
 const addr = joinAddress(s.address, s.port, s.edition);
 const href = `/server/${encodeURIComponent(s.slug)}`;
 const editionShort = EDITION_SHORT[s.edition] ?? s.edition;
-const tags = (Array.isArray(s.tags) ? s.tags : []).filter((t) => t !== editionShort).slice(0, 4);
+// 公益微标签占用玩法标签的名额：标签行总量不变，卡片不会因此变高。
+const charityTags = cardCharityTags(s);
+const tags = (Array.isArray(s.tags) ? s.tags : []).filter((t) => t !== editionShort).slice(0, 4 - charityTags.length);
 const version = s.version_range?.trim() || s.last_version?.trim() || '';
 const Heading = level === 2 ? 'h2' : 'h3';
 const addrId = `addr-${s.slug.replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -86,6 +91,7 @@ const uptime = toRatio(s.uptime_7d);
       {runs.length > 0 && summary && <p class="srv-summary">{summary}</p>}
       <ul class="srv-tags" aria-label="特性">
         {s.auth_mode && AUTH_LABEL[s.auth_mode] && <li class="tag tag-outline">{AUTH_LABEL[s.auth_mode]}</li>}
+        {charityTags.map((c) => <li class="tag tag-charity" data-charity-tag={c.field}>{c.label}</li>)}
         {tags.map((t) => <li class="tag">{t}</li>)}
       </ul>
     </div>
@@ -96,6 +102,7 @@ const uptime = toRatio(s.uptime_7d);
       <p class="srv-state">
         <span class="led" aria-hidden="true"></span>
         {HEALTH_LABEL[h]}
+        {live && badge && <span class="srv-act" data-activity-badge={badge} title={BADGE_HINT[badge]}>{BADGE_LABEL[badge]}</span>}
       </p>
       {
         live ? (
@@ -236,6 +243,22 @@ const uptime = toRatio(s.uptime_7d);
     color: var(--fg-3);
   }
   .srv-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+  /* 公益微标签：只换一点品牌色，与普通标签同高 */
+  .tag-charity { --t-fg: var(--brand-fg); --t-bg: transparent; --t-line: var(--brand-line); }
+  .srv-act {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.15rem;
+    margin-left: 0.15rem;
+    padding: 0 0.4rem;
+    border-radius: var(--r-pill);
+    background: var(--amber-soft);
+    color: var(--amber-fg);
+    font-size: 0.68rem;
+    font-weight: 650;
+    line-height: 1;
+    white-space: nowrap;
+  }
 
   /* live block */
   .srv-side {

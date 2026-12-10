@@ -5,12 +5,13 @@
  * Hooks（E2E）:
  *   section[data-owner-address][data-slug] · button[data-oa-toggle]（aria-expanded）→ [data-oa-panel]
  *   [data-oa-loading] · [data-oa-load-error]（含 button[data-oa-retry]）· form[data-oa-form]
- *   字段 name=address|port|qq_group|kook_url|website_url|hide_address，错误槽 [data-error-for=<name>]
+ *   字段 name=address|port|qq_group|kook_url|website_url|hide_address|donation_policy|redstone_policy|wipe_policy|whitelist_mode，错误槽 [data-error-for=<name>]
  *   [data-oa-slug-warn] · [data-oa-error]（role=alert）· [data-oa-success]
  */
 import Icon from './Icon.astro';
 import HideAddressToggle from './HideAddressToggle.astro';
 import { currentUser } from '../lib/user-auth.ts';
+import { CHARITY_FIELDS, PROFILE_COPY } from './charity-profile.ts';
 
 interface Props { slug: string; /** 已认证（verified_owner=1）时的绑定账号 id，否则 null */ ownerUserId: number | null | undefined }
 const { slug, ownerUserId } = Astro.props;
@@ -23,8 +24,8 @@ const isOwner = user != null && ownerUserId != null && user.id === ownerUserId;
   <div class="oa-intro">
     <span class="oa-mark" aria-hidden="true"><Icon name="eye-off" size={17} /></span>
     <div class="oa-copy">
-      <h2 id="oa-title" class="oa-title">地址与公开入口</h2>
-      <p class="oa-lede">仅你可见。可隐藏直连 IP，让玩家改为加群获取。</p>
+      <h2 id="oa-title" class="oa-title">地址、公开入口与公益档案</h2>
+      <p class="oa-lede">仅你可见。可隐藏直连 IP，让玩家改为加群获取；也可补充公益体检档案。</p>
     </div>
   </div>
   <noscript><p class="notice notice-warn">地址设置需要启用 JavaScript。</p></noscript>
@@ -74,6 +75,21 @@ const isOwner = user != null && ownerUserId != null && user.id === ownerUserId;
       </div>
 
       <HideAddressToggle id="oa-hide" />
+      <fieldset class="oa-cp" data-oa-charity>
+        <legend class="field-label">公益体检档案<span class="opt">如实填写，空 = 未标注</span></legend>
+        <div class="oa-cp-grid">
+          {CHARITY_FIELDS.map((k) => (
+            <div class="field">
+              <label class="field-label" for={`oa-${k}`}>{PROFILE_COPY[k].title}</label>
+              <select id={`oa-${k}`} name={k} class="select" aria-describedby={`oa-e-${k}`}>
+                <option value="">未标注</option>
+                {Object.entries(PROFILE_COPY[k].options).map(([v, o]) => <option value={v} title={o.hint}>{o.label}</option>)}
+              </select>
+              <p class="field-error" id={`oa-e-${k}`} data-error-for={k} hidden></p>
+            </div>
+          ))}
+        </div>
+      </fieldset>
       <p class="notice notice-warn oa-msg" data-oa-slug-warn hidden>
         <Icon name="info" size={16} />
         <span>本页链接 <code class="num">/server/{slug}</code> 含有地址，隐藏后仍可能被推断；如需更换链接请联系管理员。</span>
@@ -144,6 +160,9 @@ const isOwner = user != null && ownerUserId != null && user.id === ownerUserId;
   .oa-form .input-mono { font-size: 0.82rem; }
   .oa-form .field-label { font-size: 0.8rem; }
   .oa-msg { font-size: 0.82rem; }
+  .oa-cp { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; margin: 0; padding: 0.75rem 0 0; border: 0; border-top: 1px solid var(--line-soft); }
+  .oa-cp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .oa-cp .select { min-height: 2.5rem; font-size: 0.84rem; }
   .oa-msg > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   [data-oa-load-error] { flex-wrap: wrap; align-items: center; }
 </style>

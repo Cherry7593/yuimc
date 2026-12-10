@@ -3,7 +3,8 @@
  * Pure functions, used for the SSR first paint (works without JS) and by finder.client.ts,
  * so both always agree on which cards are visible and in which order.
  *
- * URL: /?q=&tags=a,b&ver=1.21&edition=&auth=online|littleskin&sort=&locale=
+ * URL: /?q=&tags=a,b&ver=1.21&edition=&auth=online|littleskin&donation=none|nopriv&redstone=friendly&wipe=never&wl=open|apply&sort=&locale=
+ * 公益特征（donation / redstone / wipe / wl）只匹配服主或编辑已标注的取值，未标注（null）的服不会被当成任何取值。
  * Defaults are omitted from the URL. The directory is CN-only (正版 / 外置皮肤站公益服): legacy
  * `?region=global` and `?auth=offline` links parse to the default list instead of failing.
  * `locale` is reserved: preserved in the URL and matched when present, no UI yet.
@@ -13,10 +14,17 @@ import { chipsOf, TAG_CHIPS } from '../lib/play-styles.ts';
 import type { Edition as ServerEdition, Server } from '../lib/model.ts';
 import type { PublicAuthMode } from '../lib/directory-policy.ts';
 import { isNum, toRatio, truthy } from './format.ts';
+import { charityProfile } from './charity-profile.ts';
+import type { ActivityBadge } from '../lib/activity-profile.ts';
 
 export type Edition = '' | ServerEdition;
 export type Auth = '' | PublicAuthMode;
 export type SortKey = 'featured' | 'players' | 'peak' | 'uptime' | 'newest';
+/** none = 零赞助；nopriv = 无特权（零赞助或纯自愿无特权）。 */
+export type DonationFilter = '' | 'none' | 'nopriv';
+export type RedstoneFilter = '' | 'friendly';
+export type WipeFilter = '' | 'never';
+export type WhitelistFilter = '' | 'open' | 'apply';
 
 export interface FilterState {
   q: string;
@@ -24,6 +32,10 @@ export interface FilterState {
   ver: string;
   edition: Edition;
   auth: Auth;
+  donation: DonationFilter;
+  redstone: RedstoneFilter;
+  wipe: WipeFilter;
+  wl: WhitelistFilter;
   sort: SortKey;
   locale: string;
 }
@@ -34,6 +46,10 @@ export const DEFAULT_STATE: FilterState = {
   ver: '',
   edition: '',
   auth: '',
+  donation: '',
+  redstone: '',
+  wipe: '',
+  wl: '',
   sort: 'featured',
   locale: '',
 };
@@ -59,6 +75,20 @@ export const SORTS: { value: SortKey; label: string }[] = [
   { value: 'newest', label: '最新收录' },
 ];
 
+/** 首页「公益特征」快捷筛选：同一 name 的两项互斥（客户端勾一项即取消另一项）。 */
+export const CHARITY_FILTERS: { name: 'donation' | 'redstone' | 'wipe' | 'wl'; value: string; label: string; hint: string }[] = [
+  { name: 'donation', value: 'none', label: '零赞助', hint: '公开不接受任何捐助或赞助' },
+  { name: 'donation', value: 'nopriv', label: '无特权', hint: '零赞助或纯自愿赞助，均无任何游戏内特权' },
+  { name: 'redstone', value: 'friendly', label: '生电友好', hint: '支持红石自动化与主流生电特性' },
+  { name: 'wipe', value: 'never', label: '长期不换档', hint: '存档长期保存，尽量不删档重开' },
+  { name: 'wl', value: 'open', label: '免白名单', hint: '符合正版或外置皮肤站验证即可直连' },
+  { name: 'wl', value: 'apply', label: '需白名单', hint: '需加群或填表通过后入服' },
+];
+const DONATIONS = [{ value: '' }, { value: 'none' }, { value: 'nopriv' }] as { value: DonationFilter }[];
+const REDSTONES = [{ value: '' }, { value: 'friendly' }] as { value: RedstoneFilter }[];
+const WIPES = [{ value: '' }, { value: 'never' }] as { value: WipeFilter }[];
+const WLS = [{ value: '' }, { value: 'open' }, { value: 'apply' }] as { value: WhitelistFilter }[];
+
 const CHIP_IDS = new Set(TAG_CHIPS.map((c) => c.id));
 
 const pick = <T extends string>(v: string | null, list: { value: T }[], fallback: T): T =>
@@ -77,6 +107,10 @@ export function parseState(params: URLSearchParams): FilterState {
     ver: /^(?:1|[2-9]\d)\.\d{1,2}$/.test(ver) ? ver : '',
     edition: pick(params.get('edition'), EDITIONS, ''),
     auth: pick(params.get('auth'), AUTHS, ''),
+    donation: pick(params.get('donation'), DONATIONS, ''),
+    redstone: pick(params.get('redstone'), REDSTONES, ''),
+    wipe: pick(params.get('wipe'), WIPES, ''),
+    wl: pick(params.get('wl'), WLS, ''),
     sort: pick(params.get('sort'), SORTS, DEFAULT_STATE.sort),
     locale: /^[a-z]{2}(-[A-Za-z]{2})?$/.test(locale) ? locale : '',
   };
@@ -90,6 +124,10 @@ export function stateToQuery(s: FilterState): string {
   if (s.ver) p.set('ver', s.ver);
   if (s.edition) p.set('edition', s.edition);
   if (s.auth) p.set('auth', s.auth);
+  if (s.donation) p.set('donation', s.donation);
+  if (s.redstone) p.set('redstone', s.redstone);
+  if (s.wipe) p.set('wipe', s.wipe);
+  if (s.wl) p.set('wl', s.wl);
   if (s.sort !== DEFAULT_STATE.sort) p.set('sort', s.sort);
   if (s.locale) p.set('locale', s.locale);
   const qs = p.toString();
@@ -98,10 +136,13 @@ export function stateToQuery(s: FilterState): string {
 
 /** True when anything that narrows the list is set (sort alone does not count). */
 export const isFiltered = (s: FilterState) =>
-  Boolean(s.q.trim() || s.tags.length || s.ver || s.edition || s.auth || s.locale);
+  Boolean(s.q.trim() || s.tags.length || s.ver || s.edition || s.auth || charityFilterCount(s) || s.locale);
+
+/** 生效的公益特征条件数。 */
+export const charityFilterCount = (s: FilterState) => Number(!!s.donation) + Number(!!s.redstone) + Number(!!s.wipe) + Number(!!s.wl);
 
 /** Badge on the mobile 「筛选」 toggle: panel filters only (search, the auth switch, sort and locale live outside it). */
-export const activeFilterCount = (s: FilterState) => s.tags.length + Number(!!s.ver) + Number(!!s.edition);
+export const activeFilterCount = (s: FilterState) => s.tags.length + Number(!!s.ver) + Number(!!s.edition) + charityFilterCount(s);
 
 /* ------------------------------------------------------------------ versions */
 
@@ -139,20 +180,32 @@ export interface Facet {
   versions: number[];
   edition: string;
   auth: string;
-  /** current players, -1 when not live */
+  /** current players, -1 when not live or not reported */
   players: number;
+  /** 当前在线（人数可能未上报） */
+  live: boolean;
   peak: number;
   uptime: number;
   featured: boolean;
   created: number;
+  /** 公益体检档案（未标注为 ''） */
+  donation: string;
+  redstone: string;
+  wipe: string;
+  wl: string;
+  /** 最近一次延迟 ms，非在线为 -1（挑服弹窗展示用） */
+  ms: number;
+  /** 自动活跃标签（近 7 天真实采样派生） */
+  act: ActivityBadge[];
 }
 
 export function versionCatalog(servers: Pick<Server, 'version_range' | 'last_version'>[]): number[] {
   return [...new Set(servers.flatMap(s => supportedVersions(s.version_range?.trim() || s.last_version || '', [])))];
 }
 
-export function facetOf(s: Server, opts: { catalog: number[]; live: boolean; peak: number | null }): Facet {
+export function facetOf(s: Server, opts: { catalog: number[]; live: boolean; peak: number | null; badges?: ActivityBadge[] }): Facet {
   const tags = Array.isArray(s.tags) ? s.tags.map(String) : [];
+  const charity = charityProfile(s);
   const range = s.version_range?.trim() ? s.version_range : (s.last_version ?? '');
   return {
     slug: s.slug,
@@ -166,10 +219,17 @@ export function facetOf(s: Server, opts: { catalog: number[]; live: boolean; pea
     edition: s.edition,
     auth: s.auth_mode || '',
     players: opts.live && isNum(s.last_players_online) ? s.last_players_online : -1,
+    live: opts.live,
     peak: isNum(opts.peak) ? opts.peak : isNum(s.peak_24h) ? s.peak_24h : -1,
     uptime: toRatio(s.uptime_7d) ?? -1,
     featured: truthy(s.featured),
     created: isNum(s.created_at) ? s.created_at : 0,
+    donation: charity.donation_policy ?? '',
+    redstone: charity.redstone_policy ?? '',
+    wipe: charity.wipe_policy ?? '',
+    wl: charity.whitelist_mode ?? '',
+    ms: opts.live && isNum(s.last_latency_ms) ? s.last_latency_ms : -1,
+    act: opts.badges ? [...opts.badges] : [],
   };
 }
 
@@ -186,6 +246,11 @@ export function facetMatcher(s: FilterState): (f: Facet) => boolean {
     // Either client can join crossplay; this is deliberately broader than an edition topic.
     if (s.edition && f.edition !== s.edition && f.edition !== 'crossplay') return false;
     if (s.auth && f.auth !== s.auth) return false;
+    if (s.donation === 'none' && f.donation !== 'none') return false;
+    if (s.donation === 'nopriv' && f.donation !== 'none' && f.donation !== 'voluntary') return false;
+    if (s.redstone && f.redstone !== s.redstone) return false;
+    if (s.wipe && f.wipe !== s.wipe) return false;
+    if (s.wl && f.wl !== s.wl) return false;
     if (version !== null && !f.versions.includes(version)) return false;
     if (s.tags.length && !s.tags.some(t => f.chips.includes(t))) return false;
     return words.every(w => f.hay.includes(w));

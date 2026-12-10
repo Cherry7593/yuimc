@@ -34,7 +34,8 @@ test('公益目录不再有地区切换：旧 ?region=global 与 ?auth=offline �
 test('复合筛选：互通可双端加入、玩法取并集、关键词取交集、空 locale 不拦截', () => {
   const match = facetMatcher(parseState(new URLSearchParams('region=global&edition=bedrock&auth=online&ver=1.21&locale=zh-CN&tags=RPG,空岛&q=Sky++A')));
   const base: Facet = { slug: 'a', name: '甲', hay: 'a sky', region: 'cn', locale: '', chips: ['空岛'],
-    versions: [121], edition: 'crossplay', auth: 'online', players: 0, peak: 0, uptime: 1, featured: false, created: 0 };
+    versions: [121], edition: 'crossplay', auth: 'online', players: 0, live: true, peak: 0, uptime: 1, featured: false, created: 0,
+    donation: '', redstone: '', wipe: '', wl: '', ms: -1, act: [] };
   assert(match(base)); assert(match({...base,locale:'ZH-cn',edition:'bedrock'}));
   for (const patch of [{edition:'java'}, {hay:'sky'}, {locale:'en'}, {chips:[]}, {versions:[]}, {auth:'littleskin'}]) assert(!match({...base,...patch}));
   const skin = facetMatcher(parseState(new URLSearchParams('auth=littleskin')));

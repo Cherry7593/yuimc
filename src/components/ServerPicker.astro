@@ -1,0 +1,209 @@
+---
+/**
+ * 「3 秒帮我挑服」轻弹窗（首页 Finder 工具条的 button[data-picker-open] 打开）。
+ * 三步单选，点一项即进入下一题；答完 3 题立即在本地算出 Top 3（picker.ts），候选来自页面卡片的 data-facet，零额外请求。
+ * 原生 <dialog>：ESC、点遮罩、关闭按钮均走同一个双向淡入缩放动画；减少动效时直接切换。
+ * Hooks（E2E）: dialog#server-picker[data-picker][data-step="0|1|2|done"] · button[data-picker-q][data-picker-v][aria-pressed]
+ *   · [data-picker-results] ol[data-picker-list] > li[data-pick-slug][data-exact] a[data-picker-go] · button[data-picker-retry]
+ *   · button[data-picker-back] · button[data-picker-close] · [data-picker-empty]
+ */
+import Icon from './Icon.astro';
+import { PICKER_QUESTIONS } from './picker.ts';
+---
+
+<dialog id="server-picker" class="picker" aria-labelledby="picker-title" aria-describedby="picker-sub" data-picker data-step="0">
+  <div class="picker-panel">
+    <header class="picker-head">
+      <span class="picker-mark" aria-hidden="true"><Icon name="sparkle" size={18} /></span>
+      <div class="picker-titles">
+        <h2 id="picker-title" class="picker-title">3 秒帮我挑服</h2>
+        <p id="picker-sub" class="picker-sub">答 3 道题，按真实在线与公益档案推荐</p>
+      </div>
+      <button type="button" class="btn btn-quiet btn-icon btn-sm picker-x" aria-label="关闭" data-picker-close>
+        <Icon name="x" size={16} />
+      </button>
+    </header>
+
+    <div class="picker-progress" aria-hidden="true">
+      {PICKER_QUESTIONS.map((_, i) => <span class="picker-dot" data-dot={i}></span>)}
+    </div>
+
+    <div class="picker-body">
+      {
+        PICKER_QUESTIONS.map((q, i) => (
+          <section class="picker-step" data-picker-step={i} aria-labelledby={`picker-q-${q.key}`} hidden={i > 0}>
+            <p class="picker-count num">第 {i + 1} / {PICKER_QUESTIONS.length} 题</p>
+            <h3 id={`picker-q-${q.key}`} class="picker-q">{q.title}</h3>
+            <div class="picker-options" role="group" aria-labelledby={`picker-q-${q.key}`}>
+              {q.options.map((o) => (
+                <button type="button" class="picker-opt" data-picker-q={q.key} data-picker-v={o.value} aria-pressed="false">
+                  <span>{o.label}</span>
+                  <Icon name="arrow-right" size={14} class="picker-opt-go" />
+                </button>
+              ))}
+            </div>
+          </section>
+        ))
+      }
+
+      <section class="picker-results" aria-labelledby="picker-results-title" data-picker-results hidden>
+        <h3 id="picker-results-title" class="picker-q">为你挑了这几台</h3>
+        <p class="picker-basis" data-picker-basis></p>
+        <ol class="picker-list" data-picker-list></ol>
+        <p class="picker-empty" data-picker-empty hidden>此刻没有在线的服务器可推荐，稍后再来看看。</p>
+      </section>
+    </div>
+
+    <footer class="picker-foot">
+      <button type="button" class="btn btn-quiet btn-sm" data-picker-back hidden>
+        <Icon name="arrow-left" size={14} />
+        上一题
+      </button>
+      <button type="button" class="btn btn-sm picker-retry" data-picker-retry hidden>
+        <Icon name="reset" size={14} />
+        换个偏好重挑
+      </button>
+    </footer>
+  </div>
+</dialog>
+
+<script>
+  import { onPage } from './page.client.ts';
+  import { initPicker } from './picker.client.ts';
+  onPage(initPicker);
+</script>
+
+<style>
+  .picker {
+    width: min(30rem, calc(100vw - 2rem));
+    max-width: none;
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    color: var(--fg-2);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+    overscroll-behavior: contain;
+    opacity: 1;
+    transform: none;
+    transition: opacity 200ms var(--ease-out), transform 240ms var(--ease-out), overlay 240ms allow-discrete, display 240ms allow-discrete;
+  }
+  .picker::backdrop {
+    background: rgb(12 14 18 / 0.42);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+    opacity: 1;
+    transition: opacity 220ms var(--ease-out), overlay 240ms allow-discrete, display 240ms allow-discrete;
+  }
+  @starting-style {
+    .picker[open] { opacity: 0; transform: translateY(10px) scale(0.97); }
+    .picker[open]::backdrop { opacity: 0; }
+  }
+  .picker[data-closing] { opacity: 0; transform: translateY(6px) scale(0.98); transition-duration: 160ms; }
+  .picker[data-closing]::backdrop { opacity: 0; transition-duration: 160ms; }
+
+  .picker-panel { display: flex; flex-direction: column; max-height: calc(100dvh - 2rem); }
+  .picker-head { display: flex; align-items: flex-start; gap: 0.75rem; padding: 1.1rem 1.1rem 0.6rem 1.25rem; }
+  .picker-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--r-md);
+    background: var(--brand-soft);
+    color: var(--brand-fg);
+  }
+  .picker-titles { flex: 1; min-width: 0; }
+  .picker-title { font-size: 1.05rem; font-weight: 750; line-height: 1.35; letter-spacing: -0.01em; }
+  .picker-sub { font-size: 0.8rem; color: var(--fg-3); }
+  .picker-x { flex: none; margin: -0.2rem -0.2rem 0 0; }
+
+  .picker-progress { display: flex; gap: 0.35rem; padding: 0 1.25rem 0.25rem; }
+  .picker-dot { flex: 1; height: 4px; border-radius: var(--r-pill); background: var(--line); transition: background-color 220ms var(--ease-out); }
+  .picker[data-step='1'] .picker-dot[data-dot='0'],
+  .picker[data-step='2'] .picker-dot:is([data-dot='0'], [data-dot='1']),
+  .picker[data-step='done'] .picker-dot { background: var(--brand); }
+
+  .picker-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.75rem 1.25rem 0.5rem; }
+  .picker-step,
+  .picker-results { display: flex; flex-direction: column; gap: 0.6rem; }
+  .picker-count { font-size: 0.72rem; font-weight: 600; color: var(--fg-3); }
+  .picker-q { font-size: 1rem; font-weight: 700; color: var(--fg); line-height: 1.4; }
+  .picker-options { display: flex; flex-direction: column; gap: 0.45rem; margin-top: 0.15rem; }
+  .picker-opt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 3rem;
+    padding: 0.6rem 0.9rem;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 150ms, background-color 150ms, color 150ms, transform 120ms var(--ease-out);
+  }
+  .picker-opt:hover { border-color: var(--brand-line); background: var(--brand-soft); }
+  .picker-opt:active { transform: scale(0.985); }
+  .picker-opt[aria-pressed='true'] { border-color: var(--brand-fg); background: var(--brand-soft); color: var(--brand-fg); }
+  .picker-opt :global(.picker-opt-go) { flex: none; color: var(--fg-4); transition: transform 200ms var(--ease-out), color 150ms; }
+  .picker-opt:hover :global(.picker-opt-go) { color: var(--brand-fg); transform: translateX(2px); }
+
+  .picker-basis { font-size: 0.78rem; color: var(--fg-3); }
+  .picker-list { display: flex; flex-direction: column; gap: 0.55rem; }
+  .picker-list :global(.pick-card) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'rank name go' 'rank live go' 'rank why why';
+    align-items: center;
+    gap: 0.15rem 0.7rem;
+    padding: 0.75rem 0.85rem;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+  }
+  .picker-list :global(.pick-rank) {
+    grid-area: rank;
+    align-self: start;
+    display: grid;
+    place-items: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 50%;
+    background: var(--brand-soft);
+    color: var(--brand-fg);
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+  .picker-list :global(.pick-name) { grid-area: name; display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.45rem; min-width: 0; font-size: 0.95rem; font-weight: 700; color: var(--fg); overflow-wrap: anywhere; }
+  .picker-list :global(.pick-near) { font-size: 0.68rem; font-weight: 650; color: var(--fg-3); padding: 0 0.4rem; border-radius: var(--r-pill); border: 1px solid var(--line); }
+  .picker-list :global(.pick-live) { grid-area: live; display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.76rem; color: var(--fg-3); }
+  .picker-list :global(.pick-why) { grid-area: why; margin-top: 0.3rem; font-size: 0.84rem; line-height: 1.55; color: var(--fg-2); }
+  .picker-list :global(.pick-go) { grid-area: go; align-self: start; }
+  .picker-empty { padding: 1rem 0; font-size: 0.88rem; color: var(--fg-3); }
+
+  .picker-foot { display: flex; justify-content: space-between; gap: 0.5rem; min-height: 1rem; padding: 0.5rem 1.25rem 1.1rem; }
+  .picker-foot:has(> :not([hidden])) { border-top: 1px solid var(--line-soft); padding-top: 0.75rem; }
+  .picker-retry { margin-left: auto; }
+
+  @media (max-width: 479px) {
+    .picker-head { padding: 1rem 0.9rem 0.5rem 1rem; }
+    .picker-progress, .picker-body, .picker-foot { padding-inline: 1rem; }
+    .picker-list :global(.pick-card) { grid-template-areas: 'rank name name' 'rank live live' 'rank why why' 'rank go go'; }
+    .picker-list :global(.pick-go) { justify-self: start; margin-top: 0.45rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .picker, .picker::backdrop { transition: none; }
+  }
+</style>

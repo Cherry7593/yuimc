@@ -52,6 +52,14 @@ export async function fillSimpleSubmission(page, ip) {
   assert.ok(await tag.isChecked());
   await form.getByRole('textbox', { name: '自定义标签' }).fill('红石剧场，红石剧场'); // 重复标签只保留一次，最终检查公开 API
 
+  // 公益体检档案：在「补充更多资料」折叠区，全部可选；选中后下方显示定稿说明。
+  const donation = form.locator('select[name=donation_policy]');
+  await reveal(donation);
+  assert.equal(await donation.inputValue(), '', '默认暂不填写');
+  await donation.selectOption('none');
+  await form.locator('#h-donation_policy').filter({ hasText: '公开不接受任何捐助或赞助' }).waitFor();
+  await form.locator('select[name=whitelist_mode]').selectOption('apply');
+
   // 公益收录硬门槛：只有中文区、正版 / 外置皮肤站；不勾「不卖数值」确认就不能提交。
   assert.equal(await form.locator('[name=region]').count(), 0, '不再提供地区（国际服）选项');
   assert.deepEqual(await form.locator('input[name=auth_mode]').evaluateAll(els => els.map(el => el.value)), ['online', 'littleskin'], '验证方式只有正版与外置皮肤站');
@@ -170,6 +178,28 @@ export async function submissionBinding({ srv, owner, ownerUser, admin, adminUse
       const saved = await post(owner, '/api/owner/address', { slug: receipt.slug, qq_group: '987654321' });
       assert.equal(saved.status(), 200, '绑定账号可保存本服联系入口');
       assert.equal((await (await ownerInfo(owner, receipt.slug)).json()).qq_group, '987654321');
+      // 服主自报公益体检档案：严格枚举，非法值 400；保存后公开详情立即可见
+      assert.equal((await post(owner, '/api/owner/address', { slug: receipt.slug, redstone_policy: 'turbo' })).status(), 400, '非法档案值被拒');
+      const profile = await post(owner, '/api/owner/address', { slug: receipt.slug, redstone_policy: 'friendly', wipe_policy: 'never' });
+      assert.equal(profile.status(), 200, '服主可保存公益档案');
+      assert.deepEqual((await profile.json()).charity, { donation_policy: null, redstone_policy: 'friendly', wipe_policy: 'never', whitelist_mode: null });
+      await guest.goto(detail);
+      await guest.locator('[data-charity-profile] [data-cp="redstone_policy"]').filter({ hasText: '生电友好' }).waitFor();
+      // 表单是在档案更新前展开读取的：只改 QQ 群再保存，不能把期间补上的档案清空
+      await owner.locator('[data-oa-form] [name=qq_group]').fill('11223344');
+      await Promise.all([owner.waitForEvent('load'), owner.locator('[data-oa-save]').click()]);
+      const kept = await (await ownerInfo(owner, receipt.slug)).json();
+      assert.equal(kept.qq_group, '11223344');
+      assert.deepEqual(kept.charity, { donation_policy: null, redstone_policy: 'friendly', wipe_policy: 'never', whitelist_mode: null }, '旧表单保存不覆盖档案');
+      // 在表单里改档案：只发改动项，详情页随之更新
+      await owner.locator('[data-oa-toggle]').click();
+      await owner.locator('[data-oa-form]:not([hidden]) select[name=donation_policy]').selectOption('voluntary');
+      const [sent] = await Promise.all([owner.waitForRequest(r => new URL(r.url()).pathname === '/api/owner/address' && r.method() === 'POST'),
+        owner.waitForEvent('load'), owner.locator('[data-oa-save]').click()]);
+      const body = sent.postDataJSON();
+      assert.equal(body.donation_policy, 'voluntary');
+      assert.ok(!('redstone_policy' in body) && !('wipe_policy' in body), '未改动的档案项不发送');
+      await owner.locator('[data-charity-profile] [data-cp="donation_policy"]').filter({ hasText: '纯自愿无特权' }).waitFor();
       assert.equal(await owner.locator('[data-claim-form]').count(), 0);
       const row = owner.locator('li[data-review-id]');
       await row.locator('[data-reply-toggle]').click();

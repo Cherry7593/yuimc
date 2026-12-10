@@ -1,0 +1,105 @@
+---
+/**
+ * 详情页「公益体检档案」：账号验证方式 + 赞助 / 生电 / 存档 / 准入四项。
+ * 已标注的项给出定稿文案与一句说明；部分未标注的项显示「未标注」；四项全空时只温和提示认领后补充。
+ * Hooks: section[data-charity-profile][data-filled="0..4"] · li[data-cp=<field>][data-cp-set="true|false"] · [data-cp-empty]
+ */
+import Icon from './Icon.astro';
+import { AUTH_HINT, AUTH_LABEL } from './format.ts';
+import { CHARITY_EMPTY_HINT, CHARITY_FIELDS, PROFILE_COPY, charityOption, charityProfile, type CharityField } from './charity-profile.ts';
+import type { Server } from '../lib/model.ts';
+
+interface Props { s: Server }
+const { s } = Astro.props;
+const profile = charityProfile(s);
+const filled = CHARITY_FIELDS.filter((k) => profile[k] !== null).length;
+const ICON: Record<CharityField, 'heart' | 'bolt' | 'save' | 'key'> = {
+  donation_policy: 'heart', redstone_policy: 'bolt', wipe_policy: 'save', whitelist_mode: 'key',
+};
+const rows = CHARITY_FIELDS.map((k) => ({ k, title: PROFILE_COPY[k].title, opt: charityOption(k, profile[k]) }));
+---
+
+<section class="module cp" aria-labelledby="cp-title" data-charity-profile data-filled={filled}>
+  <div class="module-head">
+    <h2 id="cp-title">公益体检档案</h2>
+    {filled > 0 && <span class="cp-count num">已标注 {filled}/4</span>}
+  </div>
+  <div class="module-body">
+    <ul class="cp-list">
+      <li data-cp="auth_mode" data-cp-set="true">
+        <span class="cp-ic" aria-hidden="true"><Icon name="shield" size={15} /></span>
+        <div class="cp-text">
+          <p class="cp-k">账号验证</p>
+          <p class="cp-v">{AUTH_LABEL[s.auth_mode] ?? '未注明'}</p>
+          {AUTH_HINT[s.auth_mode] && <p class="cp-h">{AUTH_HINT[s.auth_mode]}</p>}
+        </div>
+      </li>
+      {filled > 0 && rows.map(({ k, title, opt }) => (
+        <li data-cp={k} data-cp-set={opt ? 'true' : 'false'}>
+          <span class="cp-ic" aria-hidden="true"><Icon name={ICON[k]} size={15} /></span>
+          <div class="cp-text">
+            <p class="cp-k">{title}</p>
+            {opt ? (
+              <>
+                <p class="cp-v">{opt.label}</p>
+                <p class="cp-h">{opt.hint}</p>
+              </>
+            ) : (
+              <p class="cp-v is-unset">未标注</p>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+    {filled === 0 && (
+      <p class="cp-empty" data-cp-empty>
+        <Icon name="info" size={14} />
+        <span>{CHARITY_EMPTY_HINT}</span>
+      </p>
+    )}
+  </div>
+</section>
+
+<style>
+  .cp .module-head h2 { margin-right: auto; }
+  .cp-count { font-size: 0.72rem; font-weight: 600; color: var(--fg-3); }
+  .cp-list { display: flex; flex-direction: column; }
+  .cp-list > li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.7rem;
+    min-width: 0;
+    padding: 0.65rem 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .cp-list > li:first-child { padding-top: 0; }
+  .cp-list > li:last-child { padding-bottom: 0; border-bottom: 0; }
+  .cp-ic {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: var(--r-sm);
+    background: var(--brand-soft);
+    color: var(--brand-fg);
+  }
+  [data-cp-set='false'] .cp-ic { background: var(--chip-bg); color: var(--fg-4); }
+  .cp-text { display: flex; flex-direction: column; gap: 0.05rem; min-width: 0; }
+  .cp-k { font-size: 0.74rem; font-weight: 600; color: var(--fg-3); }
+  .cp-v { font-size: 0.9rem; font-weight: 650; color: var(--fg); line-height: 1.45; }
+  .cp-v.is-unset { font-weight: 500; color: var(--fg-3); }
+  .cp-h { font-size: 0.78rem; line-height: 1.5; color: var(--fg-3); overflow-wrap: anywhere; }
+  .cp-empty {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--r-md);
+    background: var(--surface-2);
+    border: 1px dashed var(--line-2);
+    font-size: 0.8rem;
+    color: var(--fg-3);
+  }
+  .cp-empty :global(svg) { flex: none; margin-top: 0.2rem; }
+</style>

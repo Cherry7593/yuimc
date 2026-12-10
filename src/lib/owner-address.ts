@@ -1,4 +1,5 @@
 // 认证服主的私有地址设置：读取并修改真实地址/端口、公开联系入口（QQ 群 / KOOK / 官网）与 hide_address。
+// 同一接口也保存服主自报的公益体检档案（赞助 / 生电 / 存档 / 白名单），按白名单枚举严格校验，空值改回未标注。
 // 只有 verified_owner=1 且 owner_user_id 为当前登录账号的服务器可读写；身份只取会话，请求体里的用户字段一律拒绝。
 // 字段清洗与目标安全（域名/公网 IPv4/端口策略）复用 validateAdminPatch，写入复用 applyServerPatch（查重、改目标清探测数据）；
 // 目标变更后需在新目标重新认领，edition 不可由服主修改。
@@ -8,6 +9,7 @@ import { applyServerPatch } from './actions.ts';
 import { db } from './db.ts';
 import { isPublicListing } from './directory-policy.ts';
 import type { Edition } from './model.ts';
+import { CHARITY_FIELDS, charityProfile, type CharityProfile } from '../components/charity-profile.ts';
 import { isSameOrigin, json, jsonError, RateLimiter, rateLimited, readJsonBody } from './security.ts';
 import { currentUser, sameSession, type SessionIdentity } from './user-auth.ts';
 import { SLUG_RE, splitAddress, validateAdminPatch, type AdminPatch, type FieldErrors } from './validation.ts';
@@ -18,6 +20,8 @@ export interface OwnerAddressView {
   /** slug 含地址：隐藏后公开 URL 仍可推断主机名，需联系管理员改 slug（此时开启隐藏会被拒绝）。 */
   slug_reveals_address: boolean;
   qq_group: string; kook_url: string; website_url: string;
+  /** 公益体检档案（未标注为 null）。 */
+  charity: CharityProfile;
 }
 type Lookup = OwnerAddressView | 'not_found' | 'not_owner';
 type WriteResult = Lookup | { ok: true; requires_reclaim: true } | 'unauthorized' | 'duplicate' | { fields: FieldErrors };
@@ -28,14 +32,14 @@ export const OWNER_SLUG_REVEALS_ADDRESS = '当前页面链接包含服务器地�
 /** 进程级（单实例部署），按登录用户计数；读写共用。 */
 export const ownerAddressLimiter = new RateLimiter({ windowMs: 60_000, perKey: 20, global: 600 });
 
-interface Row { id: number; slug: string; address: string; port: number; edition: Edition; hide_address: number;
+interface Row extends CharityProfile { id: number; slug: string; address: string; port: number; edition: Edition; hide_address: number;
   status: string; region: string; auth_mode: string; verified_owner: number; owner_user_id: number | null;
   qq_group: string | null; kook_url: string | null; website_url: string | null }
 
 /** 未公开（未上架或不符合公益准入）的 slug 对非服主一律 not_found，不暴露存在性；已上架的他人服务器为 not_owner。 */
 function lookup(slug: string, userId: number): { row: Row } | 'not_found' | 'not_owner' {
   const row = db().prepare(`SELECT id,slug,address,port,edition,hide_address,status,region,auth_mode,verified_owner,owner_user_id,
-    qq_group,kook_url,website_url FROM servers WHERE slug=?`).get(slug) as Row | undefined;
+    qq_group,kook_url,website_url,${CHARITY_FIELDS.join(',')} FROM servers WHERE slug=?`).get(slug) as Row | undefined;
   if (!row) return 'not_found';
   if (row.verified_owner === 1 && row.owner_user_id === userId) return { row };
   // 不符合公益准入的历史 approved 行对外等同未上架，不暴露存在性。
@@ -43,7 +47,7 @@ function lookup(slug: string, userId: number): { row: Row } | 'not_found' | 'not
 }
 const view = (r: Row): OwnerAddressView => ({ ok: true, slug: r.slug, address: r.address, port: r.port, edition: r.edition,
   hide_address: r.hide_address === 1, slug_reveals_address: slugRevealsAddress(r.slug, r.address),
-  qq_group: r.qq_group ?? '', kook_url: r.kook_url ?? '', website_url: r.website_url ?? '' });
+  qq_group: r.qq_group ?? '', kook_url: r.kook_url ?? '', website_url: r.website_url ?? '', charity: charityProfile(r) });
 
 /** SSR 与 GET 共用：当前账号是该服已绑定的认证服主时返回真实地址与设置。 */
 export function ownerAddressView(slug: string, user: SessionIdentity | null | undefined): Lookup {
@@ -53,7 +57,7 @@ export function ownerAddressView(slug: string, user: SessionIdentity | null | un
 }
 
 const CONTACTS = ['qq_group', 'kook_url', 'website_url'] as const;
-export const OWNER_FIELDS: readonly string[] = ['address', 'port', 'hide_address', ...CONTACTS];
+export const OWNER_FIELDS: readonly string[] = ['address', 'port', 'hide_address', ...CONTACTS, ...CHARITY_FIELDS];
 
 /**
  * 部分更新：只校验出现的字段。address/port 任一出现时与当前值合并成完整目标再按投稿规则校验——
@@ -69,6 +73,7 @@ function ownerPatch(row: Row, body: Record<string, unknown>): { ok: true; patch:
     else errors.hide_address = 'invalid';
   }
   for (const k of CONTACTS) if (has(k)) raw[k] = body[k];
+  for (const k of CHARITY_FIELDS) if (has(k)) raw[k] = body[k];
   if (has('address') || has('port')) {
     const address = has('address') ? body.address : row.address;
     const embedded = typeof address === 'string' && splitAddress(address).port !== undefined;
@@ -84,6 +89,7 @@ function ownerPatch(row: Row, body: Record<string, unknown>): { ok: true; patch:
   }
   for (const k of CONTACTS) if (p[k] !== undefined && p[k] !== (row[k] ?? '')) patch[k] = p[k];
   if (p.hide_address !== undefined && p.hide_address !== row.hide_address) patch.hide_address = p.hide_address;
+  for (const k of CHARITY_FIELDS) if (p[k] !== undefined && p[k] !== (row[k] ?? null)) (patch as Record<string, unknown>)[k] = p[k];
   return { ok: true, patch };
 }
 
@@ -133,7 +139,8 @@ const respond = (r: WriteResult) =>
 
 /**
  * GET /api/owner/address?slug= → OwnerAddressView
- * POST /api/owner/address {slug, address?, port?, qq_group?, kook_url?, website_url?, hide_address?:boolean} → OwnerAddressView 或 {ok:true, requires_reclaim:true}（目标变更）
+ * POST /api/owner/address {slug, address?, port?, qq_group?, kook_url?, website_url?, hide_address?:boolean,
+ *   donation_policy?, redstone_policy?, wipe_policy?, whitelist_mode?（枚举或 null/空串=未标注）} → OwnerAddressView 或 {ok:true, requires_reclaim:true}（目标变更）
  *   部分更新；400 invalid_input {fields}（隐藏缺公开入口时 fields.hide_address 为统一中文文案）；409 duplicate。
  * 顺序：（POST）同源 → 会话 → 用户限流 → 参数 →（POST）读体后重验会话 → 写锁内重验会话与归属、校验并写入。
  */

@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { db, DEMO_APPLICATION_ID, DEMO_FILENAME, DAY, recordSample } from '../src/lib/db.ts';
 import { PROBE_INTERVAL_MS as step } from '../src/lib/model.ts';
 import { seed } from './seed.mjs';
+import { applyChanges, plan } from './backfill-charity-profile.mjs';
 
 if (process.env.NODE_ENV === 'production' || process.env.DEMO_DATA_BANNER !== 'true') throw Error('仅限非生产环境，且必须设置 DEMO_DATA_BANNER=true');
 const target = resolve(process.env.DB_PATH || join('data', DEMO_FILENAME));
@@ -19,6 +20,10 @@ try {
   const d=db();
   try {
     seed();
+    // 演示库同样带上已核实的公益体检档案（与 backfill-charity-profile.mjs --apply 相同），便于预览体检卡与筛选。
+    d.exec('BEGIN');
+    applyChanges(d, plan(d.prepare('SELECT * FROM servers').all()).changes);
+    d.exec('COMMIT');
     const rows = d.prepare('SELECT id FROM servers ORDER BY id').all(), end=Date.now();
     const insert=d.prepare('INSERT INTO server_samples VALUES(?,?,?,?,?,?)');
     d.exec('BEGIN');

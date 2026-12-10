@@ -525,7 +525,8 @@ test('服主接口 GET：只有已绑定的认证服主能读到真实地址', a
   const ok = await ownerCall({ method: 'GET', query: '?slug=mine' });
   assert.equal(ok.status, 200); assert.equal(ok.cache, 'no-store');
   assert.deepEqual(ok.body, { ok: true, slug: 'mine', address: HOST, port: PORT, edition: 'java', hide_address: true, slug_reveals_address: false,
-    qq_group: '123456', kook_url: '', website_url: `https://${HOST}/home` });
+    qq_group: '123456', kook_url: '', website_url: `https://${HOST}/home`,
+    charity: { donation_policy: null, redstone_policy: null, wipe_policy: null, whitelist_mode: null } });
   assert.equal((await ownerCall({ method: 'GET', query: '?slug=mine', user: null })).status, 401);
   assert.equal((await ownerCall({ method: 'GET', query: '?slug=mine', sv: 2 })).status, 401, '吊销后的会话');
   const other = await ownerCall({ method: 'GET', query: '?slug=theirs' });

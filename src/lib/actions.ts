@@ -64,12 +64,14 @@ export function createSubmission(
     const slug = uniqueSlug(input.hide_address && slugRevealsAddress(base, input.address) ? 'server' : base);
     const r = d
       .prepare(`INSERT INTO servers (slug,name,address,port,edition,region,locale,auth_mode,version_range,tags,summary,
-        description,website_url,qq_group,kook_url,contact,ip_hash,status,featured,verified_owner,hide_address,submitted_by_user_id,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',0,?,?,?,?,?)`)
+        description,website_url,qq_group,kook_url,contact,ip_hash,status,featured,verified_owner,hide_address,submitted_by_user_id,
+        donation_policy,redstone_policy,wipe_policy,whitelist_mode,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',0,?,?,?,?,?,?,?,?,?)`)
       .run(
         slug, input.name, input.address, input.port, input.edition, input.region, input.locale, input.auth_mode,
         input.version_range, JSON.stringify(input.tags), input.summary, input.description, input.website_url,
-        input.qq_group, input.kook_url, input.contact, opts.ipHash, opts.verified ? 1 : 0, input.hide_address ? 1 : 0, submitter?.id ?? null, now, now,
+        input.qq_group, input.kook_url, input.contact, opts.ipHash, opts.verified ? 1 : 0, input.hide_address ? 1 : 0, submitter?.id ?? null,
+        input.donation_policy ?? null, input.redstone_policy ?? null, input.wipe_policy ?? null, input.whitelist_mode ?? null, now, now,
       );
     d.exec('COMMIT');
     return { ok: true, id: Number(r.lastInsertRowid), slug, createdAt: now };
@@ -165,12 +167,13 @@ export function applyServerPatch(d: DatabaseSync, id: number, patch: AdminPatch,
     if (code) return { ok: false, error: 'invalid_input', fields: { bindSubmitter: code } };
   }
   const sets: string[] = [];
-  const values: (string | number)[] = [];
+  const values: (string | number | null)[] = [];
   for (const col of ADMIN_PATCH_COLUMNS) {
     const v = patch[col];
     if (v === undefined) continue;
     sets.push(`${col}=?`);
-    values.push(col === 'tags' ? JSON.stringify(v) : (v as string | number));
+    // 公益档案列允许显式 null（改回「未标注」）。
+    values.push(col === 'tags' ? JSON.stringify(v) : (v as string | number | null));
   }
   const cur = d.prepare(`SELECT slug,address,port,edition,status,region,auth_mode,tags,hide_address,qq_group,kook_url,website_url,
     submitted_by_user_id,owner_user_id FROM servers WHERE id=?`).get(id) as

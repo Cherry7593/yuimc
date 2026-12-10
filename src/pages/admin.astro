@@ -19,6 +19,7 @@ import { isPublicListing, PUBLIC_AUTH_MODES, PUBLIC_REGION } from '../lib/direct
 import { motdVars, normalizeRuns } from '../components/motd.ts';
 import { AUTH_LABEL, EDITION_LABEL, EDITION_SHORT, LOCALE_LABEL, REGION_LABEL, fmtDateTime, fmtInt, pageNumber, relTime, safeHttpUrl } from '../components/format.ts';
 import { HEALTH_LABEL, health } from '../components/status.ts';
+import { CHARITY_FIELDS, PROFILE_COPY } from '../components/charity-profile.ts';
 
 export const prerender = false;
 
@@ -348,6 +349,19 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
                       <div class="field"><label class="field-label" for={`q-${s.id}`}>QQ 群</label><input id={`q-${s.id}`} class="input input-mono" name="qq_group" value={s.qq_group} inputmode="numeric" /></div>
                       <div class="field"><label class="field-label" for={`c-${s.id}`}>联系方式</label><input id={`c-${s.id}`} class="input" name="contact" value={s.contact} maxlength="100" /></div>
                       <HideAddressToggle id={`h-${s.id}`} checked={s.hide_address === 1} class="span-2" />
+                      <fieldset class="field span-2 cp-edit" data-charity-edit>
+                        <legend class="field-label">公益体检档案<span class="opt">空 = 未标注</span></legend>
+                        <div class="cp-edit-grid">
+                          {CHARITY_FIELDS.map((k) => (
+                            <div class="field"><label class="field-label" for={`${k}-${s.id}`}>{PROFILE_COPY[k].title}</label>
+                              <select id={`${k}-${s.id}`} class="select" name={k}>
+                                <option value="" selected={s[k] == null}>未标注</option>
+                                {Object.entries(PROFILE_COPY[k].options).map(([v, o]) => <option value={v} selected={s[k] === v} title={o.hint}>{o.label}</option>)}
+                              </select>
+                            </div>
+                          ))}
+                        </div>
+                      </fieldset>
                       <div class="field span-2"><label class="field-label" for={`rn-${s.id}`}>审核备注<span class="opt">仅管理员可见</span></label><textarea id={`rn-${s.id}`} class="textarea note-input" name="review_note" maxlength="1000" placeholder="例如：已联系服主确认 / 拒绝原因">{s.review_note}</textarea></div>
                     </div>
                     <p class="field-error" data-edit-error role="alert" hidden></p>
@@ -553,6 +567,9 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
   .note-input { min-height: 4.5rem; }
   .edit-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+  .cp-edit { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .cp-edit-grid { display: grid; gap: 0.75rem; }
+  @media (min-width: 640px) { .cp-edit-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
   @media (prefers-reduced-motion: no-preference) {
     .srv[data-flash-ok], .rv[data-flash-ok] { animation: row-ok 900ms var(--ease-out); }

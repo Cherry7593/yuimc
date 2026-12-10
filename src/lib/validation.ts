@@ -7,6 +7,7 @@ import { cleanText, CONTROL, isPublicIp, KOOK_HOSTS, normalizeHost, QQ_GROUP_RE,
 import { AUTH_MODES, DEFAULT_PORTS, EDITIONS, LOCALES, REGIONS, type ProbeReading, type ProbeTarget, type Run, type Status } from './model.ts';
 import { NAMED_COLORS } from './motd-colors.ts';
 import { isAllowedPort } from './probe/target.ts';
+import { CHARITY_FIELDS, CHARITY_VALUES, type CharityField, type CharityProfile } from '../components/charity-profile.ts';
 
 import { splitAddress } from './target-address.ts';
 export { cleanText, isPublicIp, normalizeHost, splitAddress, validateUrl };
@@ -39,6 +40,20 @@ function oneOf<T extends string>(errors: FieldErrors, key: string, raw: unknown,
   if (typeof raw === 'string' && (allowed as readonly string[]).includes(raw)) return raw as T;
   errors[key] = 'invalid';
   return (fallback ?? allowed[0]) as T;
+}
+
+/**
+ * 公益体检档案字段：缺省 / null / 空串 → null（未标注）；只认白名单枚举字符串，其他一律 invalid。
+ * 投稿、服主编辑、后台编辑共用。
+ */
+export function charityField<K extends CharityField>(errors: FieldErrors, key: K, raw: unknown): CharityProfile[K] {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw === 'string' && (CHARITY_VALUES[key] as readonly string[]).includes(raw)) return raw as CharityProfile[K];
+  errors[key] = 'invalid';
+  return null;
+}
+function charityFields(raw: Record<string, unknown>, errors: FieldErrors): CharityProfile {
+  return Object.fromEntries(CHARITY_FIELDS.map(k => [k, charityField(errors, k, raw[k])])) as unknown as CharityProfile;
 }
 
 // ---------------------------------------------------------------- 探测输入
@@ -79,7 +94,7 @@ export function validateProbeInput(raw: Record<string, unknown>): Validated<Prob
 
 // ---------------------------------------------------------------- 投稿
 
-export interface ServerFields extends ProbeTarget {
+export interface ServerFields extends ProbeTarget, CharityProfile {
   name: string;
   region: (typeof REGIONS)[number];
   locale: string;
@@ -175,6 +190,7 @@ function serverFields(raw: Record<string, unknown>, errors: FieldErrors): Server
     contact: textField(errors, 'contact', raw.contact, { max: 100 }),
     hide_address: raw.hide_address === undefined || typeof raw.hide_address === 'boolean'
       ? Number(raw.hide_address === true) : (errors.hide_address = 'invalid', 0),
+    ...charityFields(raw, errors),
   };
 }
 
@@ -208,6 +224,7 @@ export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 export const ADMIN_PATCH_COLUMNS = [
   'name', 'slug', 'address', 'port', 'edition', 'region', 'locale', 'auth_mode', 'version_range', 'tags', 'summary',
   'description', 'website_url', 'qq_group', 'kook_url', 'contact', 'review_note', 'status', 'featured', 'verified_owner', 'hide_address',
+  'donation_policy', 'redstone_policy', 'wipe_policy', 'whitelist_mode',
 ] as const satisfies readonly (keyof AdminPatch)[];
 const patchKeys = new Set<string>(ADMIN_PATCH_COLUMNS);
 
@@ -248,6 +265,9 @@ export function validateAdminPatch(raw: unknown): Validated<AdminPatch> {
   if (has('review_note')) out.review_note = textField(errors, 'review_note', r.review_note, { max: 1000, multiline: true });
   for (const k of ['website_url', 'kook_url', 'qq_group'] as const) {
     if (has(k)) out[k] = contactField(k, r[k], errors);
+  }
+  for (const k of CHARITY_FIELDS) {
+    if (has(k)) (out as Record<string, unknown>)[k] = charityField(errors, k, r[k]);
   }
   for (const k of ['featured', 'verified_owner', 'hide_address'] as const) {
     if (!has(k)) continue;
