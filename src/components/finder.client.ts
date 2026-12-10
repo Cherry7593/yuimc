@@ -22,14 +22,14 @@ export function initFinder(signal: AbortSignal) {
   const value = (name: string) => field(name)?.value ?? '';
   const write = (s: FilterState) => {
     search.value = s.q;
-    for (const k of ['region', 'ver', 'edition', 'auth', 'sort', 'locale'] as const) {
+    for (const k of ['ver', 'edition', 'auth', 'sort', 'locale'] as const) {
       const control = field(k);
       if (control) control.value = s[k];
     }
     tags.forEach(el => { el.checked = s.tags.includes(el.value); });
   };
   const read = (): FilterState => ({
-    q: search.value.slice(0, 80), region: value('region') === 'global' ? 'global' : 'cn',
+    q: search.value.slice(0, 80),
     tags: tags.filter(el => el.checked).map(el => el.value), ver: value('ver'), locale: value('locale'),
     edition: value('edition') as FilterState['edition'], auth: value('auth') as FilterState['auth'],
     sort: (value('sort') || DEFAULT_STATE.sort) as FilterState['sort'],

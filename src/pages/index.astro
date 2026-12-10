@@ -27,7 +27,6 @@ const hottest = rows.filter(r => isNum(r.s.last_players_online))
   .sort((a, b) => b.s.last_players_online! - a.s.last_players_online!).slice(0, 4);
 const totalPlayers = rows.reduce((n, r) => n + (isNum(r.s.last_players_online) ? r.s.last_players_online : 0), 0);
 const lastProbe = rows.reduce<number | null>((m, r) => (isNum(r.s.last_checked_at) && (m === null || r.s.last_checked_at > m) ? r.s.last_checked_at : m), null);
-const regionCounts = rows.reduce<Record<string, number>>((acc, r) => ((acc[r.facet.region] = (acc[r.facet.region] ?? 0) + 1), acc), {});
 const versions = [...new Set(rows.flatMap((r) => r.facet.versions))]
   .sort((a, b) => b - a)
   .map(versionLabel);
@@ -51,7 +50,7 @@ const jsonLd = [
   {
     '@context': 'https://schema.org',
     '@type': 'ItemList',
-    name: 'Minecraft 服务器列表',
+    name: '中文正版公益 Minecraft 服务器目录',
     numberOfItems: rows.length,
     itemListElement: rows.map((r, i) => ({
       '@type': 'ListItem',
@@ -62,13 +61,18 @@ const jsonLd = [
   },
 ];
 
-const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人数 · ${site.name}`;
+const title = `中文正版公益 Minecraft 服务器目录 · 正版与外置皮肤站服务器 · ${site.name}`;
 ---
 
 <Base title={title} description={site.description} jsonLd={jsonLd} canonicalPath="/" noindex={stateToQuery(state) ? 'follow' : false}>
   <section class="hero shell" aria-labelledby="hero-title">
-    <h1 id="hero-title" class="hero-title enter" style="--enter-i:0">发现 Minecraft 服务器</h1>
-    <dl class="readout enter" style="--enter-i:1" data-overview>
+    <h1 id="hero-title" class="hero-title enter" style="--enter-i:0">中文正版公益 Minecraft 服务器目录</h1>
+    <ul class="pledges enter" style="--enter-i:1" aria-label="收录承诺" data-pledges>
+      <li><Icon name="shield" size={14} />只收正版与外置皮肤站</li>
+      <li><Icon name="heart" size={14} />严禁卖数值，氪金不拉开玩家体验差距</li>
+      <li><Icon name="pulse" size={14} />无广告 · 实时在线走势</li>
+    </ul>
+    <dl class="readout enter" style="--enter-i:2" data-overview>
       <div class="readout-cell">
         <dt>在线服务器</dt>
         <dd class="num" data-overview-total>{fmtInt(rows.length)}</dd>
@@ -98,7 +102,7 @@ const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人�
 
   <section id="servers" class="servers" aria-labelledby="servers-title">
     <h2 id="servers-title" class="visually-hidden">服务器列表</h2>
-    <Finder state={state} versions={versions} regionCounts={regionCounts} total={rows.length} shown={visible.size}>
+    <Finder state={state} versions={versions} total={rows.length} shown={visible.size}>
       {
         rows.length === 0 ? (
           <div class="empty" data-catalog-empty>
@@ -158,7 +162,7 @@ const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人�
     .hero {
       display: grid;
       grid-template-columns: minmax(0, 1fr) clamp(12rem, 22vw, 18rem);
-      grid-template-rows: 1fr 1fr;
+      grid-template-rows: 1fr auto 1fr;
       align-items: start;
       row-gap: 0.5rem;
       padding-block: 0.75rem;
@@ -167,7 +171,7 @@ const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人�
     /* Decorative CSS art: narrow viewports never request the portrait. */
     .hero::after {
       content: '';
-      grid-area: 1 / 2 / 3 / 3;
+      grid-area: 1 / 2 / 4 / 3;
       height: 7.75rem;
       background: image-set(url('/brand/mascot-hero-sm.webp') 2x, url('/brand/mascot-hero.webp') 3x) center top / auto 9rem no-repeat,
         radial-gradient(ellipse at 50% 70%, var(--hero-halo, transparent), transparent 68%);
@@ -184,6 +188,12 @@ const title = `我的世界 Minecraft 服务器列表 · IP 地址与在线人�
     font-weight: 700;
     letter-spacing: -0.02em;
   }
+
+  /* 三条收录承诺：一行克制的小字，不做横幅 */
+  .pledges { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; font-size: 0.84rem; line-height: 1.5; color: var(--fg-2); }
+  .pledges li { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .pledges :global(svg) { flex: none; color: var(--brand-fg); }
+  @media (min-width: 768px) { .pledges { grid-column: 1; } }
 
   .readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0; }
   .readout-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.35rem; min-width: 0; padding-right: 1rem; }

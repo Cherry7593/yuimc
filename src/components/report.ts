@@ -8,9 +8,11 @@
  * - 后台 SSR：adminReports(filter, page) → AdminReportRow[]（每页 REPORT_PAGE_SIZE 条），reportCounts() → Record<ReportStatus, number>。
  */
 
-export const REPORT_REASONS = ['offline', 'contact', 'info', 'abuse', 'other'] as const;
+// 顺序即表单与后台展示顺序；新增原因时 community-schema.ts 会自动重建 server_reports 的 CHECK 约束。
+export const REPORT_REASONS = ['p2w', 'offline', 'contact', 'info', 'abuse', 'other'] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 export const REPORT_REASON_LABEL: Record<ReportReason, string> = {
+  p2w: '涉嫌卖数值 / 非公益服',
   offline: '地址失效 / 已关服',
   contact: '联系方式失效',
   info: '介绍、版本等信息有误',
@@ -39,6 +41,8 @@ export interface AdminReportRow {
   server_name: string;
   server_slug: string;
   server_status: string;
+  /** 被举报服务器当前是否仍在公开目录（approved 且符合中文正版公益准入）。 */
+  server_public: boolean;
   reason: ReportReason;
   detail: string;
   status: ReportStatus;

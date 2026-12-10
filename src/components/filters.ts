@@ -3,23 +3,23 @@
  * Pure functions, used for the SSR first paint (works without JS) and by finder.client.ts,
  * so both always agree on which cards are visible and in which order.
  *
- * URL: /?q=&region=cn|global&tags=a,b&ver=1.21&edition=&auth=&sort=&locale=
- * Defaults are omitted from the URL; region defaults to cn (CN-first v1).
+ * URL: /?q=&tags=a,b&ver=1.21&edition=&auth=online|littleskin&sort=&locale=
+ * Defaults are omitted from the URL. The directory is CN-only (正版 / 外置皮肤站公益服): legacy
+ * `?region=global` and `?auth=offline` links parse to the default list instead of failing.
  * `locale` is reserved: preserved in the URL and matched when present, no UI yet.
  */
 
 import { chipsOf, TAG_CHIPS } from '../lib/play-styles.ts';
 import type { Edition as ServerEdition, Server } from '../lib/model.ts';
+import type { PublicAuthMode } from '../lib/directory-policy.ts';
 import { isNum, toRatio, truthy } from './format.ts';
 
-export type Region = Server['region'];
 export type Edition = '' | ServerEdition;
-export type Auth = '' | 'online' | 'littleskin' | 'offline';
+export type Auth = '' | PublicAuthMode;
 export type SortKey = 'featured' | 'players' | 'peak' | 'uptime' | 'newest';
 
 export interface FilterState {
   q: string;
-  region: Region;
   tags: string[];
   ver: string;
   edition: Edition;
@@ -30,7 +30,6 @@ export interface FilterState {
 
 export const DEFAULT_STATE: FilterState = {
   q: '',
-  region: 'cn',
   tags: [],
   ver: '',
   edition: '',
@@ -38,11 +37,6 @@ export const DEFAULT_STATE: FilterState = {
   sort: 'featured',
   locale: '',
 };
-
-export const REGIONS: { value: Region; label: string }[] = [
-  { value: 'cn', label: '国服' },
-  { value: 'global', label: '国际服' },
-];
 
 export const EDITIONS: { value: Edition; label: string }[] = [
   { value: '', label: '全部' },
@@ -53,9 +47,8 @@ export const EDITIONS: { value: Edition; label: string }[] = [
 
 export const AUTHS: { value: Auth; label: string }[] = [
   { value: '', label: '全部' },
-  { value: 'online', label: '正版' },
-  { value: 'littleskin', label: '外置' },
-  { value: 'offline', label: '离线' },
+  { value: 'online', label: '正版验证' },
+  { value: 'littleskin', label: '外置皮肤站' },
 ];
 
 export const SORTS: { value: SortKey; label: string }[] = [
@@ -80,7 +73,6 @@ export function parseState(params: URLSearchParams): FilterState {
   const locale = (params.get('locale') ?? '').trim();
   return {
     q: (params.get('q') ?? '').slice(0, 80),
-    region: pick(params.get('region'), REGIONS, DEFAULT_STATE.region),
     tags,
     ver: /^(?:1|[2-9]\d)\.\d{1,2}$/.test(ver) ? ver : '',
     edition: pick(params.get('edition'), EDITIONS, ''),
@@ -94,7 +86,6 @@ export function parseState(params: URLSearchParams): FilterState {
 export function stateToQuery(s: FilterState): string {
   const p = new URLSearchParams();
   if (s.q.trim()) p.set('q', s.q.trim());
-  if (s.region !== DEFAULT_STATE.region) p.set('region', s.region);
   if (s.tags.length) p.set('tags', s.tags.join(','));
   if (s.ver) p.set('ver', s.ver);
   if (s.edition) p.set('edition', s.edition);
@@ -107,10 +98,10 @@ export function stateToQuery(s: FilterState): string {
 
 /** True when anything that narrows the list is set (sort alone does not count). */
 export const isFiltered = (s: FilterState) =>
-  Boolean(s.q.trim() || s.region !== DEFAULT_STATE.region || s.tags.length || s.ver || s.edition || s.auth || s.locale);
+  Boolean(s.q.trim() || s.tags.length || s.ver || s.edition || s.auth || s.locale);
 
-/** Badge on the mobile 「筛选」 toggle: panel filters only (search, region, sort and locale live outside it). */
-export const activeFilterCount = (s: FilterState) => s.tags.length + Number(!!s.ver) + Number(!!s.edition) + Number(!!s.auth);
+/** Badge on the mobile 「筛选」 toggle: panel filters only (search, the auth switch, sort and locale live outside it). */
+export const activeFilterCount = (s: FilterState) => s.tags.length + Number(!!s.ver) + Number(!!s.edition);
 
 /* ------------------------------------------------------------------ versions */
 
@@ -191,7 +182,6 @@ export function facetMatcher(s: FilterState): (f: Facet) => boolean {
   const [major, minor] = s.ver.split('.');
   const version = s.ver ? keyOf(major, minor) : null;
   return f => {
-    if (f.region !== s.region) return false;
     if (locale && f.locale && f.locale.toLowerCase() !== locale) return false;
     // Either client can join crossplay; this is deliberately broader than an edition topic.
     if (s.edition && f.edition !== s.edition && f.edition !== 'crossplay') return false;

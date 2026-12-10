@@ -147,7 +147,7 @@ const publicWrites = [
   { name: 'probe', route: publicProbe.POST, path: '/api/probe', limiter: 'probe' as const, max: 2 * 1024, perKey: 10,
     invalid: { address: '127.0.0.1' }, fields: { address: 'not_allowed' } },
   { name: 'submit', route: submit.POST, path: '/api/submit', limiter: 'submit' as const, max: 16 * 1024, perKey: 10,
-    invalid: { name: 'x', address: '127.0.0.1', summary: '有效简介' }, fields: { name: 'too_short', address: 'not_allowed' } },
+    invalid: { name: 'x', address: '127.0.0.1', summary: '有效简介', nonP2wConfirm: true }, fields: { name: 'too_short', address: 'not_allowed' } },
 ];
 
 for (const w of publicWrites) {
@@ -177,7 +177,7 @@ test('投稿：蜜罐返回空 fields；verify 无口令 cookie 在探测前 422
   const hp = await expectError(call(submit.POST, '/api/submit', { body: { hp: 'bot' } }), 400, 'invalid_input');
   assert.deepEqual(hp.fields, {});
   const verify = await expectError(call(submit.POST, '/api/submit', {
-    body: { name: '星光生存', address: 'play.example.com', summary: '纯净生存长期', verify: true },
+    body: { name: '星光生存', address: 'play.example.com', summary: '纯净生存长期', verify: true, nonP2wConfirm: true },
   }), 422, 'verification_failed');
   assert.equal(verify.reason, 'challenge_missing');
 });

@@ -70,7 +70,7 @@ test('探测输入：默认端口、地址内嵌端口、私网字面量与禁�
 const good = {
   name: '  星光  生存 ', address: 'play.example.com', edition: 'java', summary: '纯净生存，长期稳定',
   tags: ['生存', '#纯净', '生存'], website_url: 'https://example.com/a', qq_group: '123456', contact: 'qq 10001',
-  description: '第一行\r\n\r\n\r\n\r\n第二行\u202e', kook_url: 'https://kook.top/abc',
+  description: '第一行\r\n\r\n\r\n\r\n第二行\u202e', kook_url: 'https://kook.top/abc', nonP2wConfirm: true,
 };
 
 test('探测与投稿共用地址框：全角、拆分、端类型默认端口和端口冲突', () => {

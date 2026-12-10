@@ -1,9 +1,12 @@
 import { pathToFileURL } from 'node:url';
 import { DEFAULT_PORTS } from '../src/lib/model.ts';
 import { db } from '../src/lib/db.ts';
+import { CHARITY_WHITELIST, isPublicListing } from '../src/lib/directory-policy.ts';
 
 // 编辑收录，不是服主认领。每行官网/加入指南是地址与玩法的来源；
 // 不保证当前在线，也不从第三方榜单复制人数。动态版本与人数等到实测再写。
+// 目录定位为中文正版公益服：种子只含白名单（CHARITY_WHITELIST）里有可靠编辑来源的条目，全部 cn + 正版 / 外置皮肤站。
+// 白名单其余服务器经服主投稿收录，地址等字段以生产库为准，这里不凭空补写。
 const entries = [
   ['tsl','TSL','zenoxs.cn','cn','https://zenoxs.cn',['纯净生存','养老建筑','生电红石'],'在社区里安家，与邻居一起修路、建造和研究红石。'],
   ['kedama','毛玉线圈物语','play.craft.moe','cn','https://craft.moe/join',['纯净生存','生电红石'],'尽量保留单机原版体验，为建筑与红石创作留出空间。'],
@@ -11,13 +14,13 @@ const entries = [
   ['mua','MUA 高校联合大厅','mc.mualliance.cn','cn','https://docs.mualliance.cn/zh/dev/union/lobby',['高校社区'],'使用高校联盟皮肤站或成员校账号，从大厅前往各校世界。各校准入要求以官方说明为准。','java','littleskin'],
   ['sjmc-hub','交大方块 · 星际枢纽','hub.sjmc.club','cn','https://mc.sjtu.cn/2024/07/14/hub-intro/',['高校社区'],'上海交通大学 Minecraft 社大厅，支持 SJMC 皮肤站或 MUA 外置验证。','java','littleskin'],
   ['sjmc-exhibition','交大方块 · 校园展示服','demo.sjmc.club','cn','https://mc.sjtu.cn/2021/03/17/sjtu-vanilla-server-1-16-5/',['养老建筑'],'从 Java 展示服入口参观方块交大的校园建筑，建造权限需另行申请。'],
-  ['hypixel','Hypixel','mc.hypixel.net','global','https://hypixel.net/play/',['小游戏','空岛'],'从起床战争到 SkyBlock，多种玩法共享同一座大厅。'],
-  ['wynncraft','Wynncraft','play.wynncraft.com','global','https://wynncraft.com/',['RPG'],'沿着职业、任务与地下城探索手工搭建的冒险世界。'],
-  ['complex','Complex Gaming','hub.mc-complex.com','global','https://www.mc-complex.com/',['互通服','整合包','空岛'],'群组公共入口，原版分区支持互通；模组分区另有客户端与加入指南。','crossplay'],
-  ['hive','The Hive','geo.hivebedrock.network','global','https://playhive.com/',['小游戏'],'面向基岩版玩家的小游戏大厅，可从游戏内精选列表加入。','bedrock'],
-  ['cubecraft','CubeCraft Games','play.cubecraft.net','global','https://www.cubecraft.net/',['小游戏','空岛'],'这里收录 Java 版入口，轮换游玩 SkyWars 等小游戏。'],
-  ['earthmc','EarthMC','play.earthmc.net','global','https://earthmc.net/',['养老建筑','生存'],'在仿照地球地形的地图上建立城镇，与邻近玩家进行贸易。'],
 ];
+for (const entry of entries) {
+  const [slug, , , region] = entry, auth = entry[8] ?? 'online';
+  if (!CHARITY_WHITELIST.includes(slug) || !isPublicListing({ status: 'approved', region, auth_mode: auth })) {
+    throw Error(`种子 ${slug} 不符合中文正版公益服收录口径`);
+  }
+}
 
 export function seed() {
   const d = db(), stmt = d.prepare(`INSERT INTO servers

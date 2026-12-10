@@ -41,7 +41,7 @@ const okProbe: Probe = async () => ({ ok: true, reading: reading() });
 let seq = 0;
 async function submit(o: { user?: string; body?: Record<string, unknown>; probe?: Probe } = {}) {
   const n = ++seq;
-  const body = { name: `测试服${n}`, address: `play${n}.example.com`, summary: '纯净生存长期开放', ...o.body };
+  const body = { name: `测试服${n}`, address: `play${n}.example.com`, summary: '纯净生存长期开放', nonP2wConfirm: true, ...o.body };
   const headers: Record<string, string> = { origin: ORIGIN, 'content-type': 'application/json' };
   if (o.user) headers.cookie = `${USER_COOKIE}=${o.user}`;
   const request = new Request(`${ORIGIN}/api/submit`, { method: 'POST', headers, body: JSON.stringify(body) });

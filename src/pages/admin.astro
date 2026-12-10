@@ -14,7 +14,8 @@ import { adminReviews, PAGE_SIZE as REVIEW_PAGE_SIZE, type AdminReviewRow } from
 import { adminEmails, adminPassword, isAdmin } from '../lib/auth.ts';
 import { listForAdmin, type AdminServer } from '../lib/db.ts';
 import { parseStatusFilter, statusCounts, type AdminStatusFilter } from '../lib/actions.ts';
-import { AUTH_MODES, EDITIONS, LOCALES, REGIONS, type Status } from '../lib/model.ts';
+import { EDITIONS, LOCALES, type Status } from '../lib/model.ts';
+import { isPublicListing, PUBLIC_AUTH_MODES, PUBLIC_REGION } from '../lib/directory-policy.ts';
 import { motdVars, normalizeRuns } from '../components/motd.ts';
 import { AUTH_LABEL, EDITION_LABEL, EDITION_SHORT, LOCALE_LABEL, REGION_LABEL, fmtDateTime, fmtInt, pageNumber, relTime, safeHttpUrl } from '../components/format.ts';
 import { HEALTH_LABEL, health } from '../components/status.ts';
@@ -48,6 +49,9 @@ const reportTabs = rcounts ? [...REPORT_STATUSES.map((k) => ({ key: k as ReportF
 const counts = authed ? statusCounts() : null;
 const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : 0;
 const now = Date.now();
+/** 编辑表单只提供公益目录口径的选项；历史 global / offline 行把当前值作为「不再收录」项保留，不改就不会提交。 */
+const regionOptions = (current: string) => [...new Set([PUBLIC_REGION, current])];
+const authOptions = (current: string) => [...new Set<string>([...PUBLIC_AUTH_MODES, current])];
 
 const STATUS_LABEL: Record<Status, string> = { pending: '待审核', approved: '已上架', archived: '已归档', rejected: '已拒绝' };
 const STATUS_BADGE: Record<Status, string> = { pending: 'badge-amber', approved: 'badge-pulse', archived: '', rejected: 'badge-coral' };
@@ -214,6 +218,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
                     <span class={`badge ${STATUS_BADGE[s.status]}`}>{STATUS_LABEL[s.status]}</span>
                     {s.featured ? <span class="badge badge-featured"><Icon name="star" size={12} />精选</span> : null}
                     {s.verified_owner ? <span class="badge badge-verified"><Icon name="check-circle" size={12} />已验证</span> : null}
+                    {s.status === 'approved' && !isPublicListing(s) && <span class="badge badge-coral" data-not-public title="不符合中文正版公益准入（地区或验证方式），公开目录不展示">未公开</span>}
                   </div>
                 </header>
 
@@ -296,7 +301,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
                       title={s.status === 'rejected' || s.status === 'archived' ? '仅待审核或已上架的服务器可探测' : undefined}>
                       <Icon name="pulse" size={14} />探测
                     </button>
-                    {s.status === 'approved' && <a class="btn btn-sm btn-quiet" href={`/server/${s.slug}`} target="_blank" rel="noopener">查看<Icon name="external" size={12} /></a>}
+                    {isPublicListing(s) && <a class="btn btn-sm btn-quiet" href={`/server/${s.slug}`} target="_blank" rel="noopener">查看<Icon name="external" size={12} /></a>}
                   </div>
                 </footer>
 
@@ -318,7 +323,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
                       <div class="field two">
                         <div class="field"><label class="field-label" for={`r-${s.id}`}>地区</label>
                           <select id={`r-${s.id}`} class="select" name="region">
-                            {REGIONS.map((r) => <option value={r} selected={s.region === r}>{REGION_LABEL[r]}</option>)}
+                            {regionOptions(s.region).map((r) => <option value={r} selected={s.region === r}>{REGION_LABEL[r] ?? r}</option>)}
                           </select>
                         </div>
                         <div class="field"><label class="field-label" for={`l-${s.id}`}>语言</label>
@@ -330,7 +335,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
                       <div class="field two">
                         <div class="field"><label class="field-label" for={`m-${s.id}`}>登录</label>
                           <select id={`m-${s.id}`} class="select" name="auth_mode">
-                            {AUTH_MODES.map((m) => <option value={m} selected={s.auth_mode === m}>{AUTH_LABEL[m]}</option>)}
+                            {authOptions(s.auth_mode).map((m) => <option value={m} selected={s.auth_mode === m}>{AUTH_LABEL[m] ?? m}</option>)}
                           </select>
                         </div>
                         <div class="field"><label class="field-label" for={`v-${s.id}`}>支持版本</label><input id={`v-${s.id}`} class="input input-mono" name="version_range" value={s.version_range} maxlength="40" /></div>
@@ -584,7 +589,9 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
       target_changed: '修改地址后不能同时绑定投稿账号，请分两步操作。',
     };
     if (e === 'invalid_input') {
-      const f = Object.entries(r.data.fields ?? {}).map(([k, v]) => readableField(v) ?? `${k}: ${v}`).join('，');
+      const charity: Record<string, string> = { region: '地区只能改为中文区', auth_mode: '验证方式只能改为正版验证或外置皮肤站' };
+      const f = Object.entries(r.data.fields ?? {})
+        .map(([k, v]) => (v === 'not_allowed' && charity[k]) || readableField(v) || `${k}: ${v}`).join('，');
       return `字段校验失败：${f}`;
     }
     return map[e] ?? (r.status === 0 ? '网络错误，请重试。' : `请求失败（${r.status}）。`);

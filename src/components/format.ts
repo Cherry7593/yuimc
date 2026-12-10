@@ -89,17 +89,19 @@ export const EDITION_SHORT: Record<string, string> = { java: 'Java', bedrock: '�
 
 export const AUTH_LABEL: Record<string, string> = {
   online: '正版验证',
-  littleskin: '外置登录',
-  offline: '离线模式',
+  littleskin: '外置皮肤站',
+  /** 历史记录展示用；公益目录不再收录离线服。 */
+  offline: '离线模式（不再收录）',
 };
 export const AUTH_HINT: Record<string, string> = {
   online: '需要正版 Minecraft 账号登录',
-  littleskin: '使用 LittleSkin 等外置皮肤站账号登录',
+  littleskin: '使用 LittleSkin 等公益外置皮肤站账号登录',
   offline: '无需正版账号，进服后通常需注册 / 登录',
 };
 
 export const LOCALE_LABEL = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English', ja: '日本語' } satisfies Record<(typeof LOCALES)[number], string>;
-export const REGION_LABEL: Record<string, string> = { cn: '国服', global: '国际服' };
+/** 公开目录只收中文区；global 仅用于后台展示历史记录。 */
+export const REGION_LABEL: Record<string, string> = { cn: '中文区', global: '国际服（不再收录）' };
 /** 评分 1–5 的文字说明（下标即星数），评价表单 SSR 与 community.client.ts 共用。 */
 export const RATING_TEXT = ['', '很差', '较差', '一般', '不错', '很棒'];
 

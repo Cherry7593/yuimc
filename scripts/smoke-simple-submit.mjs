@@ -52,6 +52,18 @@ export async function fillSimpleSubmission(page, ip) {
   assert.ok(await tag.isChecked());
   await form.getByRole('textbox', { name: '自定义标签' }).fill('红石剧场，红石剧场'); // 重复标签只保留一次，最终检查公开 API
 
+  // 公益收录硬门槛：只有中文区、正版 / 外置皮肤站；不勾「不卖数值」确认就不能提交。
+  assert.equal(await form.locator('[name=region]').count(), 0, '不再提供地区（国际服）选项');
+  assert.deepEqual(await form.locator('input[name=auth_mode]').evaluateAll(els => els.map(el => el.value)), ['online', 'littleskin'], '验证方式只有正版与外置皮肤站');
+  await form.locator('[data-charity-redline]').filter({ hasText: '公益收录红线：仅收录正版或外置皮肤站服务器，严禁卖数值' }).waitFor();
+  const confirm = form.getByRole('checkbox', { name: '我确认本服务器不卖数值，氪金不会拉开与其他玩家的游戏体验差距' });
+  assert.equal(await confirm.isChecked(), false, '确认框默认不勾选');
+  await form.locator('[type=submit]').click();
+  await form.locator('[data-error-for=nonP2wConfirm]').filter({ hasText: '请先确认本服务器遵守不卖数值的公益红线。' }).waitFor();
+  assert.equal(await page.locator('[data-receipt]').isHidden(), true, '未确认不得提交');
+  await confirm.check();
+  await form.locator('[data-error-for=nonP2wConfirm]').waitFor({ state: 'hidden' });
+
   // KOOK 使用合法 URL 但错误域名，不能仅靠浏览器 type=url 的语法检查。
   for (const [field, invalid] of [['kook_url', 'https://example.invalid/not-kook'], ['website_url', 'ftp://example.org']]) {
     const input = form.locator(`[name=${field}]`);
@@ -79,7 +91,7 @@ export async function submissionBinding({ srv, owner, ownerUser, admin, adminUse
 
   for (const [mode, port] of [['bound', 25565], ['unbound', 25566], ['guest', 25567]]) {
     const submitter = mode === 'guest' ? guest : owner;
-    const data = { address: `93.184.216.34:${port}`, edition: 'java', name: `E2E ${mode}`, summary: '审核绑定权限测试', contact: privateContact };
+    const data = { address: `93.184.216.34:${port}`, edition: 'java', name: `E2E ${mode}`, summary: '审核绑定权限测试', contact: privateContact, nonP2wConfirm: true };
     let r;
     if (mode === 'bound') {
       await owner.goto(srv.base + '/submit');
@@ -92,6 +104,7 @@ export async function submissionBinding({ srv, owner, ownerUser, admin, adminUse
         await reveal(input);
         await input.fill(data[field]);
       }
+      await owner.locator('#submit-form [name=nonP2wConfirm]').check();
       [r] = await Promise.all([owner.waitForResponse(res => new URL(res.url()).pathname === '/api/submit' && res.request().method() === 'POST'),
         owner.locator('#submit-form [type=submit]').click()]);
     } else {

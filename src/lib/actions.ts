@@ -2,6 +2,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { hiddenAddressErrors, slugRevealsAddress } from './address-privacy.ts';
 import { db, serverById } from './db.ts';
+import { isPublicListing } from './directory-policy.ts';
 import type { Edition, Server, Status } from './model.ts';
 import { matchingTopics } from './topics.ts';
 import type { SessionIdentity } from './user-auth.ts';
@@ -171,9 +172,9 @@ export function applyServerPatch(d: DatabaseSync, id: number, patch: AdminPatch,
     sets.push(`${col}=?`);
     values.push(col === 'tags' ? JSON.stringify(v) : (v as string | number));
   }
-  const cur = d.prepare(`SELECT slug,address,port,edition,status,tags,hide_address,qq_group,kook_url,website_url,
+  const cur = d.prepare(`SELECT slug,address,port,edition,status,region,auth_mode,tags,hide_address,qq_group,kook_url,website_url,
     submitted_by_user_id,owner_user_id FROM servers WHERE id=?`).get(id) as
-    | { slug: string; address: string; port: number; edition: Edition; status: Status; tags: string; hide_address: number;
+    | { slug: string; address: string; port: number; edition: Edition; status: Status; region: string; auth_mode: string; tags: string; hide_address: number;
         qq_group: string | null; kook_url: string | null; website_url: string | null;
         submitted_by_user_id: number | null; owner_user_id: number | null }
     | undefined;
@@ -217,13 +218,16 @@ export function applyServerPatch(d: DatabaseSync, id: number, patch: AdminPatch,
     d.prepare('DELETE FROM server_samples WHERE server_id=?').run(id);
     d.prepare('DELETE FROM probe_leases WHERE server_id=?').run(id);
   }
-  if (cur.status === 'approved' && (next.status !== cur.status || patch.tags || next.edition !== cur.edition)) {
+  // 公开成员资格按中文正版公益准入判定（approved + cn + 正版 / 外置）。
+  const wasPublic = isPublicListing(cur);
+  const staysPublic = isPublicListing({ status: next.status, region: patch.region ?? cur.region, auth_mode: patch.auth_mode ?? cur.auth_mode });
+  if (wasPublic && (!staysPublic || patch.tags || next.edition !== cur.edition)) {
     // Once a member leaves, its updated_at is no longer part of that public list's MAX.
     const before = { edition: cur.edition, tags: JSON.parse(cur.tags) as string[] };
     const after = { edition: next.edition, tags: patch.tags ?? before.tags };
-    const retained = new Set(next.status === 'approved' ? matchingTopics(after) : []);
+    const retained = new Set(staysPublic ? matchingTopics(after) : []);
     const removed = matchingTopics(before).filter(t => !retained.has(t)).map(t => t.path);
-    if (next.status !== 'approved') removed.push('/');
+    if (!staysPublic) removed.push('/');
     const stamp = d.prepare(`INSERT INTO directory_removals VALUES (?, ?) ON CONFLICT(path)
       DO UPDATE SET changed_at = MAX(changed_at, excluded.changed_at)`);
     for (const path of removed) stamp.run(path, now);

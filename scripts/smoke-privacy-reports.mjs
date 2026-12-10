@@ -75,10 +75,13 @@ export async function privacyReportsSmoke({ tmp, startServer, stopServer, localC
     await card.locator('[data-server-link]').click();
     await copyGroup(guest.locator('[data-server-detail]'));
 
-    const detail = '请核实公开入口信息';
+    const detail = '疑似出售影响平衡的付费装备，请核实';
     const report = guest.locator('[data-server-report]');
     await report.locator('summary').click();
-    await report.locator('[name=reason]').selectOption('contact');
+    await report.locator('[data-report-hint]').filter({ hasText: '发现卖数值、离线服或信息失效？欢迎随时反馈。' }).waitFor();
+    const reasons = await report.locator('[name=reason] option:not([disabled])').evaluateAll(els => els.map(el => [el.value, el.textContent.trim()]));
+    assert.deepEqual(reasons[0], ['p2w', '涉嫌卖数值 / 非公益服'], '「涉嫌卖数值 / 非公益服」排在首位');
+    await report.locator('[name=reason]').selectOption('p2w');
     await report.locator('[name=detail]').fill(detail);
     await report.locator('[data-report-submit]').click();
     await report.locator('[data-report-done]').waitFor();
@@ -87,6 +90,7 @@ export async function privacyReportsSmoke({ tmp, startServer, stopServer, localC
     assert.match(await admin.locator('[data-admin-reports-open]').innerText(), /^1\b/);
     await admin.click('[data-admin-reports-tab]');
     const row = admin.locator('[data-report-id]').filter({ hasText: detail });
+    assert.equal((await row.locator('[data-report-reason=p2w]').innerText()).trim(), '涉嫌卖数值 / 非公益服', '后台显示举报标签');
     await row.locator('[data-act=report-status][data-value=resolved]').click();
     await row.waitFor({ state: 'detached' });
     await admin.locator('[data-admin-report-filter]').getByRole('link', { name: /已处理/ }).click();

@@ -108,7 +108,7 @@ test('默认种子幂等且无假点；演示库必须全新、与真实库隔�
   for (let i=0;i<2;i++) assert.equal(run(['scripts/seed.mjs'],path).status,0);
   const read = ['--input-type=module','-e',`import {db,listServers} from './src/lib/db.ts'; console.log(JSON.stringify([listServers()[0].slug,listServers().length,db().prepare('SELECT COUNT(*) AS n FROM server_samples').get().n]))`];
   const [first,count,n]=JSON.parse(run(read,path).stdout);
-  assert.equal(first,'tsl');assert.ok(count>=10);assert.equal(n,0);
+  assert.equal(first,'tsl');assert.equal(count,6,'种子只含有可靠来源的白名单公益服');assert.equal(n,0);
   const seedDb = new DatabaseSync(path, { readOnly:true });
   try {
     assert.deepEqual(seedDb.prepare('SELECT slug FROM servers WHERE featured=1').all().map(r => r.slug), ['tsl']);

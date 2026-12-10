@@ -3,6 +3,7 @@ import Base from '../../layouts/Base.astro';
 import { site } from '../../config/site.ts';
 import { getServer } from '../../lib/db.ts';
 import type { Server } from '../../lib/model.ts';
+import { isPublicListing } from '../../lib/directory-policy.ts';
 import EmptyMascot from '../../components/EmptyMascot.astro';
 import Icon from '../../components/Icon.astro';
 import ServerDetail from '../../components/ServerDetail.astro';
@@ -16,7 +17,8 @@ import { isNum, isoTime, joinAddress, safeHttpUrl, toRatio, truthy } from '../..
 const slug = Astro.params.slug ?? '';
 const now = Date.now();
 const found = slug ? getServer(slug, now) : undefined;
-const server: Server | null = found && found.status === 'approved' ? found : null;
+// 非 approved 或不符合中文正版公益准入（历史 global / offline 行）一律按未上架处理：404、不出现在目录。
+const server: Server | null = found && isPublicListing(found) ? found : null;
 if (!server) Astro.response.status = 404;
 
 const base = site.url.replace(/\/+$/, '');

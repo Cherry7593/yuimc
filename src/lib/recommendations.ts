@@ -2,6 +2,7 @@ import { chipsOf } from './play-styles.ts';
 import { isNum } from '../components/format.ts';
 import { LIVE_READING_SQL, liveSince } from './live-directory.ts';
 import { db } from './db.ts';
+import { PUBLIC_LISTING_SQL } from './directory-policy.ts';
 import type { Server } from './model.ts';
 import { redactAddress } from './address-privacy.ts';
 
@@ -13,7 +14,7 @@ export type RelatedServer = Listing & Pick<Server, 'last_icon_data_url'> & { sha
 export function relatedServers(server: Pick<Server, 'slug' | 'tags' | 'edition'>, now: number) {
   const d = db(), myTags = new Set(server.tags), myChips = new Set(chipsOf(server.tags, server.edition));
   const candidates = d.prepare(`SELECT id,slug,name,edition,tags,last_online,last_players_online,last_players_max,
-    last_checked_at,last_latency_ms,address,hide_address FROM servers WHERE status='approved' AND slug<>$slug AND ${LIVE_READING_SQL} ORDER BY id`)
+    last_checked_at,last_latency_ms,address,hide_address FROM servers WHERE ${PUBLIC_LISTING_SQL} AND slug<>$slug AND ${LIVE_READING_SQL} ORDER BY id`)
     .all({slug:server.slug, liveSince:liveSince(now)}) as unknown as (Listing & { tags: string; address: string; hide_address: number })[];
   // The address is read only to mask a hidden server's name and drop its address-revealing raw tags; it never leaves this function.
   const ranked = candidates.map(({ tags: json, address, hide_address, ...row }) => {

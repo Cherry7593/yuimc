@@ -3,6 +3,7 @@
 import type { APIContext } from 'astro';
 import type { DatabaseSync } from 'node:sqlite';
 import { db } from './db.ts';
+import { publicListingSql, PUBLIC_LISTING_SQL } from './directory-policy.ts';
 import { redactAddress } from './address-privacy.ts';
 import { isSameOrigin, json, jsonError, RateLimiter, rateLimited, readJsonBody } from './security.ts';
 import { sameSession, type SessionIdentity as CommunityUser } from './user-auth.ts';
@@ -42,7 +43,7 @@ export function communityView(serverId: number, userId: number | null, page = 1)
   const empty: CommunityView = { likes: 0, liked: false, count: 0, average: null, reviews: [], mine: null, canReply: false };
   const d = db();
   const server = validId(serverId)
-    ? d.prepare("SELECT address, hide_address FROM servers WHERE id=? AND status='approved'").get(serverId) : undefined;
+    ? d.prepare(`SELECT address, hide_address FROM servers WHERE id=? AND ${PUBLIC_LISTING_SQL}`).get(serverId) : undefined;
   if (!server) return empty;
   const mask = (text: string) => server.hide_address === 1 ? redactAddress(text, String(server.address)) : text;
   const u = validId(userId) ? userId : null;
@@ -51,7 +52,7 @@ export function communityView(serverId: number, userId: number | null, page = 1)
       EXISTS(SELECT 1 FROM server_likes WHERE server_id=$s AND user_id=$u) AS liked,
       (SELECT COUNT(*) FROM server_reviews WHERE server_id=$s AND status='visible') AS count,
       (SELECT AVG(rating) FROM server_reviews WHERE server_id=$s AND status='visible') AS avg,
-      EXISTS(SELECT 1 FROM servers WHERE id=$s AND status='approved' AND verified_owner=1 AND owner_user_id=$u) AS can_reply`)
+      EXISTS(SELECT 1 FROM servers WHERE id=$s AND ${PUBLIC_LISTING_SQL} AND verified_owner=1 AND owner_user_id=$u) AS can_reply`)
     .get({ s: serverId, u }) as { likes: number; liked: number; count: number; avg: number | null; can_reply: number };
   const reviews = d.prepare(`SELECT r.id, u.nickname, r.rating, r.content, r.owner_reply, r.created_at,
       (SELECT COUNT(*) FROM review_helpful h WHERE h.review_id=r.id) AS helpful,
@@ -97,11 +98,11 @@ function tx(user: CommunityUser, fn: (d: DatabaseSync) => Outcome): Outcome {
   } catch (e) { if (d.isTransaction) d.exec('ROLLBACK'); throw e; }
 }
 const approvedId = (d: DatabaseSync, slug: string) =>
-  d.prepare("SELECT id FROM servers WHERE slug=? AND status='approved'").get(slug)?.id as number | undefined;
+  d.prepare(`SELECT id FROM servers WHERE slug=? AND ${PUBLIC_LISTING_SQL}`).get(slug)?.id as number | undefined;
 /** 只认已上架服务器下、当前可见、且确实属于该 slug 的评价；隐藏评价对外等同不存在。 */
 const visibleReview = (d: DatabaseSync, slug: string, reviewId: number) => d.prepare(`SELECT r.id, s.verified_owner, s.owner_user_id
   FROM server_reviews r JOIN servers s ON s.id=r.server_id
-  WHERE r.id=? AND s.slug=? AND s.status='approved' AND r.status='visible'`).get(reviewId, slug) as
+  WHERE r.id=? AND s.slug=? AND ${publicListingSql('s')} AND r.status='visible'`).get(reviewId, slug) as
   { id: number; verified_owner: number; owner_user_id: number | null } | undefined;
 
 function setLike(user: CommunityUser, slug: string, active: boolean, now = Date.now()): Outcome {

@@ -1,7 +1,7 @@
 {
   "name": "minepulse", "version": "1.0.0", "private": true, "type": "module",
   "author": "Chryui <193886991+Cherry7593@users.noreply.github.com>", "license": "MIT",
-  "description": "方块脉搏：Minecraft 国服收录与真实在线监测",
+  "description": "方块脉搏：中文正版公益 Minecraft 服务器目录与真实在线监测",
   "engines": { "node": ">=24.13.1 <25" },
   "scripts": {
     "dev": "node --env-file-if-exists=.env node_modules/astro/bin/astro.mjs dev",

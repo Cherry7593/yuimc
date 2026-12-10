@@ -187,7 +187,7 @@ test('hiddenAddressErrors：非法旧 QQ、非 HTTP 链接、非 KOOK 域名的 
   assert.deepEqual(e({ kook_url: 'https://www.kookapp.cn/app/invite/abc' }), {}, 'KOOK 子域');
   assert.deepEqual(e({ qq_group: ' 123456 ' }), {});
   // 投稿路径：格式错误码优先，入口不足照报。
-  const v = validateSubmission({ name: '隐藏服', address: HOST, summary: '一个测试服务器', hide_address: true, kook_url: 'https://evil.example.com/' });
+  const v = validateSubmission({ name: '隐藏服', address: HOST, summary: '一个测试服务器', hide_address: true, kook_url: 'https://evil.example.com/', nonP2wConfirm: true });
   assert.ok(!v.ok); assert.deepEqual(v.errors, { kook_url: 'invalid', hide_address: HIDE_ADDRESS_NEED_CONTACT });
 });
 
@@ -259,7 +259,7 @@ test('迁移：新库默认 0 且只接受 0/1；旧库补列后既有行默认�
 // ---------------------------------------------------------------- 校验与写入
 
 test('投稿与管理员编辑：hide_address 只接受布尔（管理员另可 0/1），缺省为公开', () => {
-  const base = { name: '隐藏服', address: HOST, summary: '一个测试服务器', qq_group: '123456' };
+  const base = { name: '隐藏服', address: HOST, summary: '一个测试服务器', qq_group: '123456', nonP2wConfirm: true };
   const ok = validateSubmission({ ...base, hide_address: true });
   assert.ok(ok.ok); assert.equal(ok.ok && ok.value.hide_address, 1);
   const dflt = validateSubmission(base);
@@ -276,7 +276,7 @@ test('投稿与管理员编辑：hide_address 只接受布尔（管理员另可 
 });
 
 test('投稿：隐藏地址却没有可公开入口 → 校验失败；POST /api/submit 在探测前 400 并返回统一文案', async () => {
-  const base = { name: '隐藏服', address: HOST, summary: '一个测试服务器', hide_address: true };
+  const base = { name: '隐藏服', address: HOST, summary: '一个测试服务器', hide_address: true, nonP2wConfirm: true };
   const none = validateSubmission(base);
   assert.ok(!none.ok); assert.deepEqual(none.errors, { hide_address: HIDE_ADDRESS_NEED_CONTACT });
   const leaky = validateSubmission({ ...base, website_url: `https://${HOST}/`, kook_url: `https://kook.top/${HOST}` });
@@ -301,7 +301,7 @@ test('投稿：隐藏地址却没有可公开入口 → 校验失败；POST /api
 
 test('createSubmission：隐藏投稿入库为 1，且 slug 不由地址生成', () => {
   const fields = (name: string, address: string, hide: 0 | 1) => {
-    const v = validateSubmission({ name, address, summary: '一个测试服务器', hide_address: hide === 1, qq_group: '123456' });
+    const v = validateSubmission({ name, address, summary: '一个测试服务器', hide_address: hide === 1, qq_group: '123456', nonP2wConfirm: true });
     assert.ok(v.ok); return v.value;
   };
   const hidden = createSubmission(fields('隐藏服', HOST, 1), { ipHash: 'h', verified: false });

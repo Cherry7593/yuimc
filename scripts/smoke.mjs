@@ -210,6 +210,8 @@ async function submissionAndModeration(tmp) {
     eq(j.total, 0, '空库 total'); eq(j.servers.length, 0, '空库 servers');
     eq((await get(A, '/')).status, 200, '首页');
     eq((await get(A, '/api/servers?region=nope')).status, 400, '非法 region');
+    for (const legacy of ['?region=global', '?region=global&auth=offline'])
+      eq((await get(A, '/api/servers' + legacy)).status, 200, `旧外链 ${legacy} 平滑回退`);
     eq((await get(A, '/server/not-exist')).status, 404, '未知详情');
   });
 
@@ -260,11 +262,26 @@ async function submissionAndModeration(tmp) {
     await shot(pageA, 'a2-submit-receipt');
     wA.expectClean('投稿页');
   });
+  const dupBody = {
+    address: `${PROBE_IP}:25566`, edition: 'java', name: 'TSL dup', summary: '重复投稿应被拒绝', region: 'cn', auth_mode: 'online',
+    locale: 'zh-CN', tags: [], version_range: '', contact: '', description: '', website_url: '', qq_group: '', kook_url: '', verify: false, hp: '',
+    nonP2wConfirm: true,
+  };
+  await step('公益收录硬门槛：离线服 / 国际服 / 未确认不卖数值 → 400 定稿提示', async () => {
+    for (const [patch, field, message] of [
+      [{ auth_mode: 'offline' }, 'auth_mode', '本目录仅收录正版验证或外置皮肤站公益服务器，暂不收录离线服。'],
+      [{ region: 'global' }, 'region', '目前仅收录中文正版与外置皮肤站公益服务器。'],
+      [{ nonP2wConfirm: false }, 'nonP2wConfirm', '请先确认本服务器遵守不卖数值的公益红线。'],
+    ]) {
+      const r = await post(A, '/api/submit', { ...dupBody, address: `${PROBE_IP}:25590`, ...patch });
+      const j = await r.json();
+      eq(r.status, 400, `${field} 状态`); eq(j.error, 'invalid_input', `${field} 错误码`);
+      assert(j.fields?.[field], `${field} 字段错误：${JSON.stringify(j)}`);
+      eq(j.message, message, `${field} 提示`);
+    }
+  });
   await step('重复投稿被拒（409）', async () => {
-    const r = await post(A, '/api/submit', {
-      address: `${PROBE_IP}:25566`, edition: 'java', name: 'TSL dup', summary: '重复投稿应被拒绝', region: 'cn', auth_mode: 'online',
-      locale: 'zh-CN', tags: [], version_range: '', contact: '', description: '', website_url: '', qq_group: '', kook_url: '', verify: false, hp: '',
-    });
+    const r = await post(A, '/api/submit', dupBody);
     eq(r.status, 409, '重复投稿');
   });
   await step('待审：公开页/API/站点地图均不可见', async () => {
@@ -432,10 +449,18 @@ async function seededDirectory(tmp) {
   const dbB = join(tmp, 'b', 'minepulse.db');
   await run(process.execPath, ['scripts/seed.mjs'], { cwd: ROOT, env: cleanEnv({ NODE_ENV: 'test', DB_PATH: dbB }) });
   // seed 默认在同一事务生成时间。仅在启动服务前错开临时库日期，让“今天”或全站最大值不能蒙混过关。
+  // 历史库里残留的非公益服（国际服、离线服、已下架）：即使在线也绝不能出现在任何公开面。
+  const legacy = [['legacy-global', 'global', 'online', 'approved', ['小游戏', '空岛']], ['legacy-offline', 'cn', 'offline', 'approved', ['纯净生存']],
+    ['legacy-rejected', 'cn', 'online', 'rejected', ['纯净生存', 'RPG']]];
+  const legacySlugs = legacy.map(([slug]) => slug);
   const fixture = new DatabaseSync(dbB);
   try {
+    const add = fixture.prepare(`INSERT INTO servers(slug,name,address,region,auth_mode,status,tags,summary,edition)
+      VALUES (?,?,?,?,?,?,?,?,'java')`);
+    legacy.forEach(([slug, region, auth, status, tags], i) => add.run(slug, `旧服 ${slug}`, `legacy${i}.example.org`, region, auth, status, JSON.stringify(tags), '历史收录'));
     fixture.prepare('UPDATE servers SET updated_at = ? + id * 86400000').run(Date.UTC(2024, 0, 1, 12, 34, 56, 789));
   } finally { fixture.close(); }
+  const noLegacy = (text, where) => { for (const s of legacySlugs) assert(!text.includes(s), `${where} 泄露历史非公益服 ${s}`); };
   const B = await startServer({ db: dbB }); // 不设口令：验证后台禁用
   const seo = await localContext(B, { javaScriptEnabled: false, reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
   const page = await seo.newPage();
@@ -443,10 +468,10 @@ async function seededDirectory(tmp) {
   const canonical = async (path) => eq(await page.locator('link[rel="canonical"]').getAttribute('href'), B.base + path, `${path} canonical`);
   const topics = ['/tag/survival', '/tag/redstone', '/tag/rpg', '/tag/crossplay', '/tag/modpack', '/tag/skyblock', '/tag/minigames', '/tag/building', '/edition/java', '/edition/bedrock', '/edition/crossplay'];
   const topicDates = new Map();
-  const slugs = ['tsl', 'kedama', 'nyaacat', 'mua', 'sjmc-hub', 'sjmc-exhibition', 'hypixel', 'wynncraft', 'complex', 'hive', 'cubecraft', 'earthmc'];
+  const slugs = ['tsl', 'kedama', 'nyaacat', 'mua', 'sjmc-hub', 'sjmc-exhibition'];
 
   await step('SSR 状态徽章：默认 200、缺失 404，均返回 SVG', async () => {
-    for (const [slug, status] of [['tsl', 200], ['not-exist', 404]]) {
+    for (const [slug, status] of [['tsl', 200], ['not-exist', 404], ...legacySlugs.map(s => [s, 404])]) {
       const path = `/badge/${slug}.svg`;
       const r = await get(B, path);
       eq(r.status, status, path);
@@ -460,7 +485,7 @@ async function seededDirectory(tmp) {
   });
 
   await step('刚 seed 未探测：默认目录为空，显式包含离线才列出收录', async () => {
-    for (const [query, total] of [['', 0], ['&include_offline=1', 12]]) {
+    for (const [query, total] of [['', 0], ['&include_offline=1', 6]]) {
       const j = await getJson(B, '/api/servers?region=all' + query);
       eq(j.total, total, '未探测 total'); eq(j.servers.length, total, '未探测条目');
     }
@@ -471,13 +496,14 @@ async function seededDirectory(tmp) {
     eq((await page.goto(B.base + '/server/kedama')).status(), 200, '过期详情');
     eq(await page.locator('[data-server-detail]').getAttribute('data-health'), 'stale', '保留过期读数');
   });
-  await sample(dbB, slugs.filter(s => s !== 'tsl'));
+  await sample(dbB, [...slugs.filter(s => s !== 'tsl'), ...legacySlugs]);
   const tslReading = { version: '1.17', playersOnline: 17, latencyMs: 180 };
   await sample(dbB, ['tsl'], tslReading);
   const snapshot = new DatabaseSync(dbB, { readOnly: true });
   let approved;
   try {
-    approved = snapshot.prepare("SELECT slug,name,updated_at,featured,last_players_online FROM servers WHERE status='approved'").all()
+    approved = snapshot.prepare(`SELECT slug,name,updated_at,featured,last_players_online FROM servers
+      WHERE status='approved' AND region='cn' AND auth_mode IN ('online','littleskin')`).all()
       .sort((a, b) => b.featured - a.featured || b.last_players_online - a.last_players_online || a.name.localeCompare(b.name, 'zh-CN'));
   } finally { snapshot.close(); }
 
@@ -494,23 +520,32 @@ async function seededDirectory(tmp) {
       assert(!/name="robots" content="noindex/.test(h), `${p} 不应 noindex`);
     }
   });
-  await step('旧地区链接回落到国服；首页搜索模板不指定地区', async () => {
-    await page.goto(B.base + '/?region=all');
-    eq(await page.locator('input[name="region"]:checked').inputValue(), 'cn', '旧链接默认国服');
-    const cards = await visibleCards(page).evaluateAll(els => els.map(el => JSON.parse(el.dataset.facet).region));
-    assert(cards.length === 6 && cards.every(region => region === 'cn'), 'SSR 只显示国服');
+  await step('旧 ?region=global / ?auth=offline 外链回落到默认中文正版公益列表；首页搜索模板不指定地区', async () => {
+    for (const query of ['?region=all', '?region=global', '?auth=offline', '?region=global&auth=offline']) {
+      eq((await page.goto(B.base + '/' + query)).status(), 200, query);
+      eq(await page.locator('input[name="region"]').count(), 0, '不再有地区切换');
+      eq(await page.locator('input[name="auth"][value="offline"]').count(), 0, '不再有离线筛选');
+      eq(await page.locator('input[name="auth"]:checked').inputValue(), '', `${query} 验证方式回到全部`);
+      const cards = await visibleCards(page).evaluateAll(els => els.map(el => [el.dataset.slug, JSON.parse(el.dataset.facet).auth]));
+      sameList(cards.map(([s]) => s).sort(), [...slugs].sort(), `${query} 只显示中文正版公益服`);
+      assert(cards.every(([, auth]) => auth === 'online' || auth === 'littleskin'), '只含正版 / 外置皮肤站');
+      noLegacy(await page.content(), `首页${query}`);
+    }
+    sameList(await page.locator('input[name="auth"]').evaluateAll(els => els.map(el => el.value)), ['', 'online', 'littleskin'], '验证方式选项');
+    eq((await page.locator('h1').innerText()).trim(), '中文正版公益 Minecraft 服务器目录', '首页主标题');
+    eq(await page.locator('[data-pledges] li').count(), 3, '三条收录承诺');
     const webSite = await page.locator('script[type="application/ld+json"]').evaluateAll(els => els.map(el => JSON.parse(el.textContent)).find(x => x['@type'] === 'WebSite'));
     eq(webSite.potentialAction.target.urlTemplate, B.base + '/?q={search_term_string}', '搜索模板');
     sameList(approved.filter(s => s.featured).map(s => s.slug), ['tsl'], '种子精选');
   });
   await step('首页筛选：仅非默认状态 noindex, follow，统一 canonical /', async () => {
-    for (const query of ['', '?region=cn&sort=featured', '?q=TSL', '?tag=RPG', '?tags=RPG', '?sort=players']) {
+    for (const query of ['', '?region=cn&sort=featured', '?region=global', '?auth=offline', '?q=TSL', '?tag=RPG', '?tags=RPG', '?sort=players', '?auth=littleskin']) {
       const response = await page.goto(B.base + '/' + query);
       eq(response.status(), 200, `首页 ${query}`);
       await canonical('/');
       const robots = await page.locator('meta[name="robots"]').evaluateAll(els => els.map(el => el.content));
       const header = response.headers()['x-robots-tag'] ?? '';
-      if (!query || query.startsWith('?region=cn')) {
+      if (!query || query.startsWith('?region=') || query === '?auth=offline') {
         assert(!/\b(noindex|none)\b/i.test([...robots, header].join(',')), `默认首页不可索引：${query}`);
       } else {
         sameList(robots, ['noindex, follow'], `${query} robots`);
@@ -518,7 +553,11 @@ async function seededDirectory(tmp) {
       }
     }
   });
-  await step('全部 12 个详情页 200，含 JSON-LD / canonical / keywords，无双句号', async () => {
+  await step('全部 6 个详情页 200，含 JSON-LD / canonical / keywords，无双句号；历史非公益服详情 404', async () => {
+    for (const s of legacySlugs) {
+      eq((await get(B, `/server/${s}`)).status, 404, `/server/${s}`);
+      eq((await get(B, `/icon/${s}`)).status, 404, `/icon/${s}`);
+    }
     for (const s of slugs) {
       const response = await page.goto(`${B.base}/server/${s}`);
       eq(response.status(), 200, `/server/${s}`);
@@ -542,10 +581,12 @@ async function seededDirectory(tmp) {
       await canonical(path);
       const cards = await page.locator('[data-topic] [data-server-card]').evaluateAll(els => els.map(el => el.dataset.slug));
       const members = approved.filter(row => cards.includes(row.slug));
-      assert(members.length, `${path} 种子分类不应为空`);
+      noLegacy(await page.content(), path);
       sameList(cards, members.map(s => s.slug), '卡片应按精选、在线人数、名称排序');
-      if (path === '/tag/skyblock') sameList(cards, ['complex', 'cubecraft', 'hypixel'], '空岛成员');
-      topicDates.set(path, Math.max(...members.map(s => s.updated_at)));
+      if (path === '/tag/survival') sameList(cards, ['tsl', 'kedama', 'nyaacat'], '纯净生存成员（不含历史离线服）');
+      if (path === '/tag/skyblock') sameList(cards, [], '空岛只剩历史国际服，不展示');
+      if (!members.length) assert(await page.locator('[data-topic-empty]').isVisible(), `${path} 空分类提示`);
+      if (members.length) topicDates.set(path, Math.max(...members.map(s => s.updated_at)));
       const ld = await page.locator('script[type="application/ld+json"]').evaluateAll(els => els.map(el => JSON.parse(el.textContent)));
       const crumbs = ld.find(x => x['@type'] === 'BreadcrumbList')?.itemListElement;
       sameList(crumbs?.map(x => [x['@type'], x.position, x.item]), [['ListItem', 1, B.base + '/'], ['ListItem', 2, B.base + path]], '面包屑层级与地址');
@@ -565,11 +606,19 @@ async function seededDirectory(tmp) {
       }
     });
   }
-  await step('/api/servers 12 条且无敏感字段；sitemap / robots', async () => {
+  await step('/api/servers 6 条且无敏感字段、不含历史非公益服；sitemap / robots', async () => {
     const j = await getJson(B, '/api/servers?region=all&limit=100');
-    eq(j.total, 12, 'total'); eq(j.servers.length, 12, 'servers');
+    eq(j.total, 6, 'total'); eq(j.servers.length, 6, 'servers');
     assert(!JSON.stringify(j).match(/ip_hash|contact|review_note/), 'API 不应暴露内部字段');
-    eq((await getJson(B, '/api/servers')).total, 6, '默认 region=cn');
+    eq((await getJson(B, '/api/servers')).total, 6, '默认列表');
+    for (const query of ['', '?region=global', '?region=all&include_offline=1', '?region=global&auth=offline&include_offline=1']) {
+      const r = await get(B, '/api/servers' + query);
+      eq(r.status, 200, `/api/servers${query}`);
+      const body = await r.json();
+      eq(body.total, 6, `/api/servers${query} total`);
+      assert(body.servers.every(s => s.region === 'cn' && ['online', 'littleskin'].includes(s.auth_mode)), `${query} 只含中文正版公益服`);
+      noLegacy(JSON.stringify(body), `/api/servers${query}`);
+    }
     const sitemap = await get(B, '/sitemap.xml');
     eq(sitemap.status, 200, 'sitemap');
     const urls = await page.evaluate(xml => {
@@ -577,6 +626,7 @@ async function seededDirectory(tmp) {
       if (doc.querySelector('parsererror')) throw new Error('sitemap XML 无效');
       return [...doc.querySelectorAll('urlset > url')].map(el => [el.querySelector('loc')?.textContent, el.querySelector('lastmod')?.textContent]);
     }, await sitemap.text());
+    noLegacy(urls.flat().join(' '), 'sitemap');
     const expected = new Map([['/', Math.max(...approved.map(s => s.updated_at))], ['/submit', null],
       ...topics.map(path => [path, topicDates.get(path)]), ...approved.map(s => [`/server/${s.slug}`, s.updated_at])]);
     sameList(urls.map(([loc]) => loc).sort(), [...expected.keys()].map(path => B.base + path).sort(), 'sitemap 全量地址（含重复检查）');
@@ -584,6 +634,8 @@ async function seededDirectory(tmp) {
       const path = new URL(loc).pathname;
       if (path === '/submit') continue;
       const ms = expected.get(path);
+      // 空专题没有成员日期，用目录文案发布日（sitemap.xml.ts 的 emptyDirectoryDate）。
+      if (ms === undefined && topics.includes(path)) { eq(lastmod, '2026-12-01', `${path} 空专题 lastmod`); continue; }
       assert(Number.isFinite(ms), `${path} 缺少期望日期`);
       eq(lastmod, new Date(ms).toISOString().slice(0, 10), `${path} lastmod`);
     }
@@ -604,15 +656,15 @@ async function seededDirectory(tmp) {
         eq(list?.numberOfItems, cards.length, `${path} ItemList 数量`);
         sameList(list.itemListElement.map(x => x.url), cards.map(s => `${B.base}/server/${s}`), `${path} ItemList 成员`);
         if (path === '/') {
-          eq(cards.length, live ? 12 : 11, '全部 SSR 卡片（包括非默认地区）');
+          eq(cards.length, live ? 6 : 5, '全部 SSR 卡片（不含历史非公益服）');
           eq(Number(await page.locator('[data-overview-total]').textContent()), cards.length, '首页在线服务器数');
-          eq(Number(await page.locator('[data-overview-players]').textContent()), 22 + (live ? 17 : 0), '首页在线玩家总数');
-          eq(Number(await page.locator('label:has(input[name="region"][value="cn"]) small').textContent()), live ? 6 : 5, '国服筛选计数');
+          eq(Number(await page.locator('[data-overview-players]').textContent()), 10 + (live ? 17 : 0), '首页在线玩家总数（历史非公益服不计入）');
           eq(await page.locator('#finder-ver option[value="1.17"]').count(), Number(live), '仅 TSL 使用的版本选项');
         }
       }
       await page.goto(B.base + '/server/kedama');
       eq(await page.locator('a[data-related-link][href="/server/tsl"]').count(), Number(live), `${state} 同玩法推荐`);
+      noLegacy(await page.locator('[data-related-link]').evaluateAll(els => els.map(el => el.getAttribute('href')).join(' ')), '相关推荐');
       // TSL 是首个精选，跨页逐项比对，防止 LIMIT 后才过滤导致首页缺行、次页漏项。
       const expected = slugs.filter(s => live || s !== 'tsl');
       for (const n of [1, 2]) {
@@ -621,7 +673,7 @@ async function seededDirectory(tmp) {
         sameList(j.servers.map(s => s.slug), expected.slice((n - 1) * 6, n * 6), `${state} API 第 ${n} 页`);
       }
       const all = await getJson(B, '/api/servers?region=all&include_offline=1');
-      eq(all.total, 12, '显式包含离线的总数');
+      eq(all.total, 6, '显式包含离线的总数');
       const target = all.servers.find(s => s.slug === 'tsl');
       eq(target?.featured, 1, '离线不撤销精选'); eq(target.last_online, Number(live), '最新读数');
       const badge = await (await get(B, '/badge/tsl.svg')).text();
@@ -653,8 +705,6 @@ async function demoUi(tmp, navigationOnly = false) {
     await run(process.execPath, ['scripts/seed-demo-history.mjs'], { cwd: ROOT, env: cleanEnv(demoEnv) });
     assert(existsSync(dbC), '演示库未创建');
   });
-  // 在临时演示库固定一个国际服离线，保留 TSL 的 MOTD 和图表样本。
-  for (let round = 0; round < 2; round++) await sample(dbC, ['earthmc'], { online: false }, demoEnv);
   const C = await startServer({ db: dbC, env: { ...demoEnv, ADMIN_PASSWORD: SECRET, ADMIN_EMAILS: 'admin@example.invalid' } });
 
   for (const vp of [{ n: 390, w: 390, h: 844, mobile: true }, { n: 1440, w: 1440, h: 900, mobile: false }]) {
@@ -739,36 +789,42 @@ async function demoUi(tmp, navigationOnly = false) {
       w.expectClean(`${tag} 主题切换`);
     });
 
-    await step(`${tag} 搜索 / 地区 / 标签筛选`, async () => {
+    await step(`${tag} 搜索 / 验证方式 / 标签筛选`, async () => {
       await goto('/');
-      sameList(await page.locator('input[name="region"]').evaluateAll(inputs => inputs.map(i => i.value)), ['cn', 'global'], '地区选项');
-      eq(await visibleCards(page).count(), 6, '默认国服数量');
-      await page.locator('label:has(input[name="region"][value="global"])').click();
-      eq(await visibleCards(page).count(), 5, '国际服在线数量');
+      eq(await page.locator('input[name="region"]').count(), 0, '不再有地区切换');
+      sameList(await page.locator('input[name="auth"]').evaluateAll(inputs => inputs.map(i => i.value)), ['', 'online', 'littleskin'], '验证方式选项');
+      const seg = page.locator('[data-auth-seg]');
+      assert(await seg.isVisible(), '验证方式切换常驻可见（手机不用展开筛选）');
+      assert(await seg.evaluate(el => [...el.querySelectorAll('span')].every(s => s.scrollWidth <= s.clientWidth + 1)), `${tag} 验证方式文字不溢出`);
+      eq(await visibleCards(page).count(), 6, '默认全部数量');
+      await seg.locator('label:has(input[value="littleskin"])').click();
+      eq(await visibleCards(page).count(), 2, '外置皮肤站数量');
       eq(await page.locator('meta[name="robots"]').getAttribute('content'), 'noindex, follow', '客户端筛选后 robots');
       const search = async (query, count) => {
         await page.fill('#finder-q', query);
         await page.waitForFunction(n => document.querySelectorAll('[data-server-card]:not([hidden])').length === n, count);
       };
-      await search('hypixel', 1);
-      eq(await visibleCards(page).first().getAttribute('data-slug'), 'hypixel', '搜索结果');
-      assert(page.url().includes('q=hypixel'), 'URL 应同步 q');
+      await search('sjmc', 1);
+      eq(await visibleCards(page).first().getAttribute('data-slug'), 'sjmc-hub', '搜索结果');
+      assert(page.url().includes('q=sjmc'), 'URL 应同步 q');
       await shot(page, `c-${vp.n}-search`);
       await search('zzzz-no-such', 0);
       assert(await page.locator('[data-filter-empty]').isVisible(), '无结果应显示空状态');
       await page.locator('[data-filter-empty] img').evaluate(img => img.decode());
       await noOverflow(page, `${tag} 无结果`);
-      await search('', 5);
-      eq(new URL(page.url()).search, '?region=global', '清空搜索后保留国际服');
-      await page.locator('label:has(input[name="region"][value="cn"])').click();
-      eq(await visibleCards(page).count(), 6, '国服数量');
+      await search('', 2);
+      eq(new URL(page.url()).search, '?auth=littleskin', '清空搜索后保留验证方式');
+      await seg.locator('label:has(input[value="online"])').click();
+      eq(await visibleCards(page).count(), 4, '正版验证数量');
+      await seg.locator('label:has(input[value=""])').click();
+      eq(await visibleCards(page).count(), 6, '全部数量');
       eq(await page.locator('meta[name="robots"]').count(), 0, '恢复默认筛选后 robots');
-      eq(new URL(page.url()).search, '', '国服为默认值，不写入 URL');
+      eq(new URL(page.url()).search, '', '全部为默认值，不写入 URL');
       const tog = page.locator('[data-finder-toggle]');
       if ((await tog.isVisible()) && (await tog.getAttribute('aria-expanded')) !== 'true') await tog.click(); // 桌面端筛选常驻，无需展开
       await page.locator('label.chip:has(input[value="纯净生存"])').click();
       const n = await visibleCards(page).count();
-      eq(n, 3, '默认国服的纯净生存卡片数');
+      eq(n, 3, '纯净生存卡片数');
       assert(page.url().includes('tags='), 'URL 应同步 tags');
       await shot(page, `c-${vp.n}-tag-filter`);
       await noOverflow(page, `${tag} 标签筛选`);

@@ -155,10 +155,11 @@ test('后台列表与 SSR 共用 adminReports / reportCounts：默认待处理�
   assert.deepEqual(first.counts, { open: 21, resolved: 0, dismissed: 0 });
 
   const oldest = second.reports[0];
-  assert.deepEqual(Object.keys(oldest).sort(), ['admin_note', 'created_at', 'detail', 'handled_at', 'id', 'reason', 'reporter', 'server_id', 'server_name', 'server_slug', 'server_status', 'status'].sort());
+  assert.deepEqual(Object.keys(oldest).sort(), ['admin_note', 'created_at', 'detail', 'handled_at', 'id', 'reason', 'reporter', 'server_id', 'server_name', 'server_public', 'server_slug', 'server_status', 'status'].sort());
   assert.equal(oldest.reporter, '举报玩家');
   assert.equal(oldest.server_slug, 'one');
   assert.equal(oldest.server_status, 'approved');
+  assert.equal(oldest.server_public, true);
   assert.equal(oldest.handled_at, null);
   assert.equal(first.reports[0].reporter, null);
   const text = JSON.stringify(first);

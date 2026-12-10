@@ -11,7 +11,9 @@
  *   [data-tag-chips] input[name="tag_chip"] 一键标签芯片 · #f-tags[name=tags] 自定义标签 · [data-tag-count]
  *   details[data-more] 补充更多资料（默认收起）· [data-more-status][data-invalid]
  *   #f-version[name=version_range][data-autofilled] · [data-error-for="<field>"] · [data-form-error]
+ *   input[name=auth_mode]（只有 online / littleskin）· [data-charity-redline] · #f-nonp2w[name=nonP2wConfirm]（必勾）
  *   button[data-action="submit"] · [data-receipt] · [data-rc-code]
+ * 地区固定为中文区（cn），不再提供国际服 / 离线服选项；服务端 validateSubmission 是最终门槛。
  */
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
@@ -21,7 +23,8 @@ import { AUTH_HINT, AUTH_LABEL, EDITION_LABEL, LOCALE_LABEL, safeHttpUrl } from 
 import { loginHref } from '../components/return-to.ts';
 import { MAX_TAGS } from '../components/submit-form.ts';
 import { site } from '../config/site.ts';
-import { AUTH_MODES, DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib/model.ts';
+import { DEFAULT_PORTS, EDITIONS as editions, LOCALES } from '../lib/model.ts';
+import { CHARITY_COPY, PUBLIC_AUTH_MODES } from '../lib/directory-policy.ts';
 import { TAG_CHIPS } from '../lib/play-styles.ts';
 import { currentUser } from '../lib/user-auth.ts';
 
@@ -37,7 +40,7 @@ try {
 }
 ---
 
-<Base title="提交服务器" description="30 秒提交 Minecraft 服务器：探测预览 MOTD 与在线人数，填写名称和简介，人工审核后上架。">
+<Base title="提交服务器" description="提交中文正版或外置皮肤站公益 Minecraft 服务器：探测预览 MOTD 与在线人数，确认不卖数值，人工审核后上架。">
   <div class="shell page">
     <header class="page-head">
       <h1>提交服务器</h1>
@@ -159,6 +162,19 @@ try {
                 <p class="field-hint" id="h-summary">显示在列表卡片上，4–80 字。<span class="counter num" data-counter-for="summary"></span></p>
                 <p class="field-error" id="e-summary" data-error-for="summary" hidden></p>
               </div>
+              <fieldset class="field span-2" aria-describedby="h-auth e-auth_mode">
+                <legend class="field-label">验证方式<span class="req" aria-hidden="true">*</span></legend>
+                <div class="seg" role="radiogroup">
+                  {PUBLIC_AUTH_MODES.map((m, i) => (
+                    <label>
+                      <input type="radio" name="auth_mode" value={m} checked={i === 0} />
+                      <span>{m === 'littleskin' ? '外置皮肤站（公益）' : AUTH_LABEL[m]}</span>
+                    </label>
+                  ))}
+                </div>
+                <p class="field-hint" id="h-auth" data-auth-hint>{AUTH_HINT.online}</p>
+                <p class="field-error" id="e-auth_mode" data-error-for="auth_mode" hidden></p>
+              </fieldset>
               <fieldset class="field span-2" aria-describedby="h-tags e-tags">
                 <legend class="field-label">玩法标签<span class="opt">可选 · 最多 {MAX_TAGS} 个</span></legend>
                 <div class="tag-chips" data-tag-chips>
@@ -194,20 +210,6 @@ try {
                   <input id="f-version" name="version_range" class="input input-mono" maxlength="40" placeholder="1.20.1 – 1.21.4" aria-describedby="h-version e-version_range" />
                   <p class="field-hint" id="h-version" data-version-hint>探测在线后自动预填，可修改。</p>
                   <p class="field-error" id="e-version_range" data-error-for="version_range" hidden></p>
-                </div>
-                <fieldset class="field">
-                  <legend class="field-label">地区</legend>
-                  <div class="seg" role="radiogroup">
-                    <label><input type="radio" name="region" value="cn" checked /><span>国服</span></label>
-                    <label><input type="radio" name="region" value="global" /><span>国际服</span></label>
-                  </div>
-                </fieldset>
-                <div class="field">
-                  <label class="field-label" for="f-auth">登录方式</label>
-                  <select id="f-auth" name="auth_mode" class="select" aria-describedby="h-auth">
-                    {AUTH_MODES.map((m) => <option value={m}>{AUTH_LABEL[m]}</option>)}
-                  </select>
-                  <p class="field-hint" id="h-auth" data-auth-hint>{AUTH_HINT.online}</p>
                 </div>
                 <div class="field">
                   <label class="field-label" for="f-locale">主要语言</label>
@@ -248,6 +250,14 @@ try {
         </section>
 
         <div class="submit-bar">
+          <div class="redline" data-charity-redline>
+            <p class="redline-text"><Icon name="shield" size={15} /><span>{CHARITY_COPY.redline}</span></p>
+            <label class="check redline-check">
+              <input id="f-nonp2w" type="checkbox" name="nonP2wConfirm" required aria-describedby="e-nonP2wConfirm" />
+              <span>{CHARITY_COPY.confirm}</span>
+            </label>
+            <p class="field-error" id="e-nonP2wConfirm" data-error-for="nonP2wConfirm" hidden></p>
+          </div>
           <div class="notice notice-error" data-form-error role="alert" hidden>
             <Icon name="alert" size={16} />
             <span data-form-error-text></span>
@@ -495,6 +505,22 @@ try {
   .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 
   .submit-bar { display: grid; gap: 0.75rem; }
+  .seg:has(input[aria-invalid='true']) { border-color: var(--coral-line); }
+  /* 公益收录红线：与表单同一套边框与底色，只用品牌色细条点题，不做警告横幅 */
+  .redline {
+    display: grid;
+    gap: 0.6rem;
+    padding: 0.9rem 1.1rem;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--brand);
+    background: var(--surface);
+  }
+  .redline:has([aria-invalid='true']) { border-color: var(--coral-line); border-left-color: var(--danger-fg); }
+  .redline-text { display: flex; align-items: flex-start; gap: 0.45rem; font-size: 0.85rem; line-height: 1.6; color: var(--fg-2); }
+  .redline-text :global(svg) { flex: none; margin-top: 0.22rem; color: var(--brand-fg); }
+  .redline-check { align-items: flex-start; font-size: 0.875rem; font-weight: 600; color: var(--fg); line-height: 1.55; }
+  .redline-check input { flex: none; margin-top: 0.2rem; }
   .submit-row {
     display: flex;
     flex-wrap: wrap;
@@ -535,6 +561,7 @@ try {
 <script>
   import { motdVars } from '../components/motd.ts';
   import { AUTH_HINT, EDITION_LABEL, fmtDateTime } from '../components/format.ts';
+  import { CHARITY_COPY } from '../lib/directory-policy.ts';
 
   import { DEFAULT_PORTS, type Edition, type ProbeReading as Reading, type Run } from '../lib/model.ts';
   import { postJson as post, setBusy } from '../components/api.client.ts';
@@ -598,6 +625,9 @@ try {
       'qq_group:invalid': 'QQ 群号应为 5–12 位数字',
       'kook_url:invalid': '请填写 kook.top 的邀请链接',
       'website_url:invalid': '请填写 http(s) 开头的公网网址',
+      'region:not_allowed': CHARITY_COPY.regionRejected,
+      'auth_mode:not_allowed': CHARITY_COPY.authRejected,
+      'nonP2wConfirm:required': CHARITY_COPY.confirmRequired,
     };
     /** 没有独立输入框的字段：错误挂到承载它的输入框上。 */
     const FIELD_HOST: Record<string, string> = { port: 'address' };
@@ -607,7 +637,7 @@ try {
         case 'forbidden_origin': return '请求来源校验失败，请刷新页面后重试。';
         case 'rate_limited': return `操作太频繁，请 ${d.retryAfter ?? 60} 秒后再试。`;
         case 'busy': return '探测服务繁忙，请稍后再试。';
-        case 'invalid_input': return '有字段需要修改，请检查标红的项目。';
+        case 'invalid_input': return typeof d.message === 'string' && d.message ? d.message : '有字段需要修改，请检查标红的项目。';
         case 'target_not_allowed': return '该地址或端口无法探测：需为公网域名 / IPv4，端口 1025–65535 且非敏感端口。';
         case 'probe_timeout': return '探测超时，请稍后重试。';
         case 'duplicate': return '这台服务器已被收录或正在审核中。';
@@ -639,10 +669,15 @@ try {
       formError.hidden = true;
       updateMoreStatus();
     }
+    /** 字段对应的控件；单选组（如 auth_mode）返回组内每个单选框。 */
+    function controls(name: string): HTMLElement[] {
+      const item = form.elements.namedItem(name);
+      if (item instanceof RadioNodeList) return [...item].filter((el) => el instanceof HTMLElement);
+      return item instanceof HTMLElement ? [item] : [];
+    }
     function clearFieldError(name: string) {
       const host = FIELD_HOST[name] ?? name;
-      const input = form.elements.namedItem(host);
-      if (input instanceof HTMLElement) input.removeAttribute('aria-invalid');
+      controls(host).forEach((el) => el.removeAttribute('aria-invalid'));
       const slot = errorSlot(host);
       if (slot) { slot.hidden = true; slot.textContent = ''; }
       updateMoreStatus();
@@ -658,8 +693,11 @@ try {
       for (const [k, list] of msgs) {
         const slot = errorSlot(k);
         if (slot) { slot.textContent = [...new Set(list)].join('；'); slot.hidden = false; }
-        const input = form.elements.namedItem(k);
-        if (input instanceof HTMLElement) { input.setAttribute('aria-invalid', 'true'); invalid.push(input); }
+        const els = controls(k);
+        els.forEach((el) => el.setAttribute('aria-invalid', 'true'));
+        // 单选组聚焦已选项（没有则第一项）
+        const target = els.find((el) => (el as HTMLInputElement).checked) ?? els[0];
+        if (target) invalid.push(target);
       }
       if (invalid.some((el) => more.contains(el))) openMore();
       updateMoreStatus();
@@ -788,8 +826,13 @@ try {
       customTags.value = rest;
       updateTagCount();
     }, on);
-    const authSel = form.elements.namedItem('auth_mode') as HTMLSelectElement;
-    authSel.addEventListener('change', () => { $<HTMLElement>('[data-auth-hint]').textContent = AUTH_HINT[authSel.value] ?? ''; }, on);
+    const authMode = () => form.querySelector<HTMLInputElement>('input[name="auth_mode"]:checked')?.value ?? 'online';
+    const confirm = form.elements.namedItem('nonP2wConfirm') as HTMLInputElement;
+    form.addEventListener('change', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.name === 'auth_mode') { $<HTMLElement>('[data-auth-hint]').textContent = AUTH_HINT[authMode()] ?? ''; clearFieldError('auth_mode'); }
+      if (t === confirm && confirm.checked) clearFieldError('nonP2wConfirm');
+    }, on);
 
     function setStep(current: string) {
       const order = ['probe', 'info', 'receipt'];
@@ -851,6 +894,7 @@ try {
       else if (tags.some((t) => [...t].length > 12)) errs.tags = 'too_long';
       const hideErr = hideAddressError(hide, { qq_group: val('qq_group'), kook_url: val('kook_url'), website_url: val('website_url') });
       if (hideErr) errs.hide_address = hideErr;
+      if (!confirm.checked) errs.nonP2wConfirm = 'required';
       return errs;
     }
 
@@ -873,7 +917,9 @@ try {
       const local = localErrors(tags, hide);
       if (Object.keys(local).length) {
         showFieldErrors(local);
-        showFormError(local.hide_address && Object.keys(local).length === 1 ? local.hide_address : apiMessage({ error: 'invalid_input' }));
+        const only = Object.keys(local).length === 1;
+        showFormError(only && local.hide_address ? local.hide_address
+          : only && local.nonP2wConfirm ? CHARITY_COPY.confirmRequired : apiMessage({ error: 'invalid_input' }));
         return;
       }
       const fd = new FormData(form);
@@ -883,8 +929,9 @@ try {
         summary: val('summary'),
         version_range: val('version_range'),
         tags,
-        region: String(fd.get('region') ?? 'cn'),
-        auth_mode: String(fd.get('auth_mode') ?? 'online'),
+        region: 'cn',
+        auth_mode: authMode(),
+        nonP2wConfirm: confirm.checked,
         locale: String(fd.get('locale') ?? 'zh-CN'),
         contact: val('contact'),
         description: (form.elements.namedItem('description') as HTMLTextAreaElement).value,

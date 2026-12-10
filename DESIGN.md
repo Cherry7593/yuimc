@@ -5,7 +5,8 @@
 Modrinth 风格的 Minecraft 社区目录：**默认清爽浅色**（暖灰白底、纯白卡片、细边框与极轻阴影），顶栏右上角一键切换**暖炭深色**。草地绿是唯一的品牌主色，用于主操作、在线状态与走势曲线。核心仍是**让真实数字最醒目**：在线人数、延迟、在线率一律等宽数字（`tabular-nums`）；没有样本就不显示统计，不装饰性造数。无弹窗广告。
 
 - 两套主题共用同一份语义令牌，组件里不写死任何主题色。
-- 地区仅有国服（`cn`，默认）和国际服（`global`）；旧链接和未知地区回落到国服。
+- 定位是**中文正版公益 Minecraft 服务器目录**：只收中文区（`cn`）、正版验证（`online`）或外置皮肤站（`littleskin`）服务器，严禁卖数值。没有地区切换，验证方式只分「正版验证 / 外置皮肤站」；旧 `?region=global`、`?auth=offline` 链接回落到默认列表。收录口径统一在 `src/lib/directory-policy.ts`。
+- 首页标题下用一行小字列三条收录承诺（只收正版与外置皮肤站 / 严禁卖数值 / 无广告 · 实时在线走势），不做横幅。投稿页提交按钮上方是品牌色细条的「公益收录红线」说明与必勾确认框。
 - 令牌数值以 `src/styles/global.css` 为准，这里只记含义与规则。
 
 ## 主题
@@ -76,6 +77,6 @@ URL：`/?q=&region=cn|global&tags=a,b&ver=&edition=&auth=&sort=&locale=`，默�
 - 命令与环境变量以 `package.json`、`.env.example` 为准，README 只写要点。
 - 改动探测目标策略（`probe/target.ts`）、轮询（`poller.ts`）或代理信任（`security.ts`）时，同步更新 README 的「探测目标范围」「配置」与本文「架构」。
 - 品牌标「猫耳脉搏方块」由圆角方框、双峰脉搏线与右上在线点组成，不带人物或光晕。`src/assets/cat-pulse.svg` 是几何源图；`Logo.astro` 内联渲染，随站内主题切换：浅色用深炭线 `#1b201e` 和绿点 `#1e8e5a`，深色用浅白线 `#e9efec` 和绿点 `#34d388`。
-- 标签页图标随系统配色切换（白底 / 深炭底），优先使用矢量，48px PNG 兜底，另有 16/32/48 三帧 `favicon.ico` 给旧浏览器与直接请求 `/favicon.ico` 的客户端。iOS 与 PWA 安装图标使用不透明深炭底板，给系统圆角裁切留白。`Base.astro` 与 `public/site.webmanifest` 声明入口；改源图后运行 `node scripts/generate-brand-icons.mjs` 重新生成。分享封面 `public/og-cover.png` 固定 1200×630，字标左侧使用猫耳脉搏标；首页立绘与空状态插画继续使用透明 WebP。
+- 标签页图标随系统配色切换（白底 / 深炭底），优先使用矢量，48px PNG 兜底，另有 16/32/48 三帧 `favicon.ico` 给旧浏览器与直接请求 `/favicon.ico` 的客户端。iOS 与 PWA 安装图标使用不透明深炭底板，给系统圆角裁切留白。`Base.astro` 与 `public/site.webmanifest` 声明入口；改源图后运行 `node scripts/generate-brand-icons.mjs` 重新生成。分享封面 `public/og-cover.png` 固定 1200×630，字标左侧使用猫耳脉搏标，下方两行定位文案（`中文正版公益 Minecraft 服务器目录` / `支持外置皮肤站 · 严禁卖数值 · 实时在线监测`），由 `node scripts/generate-og-cover.mjs` 从不带文案的底图 `src/assets/og-cover-base.png` 生成；首页立绘与空状态插画继续使用透明 WebP。
 - 图标、manifest 与默认分享封面的链接统一带 `?v=` 缓存键（`src/config/site.ts` 的 `brandAssetVersion`）。替换这些文件时递增它，再跑一次生成脚本同步 manifest。
 - 文档、示例与测试都不得包含真实密钥、生产域名或生产数据库路径以外的敏感信息。

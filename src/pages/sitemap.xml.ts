@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { site } from '../config/site.ts';
 import { db } from '../lib/db.ts';
+import { PUBLIC_LISTING_SQL } from '../lib/directory-policy.ts';
 import type { Edition } from '../lib/model.ts';
 import { matchingTopics, topics } from '../lib/topics.ts';
 
@@ -9,7 +10,7 @@ import { matchingTopics, topics } from '../lib/topics.ts';
 const emptyDirectoryDate = '2026-12-01';
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 export const GET: APIRoute = () => {
-  const rows = db().prepare("SELECT slug, updated_at, tags, edition FROM servers WHERE status='approved' ORDER BY id").all();
+  const rows = db().prepare(`SELECT slug, updated_at, tags, edition FROM servers WHERE ${PUBLIC_LISTING_SQL} ORDER BY id`).all();
   const entries = rows.map(r => ({ slug: String(r.slug), updated: Number(r.updated_at), edition: r.edition as Edition, tags: JSON.parse(String(r.tags)) as string[] }));
   const latestByPath = new Map(db().prepare('SELECT path, changed_at FROM directory_removals').all().map(r => [String(r.path), Number(r.changed_at)]));
   const include = (path: string, updated: number) => latestByPath.set(path, Math.max(latestByPath.get(path) ?? -Infinity, updated));

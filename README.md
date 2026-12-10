@@ -1,10 +1,17 @@
 # YuiMC（方块脉搏）
 
-国服优先的 Minecraft 服务器目录：用真实探测记录在线人数、延迟与稳定率。Astro 6 + Node 独立服务 + 内置 SQLite（`node:sqlite`），无外部数据库。设计见 [DESIGN.md](DESIGN.md)。
+中文正版公益 Minecraft 服务器目录：只收正版验证与外置皮肤站服务器，严禁卖数值；用真实探测记录在线人数、延迟与稳定率。Astro 6 + Node 独立服务 + 内置 SQLite（`node:sqlite`），无外部数据库。设计见 [DESIGN.md](DESIGN.md)。
+
+## 收录口径（中文正版公益服）
+
+- 公开目录（首页、`/api/servers`、专题、相关推荐、详情、徽章、图标、sitemap、举报与互动）统一只认 `status='approved' AND region='cn' AND auth_mode IN ('online','littleskin')`，定义在 `src/lib/directory-policy.ts`。库里残留的国际服、离线服即使是 approved 也按未上架处理（详情 404、不进 sitemap）。
+- `/api/submit` 硬门槛：`region` 缺省为 `cn`、只接受 `cn`；`auth_mode` 只接受 `online` / `littleskin`；必须带 `nonP2wConfirm: true`。不满足时返回 400 `invalid_input`，`fields` 标出字段，`message` 为定稿提示。后台编辑也只能把地区 / 验证方式改到这个口径，历史记录可照常查看、下架。
+- 详情页举报新增首位原因「涉嫌卖数值 / 非公益服」（`p2w`）。老库启动时自动重建 `server_reports` 的 CHECK 约束，历史举报全部保留。
+- 存量清理：`node scripts/prune-non-charity.mjs --db <path>` 默认 dry-run，列出将下架和保留的服务器；确认后加 `--apply`，把 16 台白名单（`CHARITY_WHITELIST`）以外的 approved / pending 改为 `rejected`、取消精选并写审核备注，**不删除任何记录**。
 
 ## 数据真实性与演示边界
 
-- 页面上的在线人数、延迟、24 小时/7 天稳定率只来自本站自己的探测样本（保留 30 天），不从第三方榜单复制。`npm run seed` 只新增收录条目，默认仅 TSL 为编辑精选，已存在的条目不会被覆盖；**不生成任何采样**；没有样本的服务器不显示统计。
+- 页面上的在线人数、延迟、24 小时/7 天稳定率只来自本站自己的探测样本（保留 30 天），不从第三方榜单复制。`npm run seed` 只新增收录条目（白名单里有可靠编辑来源的 6 台中文正版 / 皮肤站公益服），默认仅 TSL 为编辑精选，已存在的条目不会被覆盖；**不生成任何采样**；没有样本的服务器不显示统计。
 - 收录是编辑依据，不代表服主认领，也不保证当前在线。
 - 不启用轮询就不会自动采样（见下）。
 - 演示库（`minepulse-demo.db`，合成的 7 天数据）只能本地、`DEMO_DATA_BANNER=true` 使用，页面会显示演示横幅；生产环境（`NODE_ENV=production`）拒绝打开它，演示库也不会被轮询或 `probe:once` 写入真实数据。**绝不要把演示库用于生产，也不要拿生产数据库做演示。**
@@ -71,7 +78,7 @@ DEMO_DATA_BANNER=true DB_PATH=data/minepulse-demo.db npm run dev
 
 `GET /badge/<slug>.svg` 提供已上架服务器的外链状态图。`style=pill|card`，`theme=light|dark`，默认紧凑浅色；未知或未上架条目返回 404 SVG。徽章只读取最近一次探测，不触发新探测；每次使用须重新验证缓存，避免公开旧地址。详情页可复制链接回本服的 Markdown、HTML 或 BBCode；外站是否展示 SVG 及刷新频率取决于该站的图片策略。
 
-`GET /api/servers?page=1&limit=24` 返回 `{ok, page, limit, total, servers}`，只含已上架的公开字段。默认与首页、专题及相关推荐一样，只列出最近 20 分钟内检查过、公开状态为在线的服务器（含高延迟；精选不例外）。原本在线的服首轮失败时保留上次在线人数和延迟，连续两轮失败才从列表移除；成功一轮即恢复。历史图表和在线率始终按每轮的实际结果计算，不把保留的人数当成新样本。`include_offline=1` 可查询所有已上架条目，包括离线、待探测和读数过期的服务器。它们的详情直链与历史不变，探针继续轮询，恢复后下次加载列表即可看到。首页地区只可选国服（默认）和国际服；独立 API 的 `region` 仍支持 `cn`（默认）、`global` 和 `all`；可选 `locale`，每页最多 100 条。最近一次读数的时间是 Unix 毫秒，`null` 代表未知。在线率是时间窗内「在线采样数 / 实际采样数」，不是运行保障；漏采既不补零也不计作离线。
+`GET /api/servers?page=1&limit=24` 返回 `{ok, page, limit, total, servers}`，只含已上架的公开字段。默认与首页、专题及相关推荐一样，只列出最近 20 分钟内检查过、公开状态为在线的服务器（含高延迟；精选不例外）。原本在线的服首轮失败时保留上次在线人数和延迟，连续两轮失败才从列表移除；成功一轮即恢复。历史图表和在线率始终按每轮的实际结果计算，不把保留的人数当成新样本。`include_offline=1` 可查询所有已上架条目，包括离线、待探测和读数过期的服务器。它们的详情直链与历史不变，探针继续轮询，恢复后下次加载列表即可看到。目录只含中文正版公益服；`region` 参数仅为兼容旧外链保留，`cn`（默认）、`global`、`all` 都返回同一份列表，其他值 400；可选 `locale`，每页最多 100 条。最近一次读数的时间是 Unix 毫秒，`null` 代表未知。在线率是时间窗内「在线采样数 / 实际采样数」，不是运行保障；漏采既不补零也不计作离线。
 
 ### 探测目标范围
 

@@ -11,7 +11,7 @@ import { recordSample } from './db.ts';
 import { json, jsonError, limiters } from './security.ts';
 import { hashIp } from './signed-token.ts';
 import { currentUser } from './user-auth.ts';
-import { validateSubmission } from './validation.ts';
+import { charityMessage, validateSubmission } from './validation.ts';
 
 export type SubmitContext = Pick<APIContext, 'request' | 'clientAddress' | 'cookies'>;
 /** 可注入探测（测试用）；缺省为真实 safeProbe。 */
@@ -21,7 +21,11 @@ export async function handleSubmit(ctx: SubmitContext, probe: SubmitProbe = safe
   const req = await guardJsonWrite(ctx, limiters.submit, 16 * 1024);
   if (!req.ok) return req.response;
   const v = validateSubmission(req.data);
-  if (!v.ok) return jsonError(400, 'invalid_input', { fields: v.errors });
+  if (!v.ok) {
+    // 公益硬门槛（地区 / 验证方式 / 不卖数值确认）未通过时附带定稿提示；字段错误码照旧。
+    const message = charityMessage(v.errors);
+    return jsonError(400, 'invalid_input', { fields: v.errors, ...(message ? { message } : {}) });
+  }
   const input = v.value;
   const userKey = hashIp(req.rateKey);
   const target = { address: input.address, port: input.port, edition: input.edition };

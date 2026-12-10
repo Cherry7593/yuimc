@@ -6,6 +6,7 @@ import {
   type AdminReportRow, type ReportFilter, type ReportReason, type ReportStatus,
 } from '../components/report.ts';
 import { db } from './db.ts';
+import { publicListingSql, PUBLIC_LISTING_SQL } from './directory-policy.ts';
 import { isSameOrigin, RateLimiter } from './security.ts';
 import { cleanText } from './validation.ts';
 
@@ -73,14 +74,14 @@ function inTx<T>(fn: (d: DatabaseSync) => T): T {
 }
 
 /**
- * 只能举报已上架的服务器（未公开 / 不存在一律 not_found）。同一来源（IP 哈希，或登录账号）
+ * 只能举报公开目录里的服务器（未上架、不符合公益准入或不存在一律 not_found）。同一来源（IP 哈希，或登录账号）
  * 对同一服务器已有待处理举报时返回 duplicate；判定与写入在同一写锁内完成。
  */
 export function createReport(input: NewReport, now = Date.now()): CreateReportResult {
   if (!isReportReason(input.reason)) throw new TypeError('invalid report reason');
   const userId = validId(input.reporterUserId) ? input.reporterUserId : null;
   return inTx((d) => {
-    const server = d.prepare("SELECT id FROM servers WHERE slug=? AND status='approved'").get(input.slug);
+    const server = d.prepare(`SELECT id FROM servers WHERE slug=? AND ${PUBLIC_LISTING_SQL}`).get(input.slug);
     if (!server) return { ok: false, error: 'not_found' } as const;
     const serverId = Number(server.id);
     const dup = d.prepare(`SELECT 1 FROM server_reports WHERE server_id=$s AND status='open'
@@ -117,13 +118,13 @@ const pageOffset = (page: unknown) => {
 export function adminReports(filter: ReportFilter = 'open', page = 1): AdminReportRow[] {
   const f: ReportFilter = filter === 'all' || isReportStatus(filter) ? filter : 'open';
   return db().prepare(`SELECT r.id, r.server_id, s.name AS server_name, s.slug AS server_slug, s.status AS server_status,
-      r.reason, r.detail, r.status, u.nickname AS reporter, r.created_at, r.resolved_at AS handled_at, r.admin_note
+      (${publicListingSql('s')}) AS server_public, r.reason, r.detail, r.status, u.nickname AS reporter, r.created_at, r.resolved_at AS handled_at, r.admin_note
     FROM server_reports r JOIN servers s ON s.id=r.server_id LEFT JOIN users u ON u.id=r.reporter_user_id
     WHERE ($f='all' OR r.status=$f) ORDER BY r.created_at DESC, r.id DESC LIMIT $n OFFSET $o`)
     .all({ f, n: REPORT_PAGE_SIZE, o: pageOffset(page) })
     .map((r) => ({
       id: Number(r.id), server_id: Number(r.server_id), server_name: String(r.server_name), server_slug: String(r.server_slug),
-      server_status: String(r.server_status), reason: r.reason as ReportReason, detail: String(r.detail),
+      server_status: String(r.server_status), server_public: Boolean(r.server_public), reason: r.reason as ReportReason, detail: String(r.detail),
       status: r.status as ReportStatus, reporter: r.reporter == null ? null : String(r.reporter),
       created_at: Number(r.created_at), handled_at: r.handled_at == null ? null : Number(r.handled_at),
       admin_note: r.admin_note == null ? null : String(r.admin_note),

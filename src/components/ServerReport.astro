@@ -6,6 +6,7 @@
  *        · [data-report-error]（role=alert）· button[data-report-submit] · [data-report-done]（role=status）
  */
 import Icon from './Icon.astro';
+import { CHARITY_COPY } from '../lib/directory-policy.ts';
 import { REPORT_DETAIL_MAX, REPORT_DETAIL_MIN, REPORT_REASONS, REPORT_REASON_LABEL } from './report.ts';
 
 interface Props { slug: string }
@@ -15,6 +16,7 @@ const { slug } = Astro.props;
 <details id="report" class="report" data-motion data-server-report data-slug={slug} data-requires-js>
   <summary><Icon name="flag" size={14} />信息纠错 / 举报</summary>
   <form class="report-body" method="post" novalidate data-report-form>
+    <p class="report-lede" data-report-hint>{CHARITY_COPY.reportHint}</p>
     <div class="field">
       <label class="field-label" for="report-reason">问题类型<span class="req" aria-hidden="true">*</span></label>
       <select id="report-reason" name="reason" class="select" required>
@@ -64,6 +66,7 @@ const { slug } = Astro.props;
   .report-body,
   .notice { margin-top: 0.5rem; }
   .report-body { display: grid; gap: 0.75rem; padding: 0.85rem; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); }
+  .report-lede { font-size: 0.82rem; line-height: 1.55; color: var(--fg-2); }
   .report-body .textarea { min-height: 5rem; font-size: 0.875rem; }
   .report-body .btn { justify-self: end; }
   .notice { font-size: 0.82rem; }

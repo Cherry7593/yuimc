@@ -5,7 +5,7 @@ if (!['https:', 'http:'].includes(origin.protocol) || origin.username || origin.
 export const brandAssetVersion = '20261204';
 export const site = {
   name: 'YuiMC', chineseName: '方块脉搏', url: origin.origin,
-  description: '按玩法和版本查找我的世界（Minecraft）Java、基岩和互通服务器，查看 IP 地址、在线人数与近期走势。',
+  description: '专注收录中文正版与外置皮肤站公益 Minecraft 服务器，严禁卖数值，提供真实在线人数、24 小时走势与一键复制地址。',
   email: 'hello@yuimc.com',
   feedbackGroup: {
     name: 'YuiMC 反馈群',

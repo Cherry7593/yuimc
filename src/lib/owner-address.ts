@@ -6,6 +6,7 @@ import type { APIContext } from 'astro';
 import { hiddenAddressErrors, slugRevealsAddress } from './address-privacy.ts';
 import { applyServerPatch } from './actions.ts';
 import { db } from './db.ts';
+import { isPublicListing } from './directory-policy.ts';
 import type { Edition } from './model.ts';
 import { isSameOrigin, json, jsonError, RateLimiter, rateLimited, readJsonBody } from './security.ts';
 import { currentUser, sameSession, type SessionIdentity } from './user-auth.ts';
@@ -28,16 +29,17 @@ export const OWNER_SLUG_REVEALS_ADDRESS = '当前页面链接包含服务器地�
 export const ownerAddressLimiter = new RateLimiter({ windowMs: 60_000, perKey: 20, global: 600 });
 
 interface Row { id: number; slug: string; address: string; port: number; edition: Edition; hide_address: number;
-  status: string; verified_owner: number; owner_user_id: number | null;
+  status: string; region: string; auth_mode: string; verified_owner: number; owner_user_id: number | null;
   qq_group: string | null; kook_url: string | null; website_url: string | null }
 
-/** 未上架的 slug 对非服主一律 not_found，不暴露存在性；已上架的他人服务器为 not_owner。 */
+/** 未公开（未上架或不符合公益准入）的 slug 对非服主一律 not_found，不暴露存在性；已上架的他人服务器为 not_owner。 */
 function lookup(slug: string, userId: number): { row: Row } | 'not_found' | 'not_owner' {
-  const row = db().prepare(`SELECT id,slug,address,port,edition,hide_address,status,verified_owner,owner_user_id,
+  const row = db().prepare(`SELECT id,slug,address,port,edition,hide_address,status,region,auth_mode,verified_owner,owner_user_id,
     qq_group,kook_url,website_url FROM servers WHERE slug=?`).get(slug) as Row | undefined;
   if (!row) return 'not_found';
   if (row.verified_owner === 1 && row.owner_user_id === userId) return { row };
-  return row.status === 'approved' ? 'not_owner' : 'not_found';
+  // 不符合公益准入的历史 approved 行对外等同未上架，不暴露存在性。
+  return isPublicListing(row) ? 'not_owner' : 'not_found';
 }
 const view = (r: Row): OwnerAddressView => ({ ok: true, slug: r.slug, address: r.address, port: r.port, edition: r.edition,
   hide_address: r.hide_address === 1, slug_reveals_address: slugRevealsAddress(r.slug, r.address),

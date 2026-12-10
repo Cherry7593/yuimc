@@ -4,6 +4,7 @@ import { basename, dirname, resolve } from 'node:path';
 import { migrateCommunity } from './community-schema.ts';
 import { LIVE_READING_SQL, liveSince, stillLive } from './live-directory.ts';
 import { hiddenAddressErrors, publicServer } from './address-privacy.ts';
+import { PUBLIC_LISTING_SQL, publicListingSql } from './directory-policy.ts';
 import type { ClaimPatch } from './validation.ts';
 import type { ClaimTarget } from './challenge.ts';
 import type { ProbeTarget, ProbeReading, Server, Status } from './model.ts';
@@ -155,7 +156,8 @@ function liveServersInSnapshot(now: number): Server[] {
   const d = db();
   if (!snapshotHit(liveSnapshot, d, now)) {
     const epoch: { value?: unknown } = {};
-    const rows = selectServers(`s.status='approved' AND ${LIVE_READING_SQL}`, { liveSince: liveSince(now) }, now, 's.id', epoch);
+    // 公开准入口径（中文正版 / 外置公益服）：历史 global / offline 行即便 approved 也不进公开目录。
+    const rows = selectServers(`${publicListingSql('s')} AND ${LIVE_READING_SQL}`, { liveSince: liveSince(now) }, now, 's.id', epoch);
     liveSnapshot = snapshotOf(d, epoch.value, now, rows);
     if (!liveSnapshot) return rows.map(publicRow);
   }
@@ -237,10 +239,10 @@ function writeSample(d: DatabaseSync, id: number, r: ProbeReading, at: number, n
   return true;
 }
 
-/** 不读历史、不取私有资料，只读取当前公开认领所需的身份、目标与（隐藏地址校验用的）公开联系入口。 */
+/** 不读历史、不取私有资料，只读取当前公开认领所需的身份、目标与（隐藏地址校验用的）公开联系入口。只有公开目录里的服可认领。 */
 export function claimTarget(slug: string) {
   return db().prepare(`SELECT id,address,port,edition,verified_owner,owner_user_id,hide_address,qq_group,kook_url,website_url
-    FROM servers WHERE slug=? AND status='approved'`)
+    FROM servers WHERE slug=? AND ${PUBLIC_LISTING_SQL}`)
     .get(slug) as (ClaimTarget & { verified_owner: number; owner_user_id: number | null; hide_address: number;
       qq_group: string | null; kook_url: string | null; website_url: string | null }) | undefined;
 }
@@ -265,7 +267,7 @@ export function commitClaim(target: ClaimTarget & { verified_owner: number }, ex
     const updated = d.prepare(`UPDATE servers SET verified_owner=1, owner_user_id=?, updated_at=?,
       summary=COALESCE(?,summary), description=COALESCE(?,description), website_url=COALESCE(?,website_url),
       qq_group=COALESCE(?,qq_group), kook_url=COALESCE(?,kook_url), contact=COALESCE(?,contact)
-      WHERE id=? AND address=? AND port=? AND edition=? AND status='approved' AND verified_owner=? AND owner_user_id IS NULL`)
+      WHERE id=? AND address=? AND port=? AND edition=? AND ${PUBLIC_LISTING_SQL} AND verified_owner=? AND owner_user_id IS NULL`)
       .run(ownerId, now, patch.summary || null, patch.description || null, patch.website_url || null,
         patch.qq_group || null, patch.kook_url || null, patch.contact || null, target.id, target.address, target.port, target.edition, target.verified_owner);
     if (!updated.changes) { d.exec('ROLLBACK'); return 'changed'; }

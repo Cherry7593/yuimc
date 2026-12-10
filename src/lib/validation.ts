@@ -2,6 +2,7 @@
 // DNS 解析、SRV、公网地址固定连接等 SSRF 防护由 protocol.ts 的 probe() 内部强制执行。
 import { isIP } from 'node:net';
 import { hiddenAddressErrors } from './address-privacy.ts';
+import { CHARITY_COPY, PUBLIC_AUTH_MODES, PUBLIC_REGION } from './directory-policy.ts';
 import { cleanText, CONTROL, isPublicIp, KOOK_HOSTS, normalizeHost, QQ_GROUP_RE, validateUrl } from './contact-validation.ts';
 import { AUTH_MODES, DEFAULT_PORTS, EDITIONS, LOCALES, REGIONS, type ProbeReading, type ProbeTarget, type Run, type Status } from './model.ts';
 import { NAMED_COLORS } from './motd-colors.ts';
@@ -97,6 +98,27 @@ export interface ServerFields extends ProbeTarget {
 
 interface SubmissionInput extends ServerFields {
   verify: boolean;
+  /** 投稿人已勾选「不卖数值」公益红线确认；校验通过时恒为 true。 */
+  nonP2wConfirm: true;
+}
+
+/** 投稿硬门槛未通过时给玩家看的定稿提示（按页面字段顺序取第一条）。 */
+export const CHARITY_FIELD_MESSAGES: Record<string, string> = {
+  region: CHARITY_COPY.regionRejected,
+  auth_mode: CHARITY_COPY.authRejected,
+  nonP2wConfirm: CHARITY_COPY.confirmRequired,
+};
+export function charityMessage(errors: FieldErrors): string | undefined {
+  return Object.keys(CHARITY_FIELD_MESSAGES).filter(k => errors[k]).map(k => CHARITY_FIELD_MESSAGES[k])[0];
+}
+
+/** 中文正版公益服硬门槛：地区省略时为 cn、只认 cn；验证方式省略时为 online、只认 online / littleskin。显式 null / 空串照样拒绝。 */
+function charityTarget(raw: Record<string, unknown>, errors: FieldErrors) {
+  const region = raw.region === undefined ? PUBLIC_REGION : raw.region;
+  const auth = raw.auth_mode === undefined ? 'online' : raw.auth_mode;
+  if (region !== PUBLIC_REGION) errors.region = 'not_allowed';
+  if (!(PUBLIC_AUTH_MODES as readonly unknown[]).includes(auth)) errors.auth_mode = 'not_allowed';
+  if (raw.nonP2wConfirm !== true) errors.nonP2wConfirm = 'required';
 }
 
 function validateTags(raw: unknown, errors: FieldErrors): string[] {
@@ -161,13 +183,14 @@ export function validateSubmission(raw: Record<string, unknown>): Validated<Subm
   if (typeof raw.hp === 'string' && raw.hp.trim() !== '') return { ok: false, bot: true, errors: {} };
   const errors: FieldErrors = {};
   const fields = serverFields(raw, errors);
+  charityTarget(raw, errors);
   if (raw.verify !== undefined && typeof raw.verify !== 'boolean') errors.verify = 'invalid';
   // 隐藏地址必须有可公开入口；slug 尚未生成，由 createSubmission 保证不含地址。格式错误码优先保留。
   if (fields.hide_address === 1) {
     for (const [k, v] of Object.entries(hiddenAddressErrors(fields))) errors[k] ??= v;
   }
   if (Object.keys(errors).length) return { ok: false, errors };
-  return { ok: true, value: { ...fields, verify: raw.verify === true } };
+  return { ok: true, value: { ...fields, verify: raw.verify === true, nonP2wConfirm: true } };
 }
 
 // ---------------------------------------------------------------- 管理员编辑
@@ -206,9 +229,16 @@ export function validateAdminPatch(raw: unknown): Validated<AdminPatch> {
     if (!SLUG_RE.test(s)) errors.slug = 'invalid';
     out.slug = s;
   }
-  if (has('region')) out.region = oneOf(errors, 'region', r.region, REGIONS);
+  // 历史 global / offline 行仍可展示、下架；但后台只能把它们改到公益目录口径（cn + 正版 / 外置）。
+  if (has('region')) {
+    out.region = oneOf(errors, 'region', r.region, REGIONS);
+    if (!errors.region && out.region !== PUBLIC_REGION) errors.region = 'not_allowed';
+  }
   if (has('locale')) out.locale = oneOf(errors, 'locale', r.locale, LOCALES);
-  if (has('auth_mode')) out.auth_mode = oneOf(errors, 'auth_mode', r.auth_mode, AUTH_MODES);
+  if (has('auth_mode')) {
+    out.auth_mode = oneOf(errors, 'auth_mode', r.auth_mode, AUTH_MODES);
+    if (!errors.auth_mode && !(PUBLIC_AUTH_MODES as readonly string[]).includes(out.auth_mode)) errors.auth_mode = 'not_allowed';
+  }
   if (has('status')) out.status = oneOf(errors, 'status', r.status, STATUSES);
   if (has('version_range')) out.version_range = textField(errors, 'version_range', r.version_range, { max: 40 });
   if (has('tags')) out.tags = validateTags(r.tags, errors);
