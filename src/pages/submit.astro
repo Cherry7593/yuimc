@@ -614,8 +614,8 @@ try {
       'address:required': '请填写服务器地址',
       'address:not_allowed': '仅支持公网域名或公网 IPv4 地址',
       'address:invalid': '请输入有效的域名或 IPv4 地址，例如 play.example.com 或 play.example.com:25565',
-      'port:not_allowed': '该端口不可用：需在 1025–65535 之间，且不是常见敏感端口',
-      'port:invalid': '端口应为 1025–65535 之间的整数',
+      'port:not_allowed': '该端口不可用：需在 1000–65535 之间，且不是常见敏感端口',
+      'port:invalid': '端口应为 1000–65535 之间的整数',
       'port:conflict': '地址里的端口不一致，请只保留一个端口',
       'name:required': '请填写服务器名称',
       'name:too_short': '名称至少 2 个字',
@@ -638,7 +638,7 @@ try {
         case 'rate_limited': return `操作太频繁，请 ${d.retryAfter ?? 60} 秒后再试。`;
         case 'busy': return '探测服务繁忙，请稍后再试。';
         case 'invalid_input': return typeof d.message === 'string' && d.message ? d.message : '有字段需要修改，请检查标红的项目。';
-        case 'target_not_allowed': return '该地址或端口无法探测：需为公网域名 / IPv4，端口 1025–65535 且非敏感端口。';
+        case 'target_not_allowed': return '该地址或端口无法探测：需为公网域名 / IPv4，端口 1000–65535 且非敏感端口。';
         case 'probe_timeout': return '探测超时，请稍后重试。';
         case 'duplicate': return '这台服务器已被收录或正在审核中。';
         case 'too_many_pending': return '你已有多个待审核的投稿，请等审核后再提交。';

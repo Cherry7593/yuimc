@@ -112,10 +112,11 @@ export function normalizeHost(input: unknown): NormalizedHost {
 // ---------------------------------------------------------------------------
 
 // Applied to every edition and every SRV destination; no host or environment exceptions.
+// Lower bound is 1000 (not 1025) so domestic MC high-defense SRV proxies in 1000–1024 work while 1–999 stay blocked.
 const BLOCKED_PORTS = new Set([1080, 1433, 1521, 2049, 2375, 2376, 3306, 3389, 5432, 5900, 6379, 9200, 9300, 11211, 27017]);
 
 export function isAllowedPort(port: number, _edition?: Edition): boolean {
-  return Number.isInteger(port) && port >= 1025 && port <= 65535 && !BLOCKED_PORTS.has(port);
+  return Number.isInteger(port) && port >= 1000 && port <= 65535 && !BLOCKED_PORTS.has(port);
 }
 
 /** Throws INVALID_INPUT unless `port` is an integer in 1..65535 (policy is checked separately). */

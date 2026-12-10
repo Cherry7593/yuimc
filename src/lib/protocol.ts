@@ -34,7 +34,7 @@
  *   - Java SRV (`_minecraft._tcp.<host>`) is only consulted when the port is the
  *     default 25565; the SRV target and SRV port go through exactly the same checks.
  *   - Direct and SRV destinations use the same non-overridable port policy:
- *     1025–65535, excluding common infrastructure and management ports.
+ *     1000–65535, excluding common infrastructure and management ports.
  *   - Fixed protocols only: Java SLP handshake(next state=status) + status request +
  *     ping; Bedrock unconnected ping. Nothing caller-controlled is sent besides the
  *     validated hostname/port inside the Java handshake.

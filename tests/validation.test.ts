@@ -27,11 +27,11 @@ test('公网地址判定：拒绝私网/回环/链路本地/保留段与内嵌 I
 
 test('Java、互通和基岩校验使用相同的公网高位端口规则', () => {
   for (const edition of ['java', 'bedrock', 'crossplay']) {
-    for (const port of [1025, 19132, 25565, 25566, 31234, 65535]) {
+    for (const port of [1000, 1009, 1025, 19132, 25565, 25566, 31234, 65535]) {
       const result = validateProbeInput({ address: 'mc.example.com', port, edition });
       assert.ok(result.ok && result.value.port === port, `${edition}:${port}`);
     }
-    for (const port of [22, 53, 80, 443, 1024, 3306, 5432, 6379]) {
+    for (const port of [22, 53, 80, 443, 999, 3306, 5432, 6379]) {
       const result = validateProbeInput({ address: 'mc.example.com', edition, port });
       assert.ok(!result.ok && result.errors.port === 'not_allowed', `${edition}:${port}`);
     }

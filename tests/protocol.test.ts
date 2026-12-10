@@ -477,13 +477,13 @@ describe('IPv4 allowlist', () => {
 describe('resolveTarget', () => {
   it('does not allow legacy port overrides for direct, crossplay or SRV targets', async () => {
     const saved = process.env.MC_PROBE_EXTRA_PORTS;
-    process.env.MC_PROBE_EXTRA_PORTS = '443,1024,6379';
+    process.env.MC_PROBE_EXTRA_PORTS = '443,999,6379';
     try {
       const dns = fakeDns({ srv: { '_minecraft._tcp.mc.example.com': [
         { name: 'node.example.net', port: 6379, weight: 0, priority: 0 },
       ] } });
       const p = createProber(dns);
-      await assertRejected(p('mc.example.com', 1024, 'java'), 'TARGET_REJECTED');
+      await assertRejected(p('mc.example.com', 999, 'java'), 'TARGET_REJECTED');
       await assertRejected(p('mc.example.com', 6379, 'crossplay'), 'TARGET_REJECTED');
       await assertRejected(p('mc.example.com', 25565, 'java'), 'TARGET_REJECTED');
     } finally {
@@ -521,7 +521,7 @@ describe('resolveTarget', () => {
     assert.equal((await resolveTarget('mc.example.com', 25565, 'java', priv)).ip, '8.8.4.4');
     a['internal.example.net'].push('10.0.0.5'); // 下一轮必须重新校验，混入一个非公网地址即拒绝
     await assertRejected(resolveTarget('mc.example.com', 25565, 'java', priv), 'TARGET_REJECTED');
-    for (const blocked of [1024, 3306, 5432, 6379]) {
+    for (const blocked of [999, 3306, 5432, 6379]) {
       const dns = fakeDns({
         srv: { '_minecraft._tcp.mc.example.com': [{ name: 'node.example.net', port: blocked, priority: 0, weight: 0 }] },
       });
@@ -541,11 +541,11 @@ describe('resolveTarget', () => {
   it('allows public high ports; rejects privileged and sensitive ports before DNS', async () => {
     const dns = fakeDns({ a: { 'mc.example.com': ['8.8.8.8'] } });
     for (const ed of ['java', 'bedrock'] as const) {
-      for (const port of [1025, 25566, 31234, 65535]) {
+      for (const port of [1000, 1009, 1025, 25566, 31234, 65535]) {
         assert.equal((await resolveTarget('mc.example.com', port, ed, dns)).port, port);
       }
       const lookups = dns.calls.length;
-      for (const port of [1, 22, 53, 80, 443, 1024, 1080, 1433, 1521, 2049, 2375, 2376, 3306, 3389, 5432, 5900, 6379, 9200, 9300, 11211, 27017]) {
+      for (const port of [1, 22, 53, 80, 443, 999, 1080, 1433, 1521, 2049, 2375, 2376, 3306, 3389, 5432, 5900, 6379, 9200, 9300, 11211, 27017]) {
         await assertRejected(resolveTarget('mc.example.com', port, ed, dns), 'TARGET_REJECTED');
       }
       assert.equal(dns.calls.length, lookups);
