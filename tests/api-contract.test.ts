@@ -26,6 +26,9 @@ import * as claimVerify from '../src/pages/api/claim/verify.ts';
 import * as community from '../src/pages/api/community/[action].ts';
 import * as publicProbe from '../src/pages/api/probe.ts';
 import * as submit from '../src/pages/api/submit.ts';
+import * as pulse from '../src/pages/api/pulse.ts';
+import * as launches from '../src/pages/api/launches.ts';
+import * as launchDelete from '../src/pages/api/launches/delete.ts';
 
 process.env.DB_PATH = ':memory:';
 process.env.ENABLE_BUILTIN_POLLER = 'false';
@@ -113,6 +116,9 @@ test('405 兜底：每个 API 路由返回 method_not_allowed、Allow 头与既�
     ['/api/claim/challenge', claimChallenge, 'POST', {}],
     ['/api/claim/verify', claimVerify, 'POST', {}],
     ['/api/community/like', community, 'POST', {}],
+    ['/api/pulse', pulse, 'GET', {}],
+    ['/api/launches', launches, 'GET, POST', {}],
+    ['/api/launches/delete', launchDelete, 'POST', {}],
     ...(['logout', 'nickname', 'send', 'verify'] as const).map((name, i): [string, { ALL: APIRoute }, string, Record<string, unknown>] => [
       `/api/account/${name}`, [accountLogout, accountNickname, accountSend, accountVerify][i], 'POST', { message: '仅支持 POST。' },
     ]),

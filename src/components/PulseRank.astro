@@ -1,0 +1,97 @@
+---
+/**
+ * /pulse 实时榜单的一栏（此刻最热闹 / 深夜也有人陪 / 7 天最稳常青服）。每行是普通站内链接：
+ * 悬停预加载（站点 prefetchAll + hover）并通过 ClientRouter 无白屏软跳详情页。
+ * Hooks: section[data-pulse-rank=<kind>] · ol > li > a[data-pulse-rank-link][href="/server/<slug>"] · [data-pulse-rank-empty]
+ */
+import ServerIcon from './ServerIcon.astro';
+import Icon from './Icon.astro';
+import type { PulseServer } from '../lib/pulse.ts';
+import { fmtInt, fmtPct, isNum } from './format.ts';
+
+type Kind = 'hottest' | 'night' | 'steady';
+interface Props { kind: Kind; title: string; hint: string; items: PulseServer[]; empty: string }
+const { kind, title, hint, items, empty } = Astro.props;
+const ICON = { hottest: 'flame', night: 'moon', steady: 'signal' } as const;
+const one = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+function metric(s: PulseServer): { main: string; sub: string | null; label: string } {
+  const ms = isNum(s.latencyMs) ? `${fmtInt(s.latencyMs)} ms` : null;
+  if (kind === 'hottest') return { main: `${fmtInt(s.players)} 人`, sub: ms, label: `此刻在线 ${fmtInt(s.players)} 人${ms ? `，延迟 ${ms}` : ''}` };
+  if (kind === 'night') {
+    const avg = isNum(s.nightAvg) ? one.format(s.nightAvg) : '—';
+    return { main: `凌晨均 ${avg} 人`, sub: isNum(s.players) ? `此刻 ${fmtInt(s.players)} 人` : null, label: `凌晨 0–6 点平均在线 ${avg} 人` };
+  }
+  return { main: fmtPct(s.uptime7d), sub: ms, label: `7 天在线率 ${fmtPct(s.uptime7d)}${ms ? `，延迟 ${ms}` : ''}` };
+}
+---
+
+<section class="module rank" aria-labelledby={`rank-${kind}`} data-pulse-rank={kind}>
+  <div class="module-head">
+    <span class={`rank-mark is-${kind}`} aria-hidden="true"><Icon name={ICON[kind]} size={15} /></span>
+    <div class="rank-titles">
+      <h2 id={`rank-${kind}`}>{title}</h2>
+      <p>{hint}</p>
+    </div>
+  </div>
+  {items.length ? (
+    <ol class="rank-list">
+      {items.map((s, i) => {
+        const m = metric(s);
+        return (
+          <li>
+            <a class="rank-row" href={`/server/${encodeURIComponent(s.slug)}`} data-pulse-rank-link data-slug={s.slug} aria-label={`第 ${i + 1} 名 ${s.name}，${m.label}`}>
+              <span class="rank-n num" aria-hidden="true">{i + 1}</span>
+              <ServerIcon name={s.name} slug={s.slug} src={s.iconUrl} size={36} class="rank-icon" />
+              <span class="rank-id">
+                <b class="rank-name">{s.name}</b>
+                {s.charityTags.length > 0 && <span class="rank-tag">{s.charityTags[0]}</span>}
+              </span>
+              <span class="rank-metric">
+                <b class="num">{m.main}</b>
+                {m.sub && <small class="num">{m.sub}</small>}
+              </span>
+            </a>
+          </li>
+        );
+      })}
+    </ol>
+  ) : (
+    <p class="rank-empty" data-pulse-rank-empty>{empty}</p>
+  )}
+</section>
+
+<style>
+  .rank .module-head { flex-wrap: nowrap; align-items: flex-start; gap: 0.7rem; padding-block: 0.9rem; }
+  .rank-mark { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: var(--r-md); }
+  .rank-mark.is-hottest { background: var(--coral-soft); color: var(--coral-fg); }
+  .rank-mark.is-night { background: var(--sky-soft); color: var(--sky-fg); }
+  .rank-mark.is-steady { background: var(--brand-soft); color: var(--brand-fg); }
+  .rank-titles { min-width: 0; }
+  .rank-titles h2 { font-size: 0.98rem; font-weight: 700; line-height: 1.35; }
+  .rank-titles p { font-size: 0.75rem; line-height: 1.5; color: var(--fg-3); }
+  .rank-list { display: flex; flex-direction: column; padding: 0.4rem; }
+  .rank-row {
+    display: grid;
+    grid-template-columns: 1.1rem auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.65rem;
+    min-height: 3.25rem;
+    padding: 0.45rem 0.65rem;
+    border-radius: var(--r-md);
+    color: var(--fg);
+    transition: background-color 160ms, transform 200ms var(--ease-out);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .rank-row:hover { background: var(--bg-soft); }
+  .rank-row:active { transform: scale(0.99); }
+  :global(:root[data-theme='dark']) .rank-row:hover { background: var(--surface-2); }
+  .rank-n { font-size: 0.78rem; font-weight: 700; color: var(--fg-4); text-align: center; }
+  li:nth-child(-n + 3) .rank-n { color: var(--brand-fg); }
+  .rank-id { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+  .rank-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.88rem; font-weight: 650; }
+  .rank-tag { width: fit-content; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.68rem; font-weight: 600; color: var(--brand-fg); }
+  .rank-metric { display: flex; flex-direction: column; align-items: flex-end; gap: 0.05rem; text-align: right; white-space: nowrap; }
+  .rank-metric b { font-size: 0.88rem; font-weight: 750; letter-spacing: -0.01em; }
+  .rank-metric small { font-size: 0.7rem; color: var(--fg-3); }
+  .rank-empty { padding: 1.1rem 1.25rem 1.25rem; font-size: 0.84rem; line-height: 1.6; color: var(--fg-3); }
+</style>

@@ -1,0 +1,150 @@
+---
+/**
+ * 全圈在线潮汐主图（/pulse）：「24 小时潮汐」与「7 天平均作息」两个视图叠放，一键平滑淡入切换；
+ * SSR 首屏即完整 SVG，pulse.client.ts 负责切换、指针 / 触控游标与键盘逐点查看。
+ * Hooks: section[data-tide][data-view="24h"|"7d"] · button[data-tide-key] (aria-pressed)
+ *        · [data-tide-panel=<key>] · [data-tide-plot=<key>]（可聚焦，←/→/Home/End/Esc）· [data-tide-tip] · [data-tide-empty=<key>]
+ *        · script[data-pulse-data]
+ */
+import { hasEnough, renderTide, TIDE_EMPTY, TIDE_KEYS, TIDE_LABEL, tideSeries, type TideKey } from './pulse-chart.ts';
+import type { PulseSnapshot } from '../lib/pulse.ts';
+import Icon from './Icon.astro';
+
+interface Props { snapshot: Pick<PulseSnapshot, 'tide24h' | 'tide7d'> }
+const { snapshot } = Astro.props;
+const initial: TideKey = '24h';
+const panels = TIDE_KEYS.map((key) => {
+  const pts = tideSeries(key, snapshot);
+  const enough = hasEnough(key, pts);
+  return { key, enough, plot: enough ? renderTide(key, pts) : null };
+});
+const payload = JSON.stringify({ tide24h: snapshot.tide24h, tide7d: snapshot.tide7d }).replace(/</g, '\\u003c');
+const CAPTION: Record<TideKey, string> = {
+  '24h': '过去 24 小时，每 30 分钟一格：先取单台服务器的平均在线，再把全圈加起来。',
+  '7d': '近 7 天按北京时间每个小时平均：一眼看清中文公益圈几点起床、几点高峰、几点睡觉。',
+};
+---
+
+<section class="module tide" aria-labelledby="tide-title" data-tide data-view={initial}>
+  <div class="module-head">
+    <h2 id="tide-title">全圈在线潮汐</h2>
+    <div class="tide-switch" role="group" aria-label="潮汐视图" data-requires-js>
+      {TIDE_KEYS.map((key) => (
+        <button type="button" class="tide-btn" data-tide-key={key} aria-pressed={key === initial ? 'true' : 'false'}>{TIDE_LABEL[key]}</button>
+      ))}
+    </div>
+  </div>
+  <div class="module-body">
+    <p class="tide-caption" data-tide-caption data-caption-24h={CAPTION['24h']} data-caption-7d={CAPTION['7d']}>{CAPTION[initial]}</p>
+    <div class="tide-stage">
+      {panels.map(({ key, enough, plot }) => (
+        <div class="tide-panel" data-tide-panel={key} aria-hidden={key === initial ? undefined : 'true'}>
+          {enough && plot ? (
+            <div
+              class="plot tide-plot"
+              data-tide-plot={key}
+              tabindex={key === initial ? 0 : -1}
+              role="group"
+              aria-roledescription="潮汐图"
+              aria-label={`全圈在线${TIDE_LABEL[key]}。聚焦后用左右方向键逐格查看，Home / End 跳到首尾。`}
+            >
+              <div class="plot-inner" data-tide-inner data-y-max={plot.yMax} set:html={plot.html} />
+              <div class="plot-cursor" aria-hidden="true">
+                <span class="plot-cursor-line" data-tide-line></span>
+                <span class="plot-cursor-dot" data-tide-dot></span>
+              </div>
+              <div class="plot-tip tide-tip" data-tide-tip hidden>
+                <time></time>
+                <div>{key === '24h' ? '全圈在线' : '平均在线'} <b data-tip-players></b></div>
+                <div>{key === '24h' ? '在线服' : '活跃服'} <b data-tip-servers></b></div>
+              </div>
+            </div>
+          ) : (
+            <p class="tide-empty" data-tide-empty={key}>
+              <Icon name="clock" size={15} />
+              <span>{TIDE_EMPTY[key]}</span>
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  </div>
+  <script is:inline type="application/json" data-pulse-data set:html={payload} />
+</section>
+
+<script>
+  import { initPulseTide } from './pulse.client.ts';
+  import { onPage } from './page.client.ts';
+  onPage(initPulseTide);
+</script>
+
+<style>
+  .tide .module-head h2 { margin-right: auto; }
+  .tide-switch {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line);
+    background: var(--bg-soft);
+  }
+  .tide-btn {
+    min-height: 2rem;
+    padding: 0 0.85rem;
+    border-radius: var(--r-pill);
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--fg-3);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 160ms, color 160ms, box-shadow 160ms;
+  }
+  .tide-btn:hover { color: var(--fg); }
+  .tide-btn[aria-pressed='true'] { color: var(--brand-fg); background: var(--surface); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
+  :global(:root[data-theme='dark']) .tide-btn[aria-pressed='true'] { background: var(--surface-2); }
+  @media (forced-colors: active) { .tide-btn[aria-pressed='true'] { outline: 2px solid Highlight; } }
+  @media (max-width: 479px) {
+    .tide .module-head { padding-inline: 1rem; }
+    .tide-switch { flex: 1 1 100%; }
+    .tide-btn { flex: 1; padding-inline: 0.5rem; }
+  }
+
+  .tide-caption { font-size: 0.82rem; line-height: 1.6; color: var(--fg-3); min-height: 2.6em; }
+  @media (min-width: 640px) { .tide-caption { min-height: 0; } }
+  /* 两个视图叠在同一格里：切换只改透明度与轻微位移，不改变高度，不跳版 */
+  .tide-stage { display: grid; min-width: 0; }
+  .tide-panel {
+    grid-area: 1 / 1;
+    min-width: 0;
+    transition: opacity 280ms var(--ease-out), transform 320ms var(--ease-out), visibility 0s linear 0s;
+  }
+  .tide-panel[aria-hidden='true'] {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(6px);
+    transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), visibility 0s linear 200ms;
+  }
+  @media (prefers-reduced-motion: reduce) { .tide-panel, .tide-panel[aria-hidden='true'] { transition: none; transform: none; } }
+  .tide-plot { height: 14rem; }
+  @media (min-width: 768px) { .tide-plot { height: 18rem; } }
+  .tide-plot :global(.tide-stop) { stop-color: var(--chart-fill); }
+  .tide-plot :global(.tide-line) { stroke-width: 2.4; }
+  .tide-plot .plot-cursor-line,
+  .tide-plot .plot-cursor-dot,
+  .tide-tip { will-change: transform; }
+  .tide-tip div { display: flex; justify-content: space-between; gap: 1rem; }
+  .tide-empty {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    min-height: 8rem;
+    padding: 1rem;
+    border-radius: var(--r-md);
+    border: 1px dashed var(--line-2);
+    background: var(--surface-2);
+    font-size: 0.85rem;
+    color: var(--fg-3);
+  }
+  .tide-empty :global(svg) { flex: none; margin-top: 0.2rem; }
+</style>

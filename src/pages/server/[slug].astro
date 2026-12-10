@@ -11,6 +11,7 @@ import { samplePoints } from '../../lib/history.ts';
 import { HOUR, inWindow, summarize } from '../../components/chart.ts';
 import { relatedServers } from '../../lib/recommendations.ts';
 import { activityProfile } from '../../lib/activity-profile.ts';
+import { serverLaunches } from '../../lib/launches.ts';
 import { health, isLive } from '../../components/status.ts';
 import { motdPlain, normalizeRuns } from '../../components/motd.ts';
 import { isNum, isoTime, joinAddress, safeHttpUrl, toRatio, truthy } from '../../components/format.ts';
@@ -47,6 +48,8 @@ function view(s: Server) {
   const bedrockPort = s.edition !== 'java' && isNum(s.port) ? s.port : null;
 
   const { relatedRows, relatedTitle } = relatedServers(s, now);
+  // 本服近期开荒（与 /launches 同一份公开快照，不额外按服查库）
+  const launches = serverLaunches(s.id, now);
 
   const blurb = (s.summary?.trim() || motdPlain(motdRuns)).slice(0, 90).trimEnd();
   const intro = blurb ? `${blurb}${/[。！？.!?…]$/u.test(blurb) ? '' : '。'}` : '';
@@ -74,7 +77,7 @@ function view(s: Server) {
   ];
   const specram = (site.partners ?? []).find((p) => /specram/i.test(p.name));
   const specramUrl = specram ? safeHttpUrl(specram.url) : null;
-  return { activity, uptime7Count: sum7.count, s, pts, h, live, featured, verified, addr, tags, version, peak24, uptime7, website, kook, qq, motdRuns, bedrockPort, relatedRows, relatedTitle, metaDesc, jsonLd, specram, specramUrl };
+  return { launches, activity, uptime7Count: sum7.count, s, pts, h, live, featured, verified, addr, tags, version, peak24, uptime7, website, kook, qq, motdRuns, bedrockPort, relatedRows, relatedTitle, metaDesc, jsonLd, specram, specramUrl };
 }
 const v = server ? view(server) : null;
 ---

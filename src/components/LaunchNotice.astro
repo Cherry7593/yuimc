@@ -1,0 +1,55 @@
+---
+/**
+ * 详情页开荒预告条：本服有正在开荒或即将开荒的记录时，在概览卡上方克制地提示一条（类型、日期、标题与看点）。
+ * Hooks: aside[data-launch-notice][data-group][data-launch-id]
+ */
+import Icon from './Icon.astro';
+import type { PublicLaunch } from '../lib/launches.ts';
+import { launchMonthDay } from './launches.ts';
+
+interface Props { launch: PublicLaunch; more?: number }
+const { launch: l, more = 0 } = Astro.props;
+const md = launchMonthDay(l.launchDate);
+---
+
+<aside class="ln" aria-label="开荒预告" data-launch-notice data-group={l.group} data-launch-id={l.id}>
+  <span class="ln-mark" aria-hidden="true"><Icon name={l.group === 'active' ? 'sparkle' : 'clock'} size={16} /></span>
+  <div class="ln-copy">
+    <p class="ln-top">
+      <span class="ln-kind">{l.kindLabel}</span>
+      <time class="num" datetime={l.launchDate}>{md.month}{md.day} 日</time>
+      <b class="ln-count">{l.countdown}</b>
+    </p>
+    <p class="ln-title"><b>{l.title}</b><span class="ln-summary">{l.summary}</span></p>
+  </div>
+  <a class="ln-go" href="/launches">{more > 0 ? `还有 ${more} 条 · ` : ''}开荒日历<Icon name="arrow-right" size={13} /></a>
+</aside>
+
+<style>
+  .ln {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.6rem 0.85rem;
+    margin-bottom: 1rem;
+    padding: 0.8rem 1rem;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--brand-line);
+    background: linear-gradient(100deg, var(--brand-soft), var(--surface) 75%);
+  }
+  .ln[data-group='upcoming'] { border-color: var(--amber-line); background: linear-gradient(100deg, var(--amber-soft), var(--surface) 75%); }
+  @media (min-width: 640px) { .ln { grid-template-columns: auto minmax(0, 1fr) auto; } }
+  .ln-mark { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: var(--r-md); background: var(--surface); color: var(--brand-fg); box-shadow: 0 0 0 1px var(--brand-line); }
+  .ln[data-group='upcoming'] .ln-mark { color: var(--amber-fg); box-shadow: 0 0 0 1px var(--amber-line); }
+  .ln-copy { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+  .ln-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.55rem; font-size: 0.75rem; color: var(--fg-3); }
+  .ln-kind { font-weight: 700; color: var(--brand-fg); }
+  .ln[data-group='upcoming'] .ln-kind, .ln[data-group='upcoming'] .ln-count { color: var(--amber-fg); }
+  .ln-count { font-weight: 750; color: var(--brand-fg); }
+  .ln-title { font-size: 0.9rem; line-height: 1.55; color: var(--fg); overflow-wrap: anywhere; }
+  .ln-title b { font-weight: 700; margin-right: 0.5rem; }
+  .ln-summary { color: var(--fg-2); }
+  .ln-go { grid-column: 1 / -1; justify-self: start; display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; font-weight: 650; color: var(--fg-3); white-space: nowrap; transition: color 150ms; }
+  .ln-go:hover { color: var(--brand-fg); }
+  @media (min-width: 640px) { .ln-go { grid-column: auto; justify-self: end; } }
+</style>

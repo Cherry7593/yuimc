@@ -15,6 +15,7 @@ import { communitySmoke } from './smoke-community.mjs';
 import { navigationSmoke } from './smoke-navigation.mjs';
 import { privacyReportsSmoke } from './smoke-privacy-reports.mjs';
 import { fillSimpleSubmission, singleAddress } from './smoke-simple-submit.mjs';
+import { launchesReadonly, launchesWrite, pulseReadonly, seedOwner } from './smoke-pulse-launches.mjs';
 
 const run = promisify(execFile);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -167,6 +168,7 @@ async function main() {
   const communityOnly = process.argv.includes('--community-only');
   const navigationOnly = process.argv.includes('--navigation-only');
   const privacyOnly = process.argv.includes('--privacy-reports-only');
+  const pulseOnly = process.argv.includes('--pulse-launches-only');
   for (const f of !privacyOnly && !navigationOnly && existsSync(SHOTS) ? readdirSync(SHOTS) : []) if ((communityOnly ? /^smoke-community-.*\.png$/ : /^smoke-.*\.png$/).test(f)) rmSync(join(SHOTS, f));
   const tmp = mkdtempSync(join(tmpdir(), 'minepulse-e2e-'));
   tempDirs.push(tmp);
@@ -180,6 +182,7 @@ async function main() {
   }
 
   if (navigationOnly) return demoUi(tmp, true);
+  if (pulseOnly) return demoUi(tmp, false, true);
   if (!communityOnly) await step('隐藏地址、游客举报与投稿审核绑定权限', () => privacyReportsSmoke({
     tmp, startServer, stopServer, localContext, sample, sessionSecret: SESSION,
   }));
@@ -639,12 +642,12 @@ async function seededDirectory(tmp) {
       return [...doc.querySelectorAll('urlset > url')].map(el => [el.querySelector('loc')?.textContent, el.querySelector('lastmod')?.textContent]);
     }, await sitemap.text());
     noLegacy(urls.flat().join(' '), 'sitemap');
-    const expected = new Map([['/', Math.max(...approved.map(s => s.updated_at))], ['/submit', null],
+    const expected = new Map([['/', Math.max(...approved.map(s => s.updated_at))], ['/submit', null], ['/pulse', null], ['/launches', null],
       ...topics.map(path => [path, topicDates.get(path)]), ...approved.map(s => [`/server/${s.slug}`, s.updated_at])]);
     sameList(urls.map(([loc]) => loc).sort(), [...expected.keys()].map(path => B.base + path).sort(), 'sitemap 全量地址（含重复检查）');
     for (const [loc, lastmod] of urls) {
       const path = new URL(loc).pathname;
-      if (path === '/submit') continue;
+      if (['/submit', '/pulse', '/launches'].includes(path)) { assert(!lastmod, `${path} 不声明 lastmod`); continue; }
       const ms = expected.get(path);
       // 空专题没有成员日期，用目录文案发布日（sitemap.xml.ts 的 emptyDirectoryDate）。
       if (ms === undefined && topics.includes(path)) { eq(lastmod, '2026-12-01', `${path} 空专题 lastmod`); continue; }
@@ -709,7 +712,7 @@ async function seededDirectory(tmp) {
   await stopServer(B);
 }
 
-async function demoUi(tmp, navigationOnly = false) {
+async function demoUi(tmp, navigationOnly = false, pulseOnly = false) {
   phase('C 演示库·UI');
   const dbC = join(tmp, 'c', 'minepulse-demo.db');
   const demoEnv = { NODE_ENV: 'test', DB_PATH: dbC, DEMO_DATA_BANNER: 'true' };
@@ -718,10 +721,28 @@ async function demoUi(tmp, navigationOnly = false) {
     assert(existsSync(dbC), '演示库未创建');
   });
   const C = await startServer({ db: dbC, env: { ...demoEnv, ADMIN_PASSWORD: SECRET, ADMIN_EMAILS: 'admin@example.invalid' } });
+  const ownerCookie = seedOwner(dbC, SESSION); // 第二期：开荒登记的服主账号（绑定一台演示服）
 
   for (const vp of [{ n: 390, w: 390, h: 844, mobile: true }, { n: 1440, w: 1440, h: 900, mobile: false }]) {
     const tag = `${vp.n}px`;
     const options = { viewport: { width: vp.w, height: vp.h }, isMobile: vp.mobile, hasTouch: vp.mobile, deviceScaleFactor: 1 };
+    const helpers = { assert, eq, noOverflow, shot };
+    for (const theme of ['light', 'dark']) {
+      for (const [label, check] of [['实时脉搏：读数、24h/7d 切换、游标、榜单软跳、零溢出', pulseReadonly],
+        ['开荒日历：分组、预告卡软跳、详情预告条、首页单行横条与顶栏、零溢出', launchesReadonly]]) {
+        await step(`${tag} ${theme} ${label}`, async () => {
+          const ctx = await localContext(C, options);
+          try {
+            const page = await ctx.newPage();
+            await check({ page, base: C.base, tag, theme, vp, w: watch(page, C), ...helpers });
+          } finally { await ctx.close(); }
+        });
+      }
+    }
+    await step(`${tag} 服主与管理员：登记 / 删除开荒预告闭环`, () => launchesWrite({
+      browser, localContext, srv: C, ownerCookie, adminSecret: SECRET, tag, vp, options, watch, ...helpers,
+    }));
+    if (pulseOnly) continue;
     for (const theme of ['light', 'dark']) await step(`${tag} ${theme} 卡片软导航、历史恢复与交互`, async () => {
       const ctx = await localContext(C, options);
       try {

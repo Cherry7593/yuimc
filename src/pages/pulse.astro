@@ -1,0 +1,133 @@
+---
+/**
+ * /pulse —— 中文正版公益圈实时脉搏大盘：4 项总览读数 + 全圈在线潮汐（24 小时 / 7 天平均作息）+ 三组实时榜单。
+ * 数据全部来自 lib/pulse.ts 的批量聚合快照（只含公开公益服），与 GET /api/pulse 同源。
+ * Hooks: [data-pulse] · dl[data-pulse-readout] > [data-readout=online|servers|peak|night] · section[data-tide]（PulseTide.astro）
+ *        · section[data-pulse-rank=hottest|night|steady]（PulseRank.astro）
+ */
+import Base from '../layouts/Base.astro';
+import PulseTide from '../components/PulseTide.astro';
+import PulseRank from '../components/PulseRank.astro';
+import Icon from '../components/Icon.astro';
+import { site } from '../config/site.ts';
+import { pulseSnapshot } from '../lib/pulse.ts';
+import { fmtDateTime, fmtHour, fmtInt, isoTime } from '../components/format.ts';
+
+const now = Date.now();
+const p = pulseSnapshot(now);
+const TITLE = '中文正版公益圈实时脉搏';
+const SUBTITLE = '每 5 分钟直连探测全站公益服，用真实在线潮汐看清整个圈子的作息。';
+const base = site.url.replace(/\/+$/, '');
+const jsonLd = [{
+  '@context': 'https://schema.org', '@type': 'WebPage', name: TITLE, url: `${base}/pulse`, inLanguage: 'zh-CN', description: SUBTITLE,
+  isPartOf: { '@type': 'WebSite', name: `${site.name} ${site.chineseName}`, url: `${base}/` },
+}];
+---
+
+<Base title={`${TITLE} · 全圈在线潮汐与实时榜单`} description={`${SUBTITLE}此刻在线、24 小时潮汐、深夜陪伴与 7 天常青榜一屏看完。`} jsonLd={jsonLd}>
+  <div class="shell pulse" data-pulse>
+    <header class="pulse-head enter" style="--enter-i:0">
+      <p class="eyebrow pulse-eyebrow"><span class="led" aria-hidden="true"></span>实时 · 每 5 分钟更新</p>
+      <h1>{TITLE}</h1>
+      <p class="lede">{SUBTITLE}</p>
+    </header>
+
+    <dl class="pulse-readout enter" style="--enter-i:1" data-pulse-readout>
+      <div class="cell is-live" data-readout="online" data-health={p.onlineServers ? 'online' : 'unknown'}>
+        <dt><span class="led" aria-hidden="true"></span>此刻在线玩家</dt>
+        <dd class="num">{p.onlineServers ? fmtInt(p.onlinePlayers) : '—'}</dd>
+        <small>全圈实时合计</small>
+      </div>
+      <div class="cell" data-readout="servers">
+        <dt><Icon name="signal" size={14} />在线服务器</dt>
+        <dd class="num">{fmtInt(p.onlineServers)}<span class="of">/ {fmtInt(p.totalServers)}</span></dd>
+        <small>公开在榜公益服</small>
+      </div>
+      <div class="cell" data-readout="peak">
+        <dt><Icon name="trend" size={14} />24 小时峰值</dt>
+        <dd class="num">{p.peak24h === null ? '—' : fmtInt(p.peak24h)}</dd>
+        <small>{p.peak24hAt ? `北京时间 ${p.peak24hAt} 前后` : '样本积累中'}</small>
+      </div>
+      <div class="cell" data-readout="night">
+        <dt><Icon name="moon" size={14} />深夜活跃服</dt>
+        <dd class="num">{fmtInt(p.nightActiveCount)}</dd>
+        <small>近 7 天凌晨也有人陪</small>
+      </div>
+    </dl>
+
+    <div class="enter" style="--enter-i:2">
+      <PulseTide snapshot={p} />
+    </div>
+
+    <div class="pulse-ranks enter" style="--enter-i:3">
+      <PulseRank kind="hottest" title="此刻最热闹" hint="当前在线人数最多的公益服" items={p.hottest} empty="此刻还没有服务器上报在线人数，稍后再来看看。" />
+      <PulseRank kind="night" title="深夜也有人陪" hint="近 7 天凌晨 0–6 点仍有人在线" items={p.nightOwls} empty="凌晨样本还不够，持续监测几天后会出现深夜陪伴榜。" />
+      <PulseRank kind="steady" title="7 天最稳常青服" hint="近 7 天在线率最高、延迟更低" items={p.steadiest} empty="稳定率需要至少 100 次探测样本，正在积累中。" />
+    </div>
+
+    <p class="pulse-foot">
+      <Icon name="info" size={14} />
+      <span>
+        数据更新于 <time datetime={isoTime(p.generatedAt)} title={`${fmtDateTime(p.generatedAt)}（北京时间）`}>{fmtHour(p.generatedAt)}</time>（北京时间）。
+        只统计本站收录的中文正版与外置皮肤站公益服，全部来自本站自己的直连探测样本。
+      </span>
+      <a class="link" href="/launches">看看谁在开新档 →</a>
+    </p>
+  </div>
+</Base>
+
+<style>
+  .pulse { display: flex; flex-direction: column; gap: 1.25rem; padding-top: 1.5rem; }
+  @media (min-width: 768px) { .pulse { gap: 1.5rem; padding-top: 2.25rem; } }
+  .pulse-head { display: flex; flex-direction: column; gap: 0.45rem; }
+  .pulse-eyebrow { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--brand-fg); --st: var(--st-online); }
+  .pulse-head h1 { font-size: clamp(1.55rem, 1.2rem + 1.6vw, 2.35rem); font-weight: 800; line-height: 1.2; letter-spacing: -0.025em; }
+  .pulse-head .lede { font-size: 0.95rem; }
+
+  .pulse-readout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+  @media (min-width: 900px) { .pulse-readout { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; } }
+  .cell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+    padding: 0.9rem 1rem;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+  }
+  .cell.is-live {
+    border-color: var(--brand-line);
+    background: linear-gradient(160deg, var(--brand-soft), var(--surface) 70%);
+    --st: var(--st-online);
+  }
+  .cell[data-health='unknown'] { --st: var(--st-idle); }
+  .cell dt { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.75rem; font-weight: 600; color: var(--fg-3); white-space: nowrap; }
+  .cell dt :global(svg) { color: var(--fg-4); }
+  .cell dd { font-size: clamp(1.5rem, 1.15rem + 1.4vw, 2.1rem); font-weight: 800; line-height: 1.15; letter-spacing: -0.035em; color: var(--fg); white-space: nowrap; }
+  .cell dd .of { margin-left: 0.3rem; font-size: 0.5em; font-weight: 600; letter-spacing: 0; color: var(--fg-3); }
+  .cell small { font-size: 0.72rem; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 呼吸绿点：与首页读数同一节奏 */
+  @media (prefers-reduced-motion: no-preference) {
+    :is(.cell[data-health='online'], .pulse-eyebrow) .led::after {
+      content: '';
+      position: absolute;
+      inset: -3px;
+      border-radius: 50%;
+      border: 1.5px solid var(--st);
+      opacity: 0;
+      animation: led-ping 2.8s var(--ease-out) infinite;
+    }
+  }
+
+  .pulse-ranks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  @media (min-width: 1024px) { .pulse-ranks { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; align-items: start; } }
+
+  .pulse-foot { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.4rem 0.75rem; font-size: 0.78rem; line-height: 1.6; color: var(--fg-3); }
+  .pulse-foot > :global(svg) { flex: none; margin-top: 0.25rem; }
+  .pulse-foot span { flex: 1 1 18rem; min-width: 0; }
+  .pulse-foot time { color: var(--fg-2); font-weight: 600; }
+</style>

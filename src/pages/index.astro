@@ -10,12 +10,14 @@ import ServerPicker from '../components/ServerPicker.astro';
 import Icon from '../components/Icon.astro';
 import { compareFacets, versionCatalog, versionLabel, facetMatcher, parseState, stateToQuery } from '../components/filters.ts';
 import { fmtDateTime, fmtInt, isoTime, isNum, relTime } from '../components/format.ts';
+import { featuredLaunch, launchBoard } from '../lib/launches.ts';
 
 const now = Date.now();
 const state = parseState(Astro.url.searchParams);
-const rows = readConsistent(() => {
+const { rows, ticker } = readConsistent(() => {
   const servers = listLiveServers(now);
-  return cardRows(servers, versionCatalog(servers), now);
+  // 近期开荒横条：只有全站存在正在开荒或即将开荒的记录时才渲染（与 /launches 同一份公开快照）。
+  return { rows: cardRows(servers, versionCatalog(servers), now), ticker: featuredLaunch(launchBoard(now)) };
 });
 const cmp = compareFacets(state.sort);
 rows.sort((a, b) => cmp(a.facet, b.facet));
@@ -73,7 +75,8 @@ const title = `中文正版公益 Minecraft 服务器目录 · 正版与外置�
       <li><Icon name="heart" size={14} />严禁卖数值，氪金不拉开玩家体验差距</li>
       <li><Icon name="pulse" size={14} />无广告 · 实时在线走势</li>
     </ul>
-    <dl class="readout enter" style="--enter-i:2" data-overview>
+    <div class="hero-readout enter" style="--enter-i:2">
+    <dl class="readout" data-overview>
       <div class="readout-cell">
         <dt>在线服务器</dt>
         <dd class="num" data-overview-total>{fmtInt(rows.length)}</dd>
@@ -99,7 +102,19 @@ const title = `中文正版公益 Minecraft 服务器目录 · 正版与外置�
         </dd>
       </div>
     </dl>
+    <a href="/pulse" class="pulse-link" data-pulse-link>查看全圈脉搏<Icon name="arrow-right" size={13} /></a>
+    </div>
   </section>
+
+  {ticker && (
+    <div class="shell ticker-wrap">
+      <a href="/launches" class="launch-ticker" data-launch-ticker data-group={ticker.group} title={`${ticker.server.name} · ${ticker.title}（${ticker.countdown}）`}>
+        <span class="lt-label"><span class="lt-dot" aria-hidden="true"></span>近期开荒：</span>
+        <span class="lt-text"><b>{ticker.server.name}</b> · {ticker.title}（{ticker.countdown}）</span>
+        <span class="lt-go"><span class="lt-go-long">查看开荒日历</span><span class="lt-go-short">日历</span><Icon name="arrow-right" size={13} /></span>
+      </a>
+    </div>
+  )}
 
   <section id="servers" class="servers" aria-labelledby="servers-title">
     <h2 id="servers-title" class="visually-hidden">服务器列表</h2>
@@ -196,6 +211,54 @@ const title = `中文正版公益 Minecraft 服务器目录 · 正版与外置�
   .pledges li { display: inline-flex; align-items: center; gap: 0.35rem; }
   .pledges :global(svg) { flex: none; color: var(--brand-fg); }
   @media (min-width: 768px) { .pledges { grid-column: 1; } }
+
+  .hero-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 1.25rem; min-width: 0; }
+  .pulse-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.8rem;
+    font-weight: 650;
+    color: var(--brand-fg);
+    white-space: nowrap;
+    border-radius: 4px;
+  }
+  .pulse-link :global(svg) { transition: transform 200ms var(--ease-out); }
+  .pulse-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .pulse-link:hover :global(svg) { transform: translateX(2px); }
+
+  /* 近期开荒：一行紧凑提示条，窄屏截断不换行、不撑高 */
+  .ticker-wrap { margin-bottom: 0.75rem; }
+  .launch-ticker {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    min-height: 2.5rem;
+    padding: 0 0.85rem;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--brand-line);
+    background: var(--brand-soft);
+    font-size: 0.84rem;
+    color: var(--fg-2);
+    white-space: nowrap;
+    transition: border-color 160ms, box-shadow 200ms;
+  }
+  .launch-ticker[data-group='upcoming'] { border-color: var(--amber-line); background: var(--amber-soft); }
+  .launch-ticker:hover { box-shadow: var(--shadow-sm); }
+  .lt-label { display: inline-flex; align-items: center; gap: 0.4rem; flex: none; font-weight: 700; color: var(--brand-fg); }
+  .launch-ticker[data-group='upcoming'] .lt-label { color: var(--amber-fg); }
+  .lt-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .lt-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .lt-text b { font-weight: 700; color: var(--fg); }
+  .lt-go { display: inline-flex; align-items: center; gap: 0.25rem; flex: none; font-weight: 650; color: var(--fg-3); }
+  .launch-ticker:hover .lt-go { color: var(--brand-fg); }
+  .lt-go-short { display: none; }
+  @media (max-width: 519px) {
+    .launch-ticker { gap: 0.35rem; padding-inline: 0.7rem; font-size: 0.8rem; }
+    .lt-go-long { display: none; }
+    .lt-go-short { display: inline; }
+  }
 
   .readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0; }
   .readout-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.35rem; min-width: 0; padding-right: 1rem; }

@@ -132,6 +132,10 @@ const initial = Array.from(nick)[0]?.toUpperCase() ?? '?';
   .acct-logout[aria-busy='true'] { opacity: 0.6; pointer-events: none; }
   .acct-error { padding: 0.4rem 0.6rem 0.2rem; font-size: 0.78rem; color: var(--danger-fg); }
 
+  /* 中等宽度顶栏放了三项主导航：账号按钮只留头像与箭头，昵称在展开菜单里 */
+  @media (min-width: 768px) and (max-width: 899px) {
+    .acct-name { display: none; }
+  }
   @media (max-width: 479px) {
     .acct-login { padding: 0; width: var(--btn-h); }
     .acct-login-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

@@ -1,0 +1,161 @@
+---
+/**
+ * 后台「开荒日历」视图（/admin?view=launches）：管理员为任意公开服务器快速登记开荒计划，一键删除过期或不实预告。
+ * 提交走 /api/launches 与 /api/launches/delete（与服主面板同一套校验和权限），成功后整页刷新。
+ * Hooks: section[data-admin-launches] · form[data-launch-form]（name=slug|kind|launch_date|title|summary）
+ *        · li[data-admin-launch=<id>] > button[data-launch-delete=<id>] · [data-admin-launches-empty]
+ */
+import Icon from './Icon.astro';
+import type { AdminLaunchRow } from '../lib/launches.ts';
+import {
+  LAUNCH_KIND_LABEL, LAUNCH_KINDS, LAUNCH_SUMMARY_MAX, LAUNCH_TITLE_MAX, launchCountdown, launchDateRange, launchGroup,
+} from './launches.ts';
+import { fmtDateTime } from './format.ts';
+
+interface Props { rows: AdminLaunchRow[]; targets: { slug: string; name: string }[]; today: string }
+const { rows, targets, today } = Astro.props;
+const range = launchDateRange(today);
+const GROUP_LABEL = { active: '正在开荒', upcoming: '即将开荒', recent: '往期' } as const;
+---
+
+<section class="al" aria-labelledby="al-title" data-admin-launches>
+  <h2 id="al-title" class="visually-hidden">开荒日历管理</h2>
+  <form class="module al-form" method="post" novalidate data-launch-form>
+    <div class="module-head"><h3 class="module-title"><Icon name="sparkle" size={15} /> 快速登记开荒计划</h3></div>
+    <div class="module-body">
+      <div class="form-grid al-grid">
+        <div class="field">
+          <label class="field-label" for="al-slug">服务器</label>
+          <select id="al-slug" name="slug" class="select" aria-describedby="al-e-slug">
+            <option value="">选择公开服务器…</option>
+            {targets.map((t) => <option value={t.slug}>{t.name}（/{t.slug}）</option>)}
+          </select>
+          <p class="field-error" id="al-e-slug" data-error-for="slug" hidden></p>
+        </div>
+        <div class="field">
+          <label class="field-label" for="al-kind">类型</label>
+          <select id="al-kind" name="kind" class="select">
+            {LAUNCH_KINDS.map((k) => <option value={k}>{LAUNCH_KIND_LABEL[k]}</option>)}
+          </select>
+          <p class="field-error" data-error-for="kind" hidden></p>
+        </div>
+        <div class="field">
+          <label class="field-label" for="al-date">开荒日期（北京时间）</label>
+          <input id="al-date" name="launch_date" type="date" class="input input-mono" min={range.min} max={range.max} aria-describedby="al-e-date" />
+          <p class="field-error" id="al-e-date" data-error-for="launch_date" hidden></p>
+        </div>
+        <div class="field">
+          <label class="field-label" for="al-title-in">开荒标题</label>
+          <input id="al-title-in" name="title" class="input" maxlength={LAUNCH_TITLE_MAX * 2} placeholder="例如：26.3 新周目开荒" autocomplete="off" />
+          <p class="field-error" data-error-for="title" hidden></p>
+        </div>
+        <div class="field span-all">
+          <label class="field-label" for="al-summary">一句话看点</label>
+          <input id="al-summary" name="summary" class="input" maxlength={LAUNCH_SUMMARY_MAX * 2} placeholder="例如：全新种子、原版生存，开服当天一起打末影龙" autocomplete="off" />
+          <p class="field-error" data-error-for="summary" hidden></p>
+        </div>
+      </div>
+      <div class="notice notice-error" role="alert" data-launch-error hidden><Icon name="alert" size={16} /><span data-launch-error-text></span></div>
+      <div class="al-actions"><button type="submit" class="btn btn-primary btn-sm"><Icon name="check" size={14} />登记</button></div>
+    </div>
+  </form>
+
+  {rows.length === 0 ? (
+    <div class="empty" data-admin-launches-empty>
+      <h2>还没有开荒记录</h2>
+      <p>服主登记或你在上方登记后会出现在这里。</p>
+    </div>
+  ) : (
+    <ol class="al-list">
+      {rows.map((r) => {
+        const group = launchGroup(r.launch_date, today);
+        return (
+          <li class="al-row" id={`l-${r.id}`} data-admin-launch={r.id} data-group={group ?? 'expired'}>
+            <div class="al-date">
+              <time class="num" datetime={r.launch_date}>{r.launch_date}</time>
+              <span class="al-count">{group ? `${GROUP_LABEL[group]} · ${launchCountdown(r.launch_date, today)}` : `已过期 · ${launchCountdown(r.launch_date, today)}`}</span>
+            </div>
+            <div class="al-copy">
+              <p class="al-meta">
+                <span class="badge">{LAUNCH_KIND_LABEL[r.kind]}</span>
+                <b>{r.server_name}</b>
+                <span class="num muted">/{r.server_slug}</span>
+                {!r.server_public && <span class="badge badge-coral" title="服务器已下架或不符合公益准入，公开面不展示">未公开</span>}
+              </p>
+              <p class="al-title">{r.title}</p>
+              <p class="al-summary">{r.summary}</p>
+              <p class="al-by muted">#{r.id} · {r.creator ? `由 ${r.creator} 登记` : '管理员登记'} · {fmtDateTime(r.created_at)}</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-danger" data-launch-delete={r.id} data-confirm={`确定删除 #${r.id}「${r.title}」？`}>
+              <Icon name="x" size={14} />删除
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  )}
+</section>
+
+<script>
+  import { onPage } from './page.client.ts';
+  import { bindLaunchDelete, bindLaunchForm, reloadWithFlash } from './launch-form.client.ts';
+  import { announce } from './copy.client.ts';
+
+  onPage((signal) => {
+    const root = document.querySelector<HTMLElement>('[data-admin-launches]');
+    if (!root) return;
+    // 沿用后台的刷新提示格式（admin.astro 读取 admin-flash 并高亮锚点）
+    const flash = (msg: string, id?: number) => reloadWithFlash(JSON.stringify({ msg, anchor: id ? `l-${id}` : undefined }), { key: 'admin-flash' });
+    const form = root.querySelector<HTMLFormElement>('form[data-launch-form]');
+    if (form) bindLaunchForm(form, signal, { flash });
+    bindLaunchDelete(root, signal, {
+      flash: (msg) => flash(msg),
+      onError: (msg) => {
+        const box = document.querySelector<HTMLElement>('[data-flash]');
+        const text = document.querySelector<HTMLElement>('[data-flash-text]');
+        if (box && text) { box.className = 'notice notice-error'; text.textContent = msg; box.hidden = false; }
+        announce(msg);
+      },
+    });
+  });
+</script>
+
+<style>
+  .al { display: grid; gap: 1rem; }
+  .al-form .module-title { display: inline-flex; align-items: center; gap: 0.45rem; }
+  .al-form .module-title :global(svg) { color: var(--brand-fg); }
+  .al-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+  .al-grid .select, .al-grid .input { width: 100%; min-width: 0; }
+  @media (min-width: 720px) { .al-grid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); } .al-grid .field:nth-child(4) { grid-column: 1 / -1; } .span-all { grid-column: 1 / -1; } }
+  .al-actions { display: flex; justify-content: flex-end; }
+  .al-list { display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+  .al-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.6rem 1rem;
+    align-items: start;
+    padding: 0.9rem 1.1rem;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    min-width: 0;
+  }
+  @media (min-width: 720px) { .al-row { grid-template-columns: 9rem minmax(0, 1fr) auto; } }
+  .al-row[data-group='expired'] { background: var(--surface-2); border-style: dashed; }
+  .al-date { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.85rem; font-weight: 700; color: var(--fg); }
+  .al-count { font-size: 0.72rem; font-weight: 600; color: var(--fg-3); }
+  .al-row[data-group='active'] .al-count { color: var(--brand-fg); }
+  .al-row[data-group='upcoming'] .al-count { color: var(--amber-fg); }
+  .al-copy { display: grid; gap: 0.2rem; min-width: 0; grid-column: 1 / -1; }
+  @media (min-width: 720px) { .al-copy { grid-column: auto; } }
+  .al-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; font-size: 0.82rem; }
+  .al-meta b { color: var(--fg); }
+  .al-title { font-size: 0.95rem; font-weight: 700; color: var(--fg); overflow-wrap: anywhere; }
+  .al-summary { font-size: 0.85rem; color: var(--fg-2); overflow-wrap: anywhere; }
+  .al-by { font-size: 0.75rem; }
+  .al-row > .btn { grid-row: 1; grid-column: 2; }
+  @media (min-width: 720px) { .al-row > .btn { grid-column: 3; } }
+  @media (prefers-reduced-motion: no-preference) { .al-row[data-flash-ok] { animation: al-ok 900ms var(--ease-out); } }
+  @keyframes al-ok { from { box-shadow: var(--shadow-sm), 0 0 0 3px var(--ring); } }
+</style>

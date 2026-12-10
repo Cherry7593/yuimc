@@ -1,0 +1,178 @@
+---
+/**
+ * 详情页「登记新周目 / 开荒预告」服主面板：仅当前登录账号是本服已认证并绑定的服主时渲染（服务端判定）。
+ * 可平滑展开 / 收起；面板内列出本服近期记录（可删除）与登记表单。行为见 launch-form.client.ts。
+ * Hooks: section[data-launch-owner][data-slug] · button[data-lo-toggle]（aria-expanded）→ [data-lo-panel]
+ *        · li[data-lo-item=<id>] > button[data-launch-delete=<id>] · form[data-launch-form]
+ *        （name=kind|launch_date|title|summary，错误槽 [data-error-for]，[data-launch-error]）· [data-lo-limit]
+ */
+import Icon from './Icon.astro';
+import type { LaunchBoard } from '../lib/launches.ts';
+import {
+  LAUNCH_COPY, LAUNCH_KIND_LABEL, LAUNCH_KINDS, LAUNCH_MAX_PER_SERVER, LAUNCH_SUMMARY_MAX, LAUNCH_TITLE_MAX, launchDateRange,
+} from './launches.ts';
+
+interface Props { slug: string; board: LaunchBoard }
+const { slug, board } = Astro.props;
+const items = [...board.upcoming, ...board.active, ...board.recent];
+const live = board.active.length + board.upcoming.length;
+const full = live >= LAUNCH_MAX_PER_SERVER;
+const range = launchDateRange(board.today);
+---
+
+<section class="lo" aria-labelledby="lo-title" data-launch-owner data-slug={slug}>
+  <div class="lo-intro">
+    <span class="lo-mark" aria-hidden="true"><Icon name="sparkle" size={17} /></span>
+    <div class="lo-copy">
+      <h2 id="lo-title" class="lo-title">{LAUNCH_COPY.ownerPanel}</h2>
+      <p class="lo-lede">登记后会出现在开荒日历、首页横条和本页预告条，玩家能第一时间蹲到你的新档。</p>
+    </div>
+  </div>
+  <noscript><p class="notice notice-warn">登记开荒预告需要启用 JavaScript。</p></noscript>
+  <button type="button" class="btn btn-sm lo-toggle" aria-expanded="false" aria-controls="lo-panel" data-lo-toggle data-requires-js>
+    <Icon name="plus" size={14} />
+    <span class="lbl-closed">登记开荒预告</span><span class="lbl-open">收起</span>
+    <span class="lo-n num">{live} / {LAUNCH_MAX_PER_SERVER}</span>
+    <Icon name="chevron-down" size={14} class="lo-chev" />
+  </button>
+
+  <div class="lo-panel" id="lo-panel" data-lo-panel hidden>
+    {items.length > 0 && (
+      <ul class="lo-list" aria-label="本服近期开荒记录">
+        {items.map((l) => (
+          <li class="lo-item" data-lo-item={l.id} data-group={l.group}>
+            <div class="lo-item-copy">
+              <p class="lo-item-meta"><span>{l.kindLabel}</span><time class="num" datetime={l.launchDate}>{l.launchDate}</time><b>{l.countdown}</b></p>
+              <p class="lo-item-title">{l.title}</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-quiet lo-del" data-launch-delete={l.id} data-confirm={`确定删除「${l.title}」？删除后会立即从开荒日历下架。`} aria-label={`删除「${l.title}」`}>
+              <Icon name="x" size={14} />删除
+            </button>
+          </li>
+        ))}
+      </ul>
+    )}
+    <div class="notice notice-error lo-msg" role="alert" data-lo-error hidden><Icon name="alert" size={16} /><span data-lo-error-text></span></div>
+    {full && (
+      <p class="notice notice-warn lo-msg" data-lo-limit><Icon name="info" size={16} /><span>{LAUNCH_COPY.limitReached}（仍可补登 7 天前的往期记录）</span></p>
+    )}
+    <form class="lo-form" method="post" novalidate data-launch-form data-slug={slug}>
+      <div class="lo-row">
+        <div class="field">
+          <label class="field-label" for="lo-kind">类型</label>
+          <select id="lo-kind" name="kind" class="select" aria-describedby="lo-e-kind">
+            {LAUNCH_KINDS.map((k) => <option value={k}>{LAUNCH_KIND_LABEL[k]}</option>)}
+          </select>
+          <p class="field-error" id="lo-e-kind" data-error-for="kind" hidden></p>
+        </div>
+        <div class="field">
+          <label class="field-label" for="lo-date">开荒日期（北京时间）</label>
+          <input id="lo-date" name="launch_date" type="date" class="input input-mono" min={range.min} max={range.max} required aria-describedby="lo-e-launch_date" />
+          <p class="field-error" id="lo-e-launch_date" data-error-for="launch_date" hidden></p>
+        </div>
+      </div>
+      <div class="field">
+        <label class="field-label" for="lo-title-in">开荒标题</label>
+        <input id="lo-title-in" name="title" class="input" maxlength={LAUNCH_TITLE_MAX * 2} placeholder="例如：26.3 新周目开荒" autocomplete="off" aria-describedby="lo-e-title" />
+        <p class="field-error" id="lo-e-title" data-error-for="title" hidden></p>
+      </div>
+      <div class="field">
+        <label class="field-label" for="lo-summary">一句话看点</label>
+        <textarea id="lo-summary" name="summary" class="textarea lo-summary" maxlength={LAUNCH_SUMMARY_MAX * 2} placeholder="例如：全新种子、原版生存，开服当天一起打末影龙" aria-describedby="lo-e-summary"></textarea>
+        <p class="field-error" id="lo-e-summary" data-error-for="summary" hidden></p>
+      </div>
+      <div class="notice notice-error lo-msg" role="alert" data-launch-error hidden><Icon name="alert" size={16} /><span data-launch-error-text></span></div>
+      <button type="submit" class="btn btn-primary btn-block" data-lo-save><Icon name="check" size={15} />登记开荒预告</button>
+    </form>
+  </div>
+</section>
+
+<script>
+  import { onPage } from './page.client.ts';
+  import { reveal } from './disclosure.client.ts';
+  import { bindLaunchDelete, bindLaunchForm, reloadWithFlash } from './launch-form.client.ts';
+  import { takeFlash } from './api.client.ts';
+  import { announce } from './copy.client.ts';
+
+  const FLASH = 'launch-flash';
+  onPage((signal) => {
+    const root = document.querySelector<HTMLElement>('[data-launch-owner]');
+    if (!root) return;
+    const toggle = root.querySelector<HTMLButtonElement>('[data-lo-toggle]')!;
+    const panel = root.querySelector<HTMLElement>('[data-lo-panel]')!;
+    const err = root.querySelector<HTMLElement>('[data-lo-error]')!;
+    const flash = (msg: string) => reloadWithFlash(msg, { key: FLASH });
+    const setOpen = (open: boolean) => {
+      toggle.setAttribute('aria-expanded', String(open));
+      root.toggleAttribute('data-open', open);
+      void reveal(panel, open);
+    };
+    toggle.addEventListener('click', () => setOpen(toggle.getAttribute('aria-expanded') !== 'true'), { signal });
+    const form = root.querySelector<HTMLFormElement>('form[data-launch-form]');
+    if (form) bindLaunchForm(form, signal, { flash });
+    bindLaunchDelete(root, signal, {
+      flash,
+      onError: (msg) => {
+        root.querySelector<HTMLElement>('[data-lo-error-text]')!.textContent = msg;
+        err.hidden = false;
+        announce(msg);
+      },
+    });
+    const saved = takeFlash(FLASH);
+    if (saved) {
+      panel.hidden = false;
+      toggle.setAttribute('aria-expanded', 'true');
+      root.toggleAttribute('data-open', true);
+      announce(saved);
+      const ok = document.createElement('p');
+      ok.className = 'notice notice-ok lo-msg';
+      ok.setAttribute('role', 'status');
+      ok.dataset.loSuccess = '';
+      ok.textContent = saved;
+      panel.prepend(ok);
+    }
+  });
+</script>
+
+<style>
+  .lo {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    min-width: 0;
+    padding: 1rem 1.1rem;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .lo[data-open] { box-shadow: var(--shadow-sm); }
+  .lo-intro { display: flex; align-items: flex-start; gap: 0.75rem; min-width: 0; }
+  .lo-mark { display: grid; place-items: center; flex: none; width: 2.25rem; height: 2.25rem; border-radius: var(--r-md); background: var(--brand-soft); color: var(--brand-fg); }
+  .lo-copy { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+  .lo-title { font-size: 0.92rem; font-weight: 700; color: var(--fg); line-height: 1.4; }
+  .lo-lede { font-size: 0.8rem; color: var(--fg-3); line-height: 1.6; }
+  .lo-toggle { align-self: stretch; }
+  .lo-toggle .lbl-open,
+  .lo-toggle[aria-expanded='true'] .lbl-closed { display: none; }
+  .lo-toggle[aria-expanded='true'] .lbl-open { display: inline; }
+  .lo-n { margin-left: auto; font-size: 0.72rem; color: var(--fg-3); }
+  .lo-toggle :global(.lo-chev) { transition: transform 200ms var(--ease-out); }
+  .lo-toggle[aria-expanded='true'] :global(.lo-chev) { transform: rotate(180deg); }
+  .lo-panel { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; padding-top: 0.85rem; border-top: 1px solid var(--line-soft); }
+  .lo-list { display: flex; flex-direction: column; gap: 0.45rem; }
+  .lo-item { display: flex; align-items: center; gap: 0.5rem; min-width: 0; padding: 0.5rem 0.6rem; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface-2); }
+  .lo-item[data-group='recent'] { opacity: 0.75; }
+  .lo-item-copy { flex: 1; min-width: 0; }
+  .lo-item-meta { display: flex; flex-wrap: wrap; gap: 0.1rem 0.45rem; font-size: 0.7rem; color: var(--fg-3); }
+  .lo-item-meta b { color: var(--brand-fg); font-weight: 700; }
+  .lo-item-title { font-size: 0.84rem; font-weight: 650; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lo-del { flex: none; }
+  .lo-form { display: flex; flex-direction: column; gap: 0.7rem; min-width: 0; }
+  .lo-form[aria-busy='true'] { opacity: 0.6; }
+  .lo-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .lo-form .input, .lo-form .select { min-height: 2.5rem; font-size: 0.86rem; }
+  .lo-form .field-label { font-size: 0.8rem; }
+  .lo-summary { min-height: 4.5rem; font-size: 0.86rem; }
+  .lo-msg { font-size: 0.82rem; }
+  .lo-msg > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+</style>

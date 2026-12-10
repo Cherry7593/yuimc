@@ -1,7 +1,8 @@
 ---
 /**
  * Sticky top bar. Hooks: [data-site-header], [data-demo-banner], button[data-theme-toggle]
- * (aria-pressed = dark), a[data-nav-submit]; 账号入口见 AccountMenu.astro（a[data-account-login] / [data-account]）.
+ * (aria-pressed = dark), a[data-nav-submit]; 账号入口见 AccountMenu.astro（a[data-account-login] / [data-account]）;
+ * 主导航 a[data-nav=pulse|launches]（宽屏文字链接）与窄屏图标入口 a[data-mini-nav=pulse|launches]。
  */
 import { site } from '../config/site.ts';
 import { isAdmin } from '../lib/auth.ts';
@@ -35,11 +36,27 @@ const current = (href: string) => ((href === '/' ? path === '/' || path.startsWi
       <span class="brand-cn">{site.chineseName}</span>
     </a>
     <nav class="site-nav" aria-label="主导航">
-      <a href="/" class="nav-link" aria-current={current('/')}>
+      <a href="/" class="nav-link" aria-current={current('/')} aria-label="发现服务器">
         <Icon name="search" size={15} />
-        发现服务器
+        <span class="nl-full">发现服务器</span><span class="nl-short" aria-hidden="true">发现</span>
       </a>
-      <a href="/submit" class="nav-link" aria-current={current('/submit')}>提交服务器</a>
+      <a href="/pulse" class="nav-link" aria-current={current('/pulse')} aria-label="实时脉搏" data-nav="pulse">
+        <Icon name="pulse" size={15} />
+        <span class="nl-full">实时脉搏</span><span class="nl-short" aria-hidden="true">脉搏</span>
+      </a>
+      <a href="/launches" class="nav-link" aria-current={current('/launches')} aria-label="开荒日历" data-nav="launches">
+        <Icon name="sparkle" size={15} />
+        <span class="nl-full">开荒日历</span><span class="nl-short" aria-hidden="true">开荒</span>
+      </a>
+      <a href="/submit" class="nav-link nav-submit" aria-current={current('/submit')}>提交服务器</a>
+    </nav>
+    <nav class="mini-nav" aria-label="快捷入口">
+      <a href="/pulse" class="btn btn-ghost btn-icon mini-link" aria-label="实时脉搏" title="实时脉搏" aria-current={current('/pulse')} data-mini-nav="pulse">
+        <Icon name="pulse" size={17} />
+      </a>
+      <a href="/launches" class="btn btn-ghost btn-icon mini-link" aria-label="开荒日历" title="开荒日历" aria-current={current('/launches')} data-mini-nav="launches">
+        <Icon name="sparkle" size={17} />
+      </a>
     </nav>
     <div class="header-actions">
       {
@@ -55,7 +72,7 @@ const current = (href: string) => ((href === '/' ? path === '/' || path.startsWi
         <Icon name="sun" size={17} class="ic-sun" />
       </button>
       <AccountMenu user={user} here={here} admin={admin} />
-      <a href="/submit" class="btn btn-primary header-submit" data-nav-submit>
+      <a href="/submit" class="btn btn-primary header-submit" aria-label="提交服务器" data-nav-submit>
         <Icon name="plus" size={15} />
         <span class="submit-long">提交服务器</span>
         <span class="submit-short">提交</span>
@@ -68,10 +85,44 @@ const current = (href: string) => ((href === '/' ? path === '/' || path.startsWi
   .theme-toggle { --btn-h: 2.5rem; border-radius: var(--r-pill); color: var(--fg-3); }
   .theme-toggle:hover { color: var(--fg); }
   .header-submit { border-radius: var(--r-pill); padding-inline: 1.05rem; }
-  @media (max-width: 374px) {
+  .nl-short { display: none; }
+
+  /*
+   * 顶栏在任何宽度都保持一行（含演示徽标与登录入口）：
+   * ≥1100 全称导航；<1100 省掉与主按钮重复的「提交服务器」链接；<1280 演示徽标用短文案；
+   * 768–1023 导航改两字短名并收起中文副名（768–899 账号按钮只留头像，见 AccountMenu.astro）；
+   * <768 文字导航收起，只留「实时脉搏 / 开荒日历」两个图标入口；<480 演示库再收起品牌字标；<375 提交按钮只留图标。
+   */
+  .nav-link { white-space: nowrap; flex: none; }
+  @media (max-width: 1279px) {
+    .demo-long { display: none; }
+    .demo-short { display: inline; }
+  }
+  @media (max-width: 1099px) { .nav-submit { display: none; } }
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .site-nav { margin-left: 0.5rem; }
+    .nl-full { display: none; }
+    .nl-short { display: inline; }
+    .brand-cn { display: none; }
+  }
+  .mini-nav { display: none; }
+  @media (max-width: 767px) {
+    .mini-nav { display: flex; align-items: center; margin-left: auto; }
+    .mini-nav + .header-actions { margin-left: 0.15rem; }
+  }
+  .mini-link { --btn-h: 2.25rem; border-radius: var(--r-pill); color: var(--fg-3); }
+  .mini-link:hover { color: var(--fg); }
+  .mini-link[aria-current='page'] { color: var(--brand-fg); background: var(--brand-soft); }
+  @media (max-width: 479px) {
+    .header-submit { padding-inline: 0.75rem; }
     :global(body[data-demo]) .brand-name { display: none; }
   }
-  @media (max-width: 479px) {
-    .header-submit { padding-inline: 0.8rem; }
+  @media (max-width: 359px) {
+    .demo-pill { padding-inline: 0.5rem; }
+    .demo-pill .demo-short { display: none; }
+  }
+  @media (max-width: 374px) {
+    .header-submit { width: var(--btn-h, 2.5rem); padding-inline: 0; }
+    .header-submit .submit-short { display: none; }
   }
 </style>

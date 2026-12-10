@@ -11,7 +11,8 @@
  *        section[data-status-badge]（嵌入徽章预览与代码，见 StatusBadge.astro）,
  *        [data-social]：button[data-like][aria-pressed][data-count]（已登录）/ a[data-like-login]（未登录）· [data-like-count]
  *        · a[data-rating-link] → section#reviews[data-reviews]（见 ServerReviews.astro；分页 ?rpage=n）,
- *        section[data-activity]（24 小时活跃时段热力，见 ActivityHeat.astro）, section[data-charity-profile]（公益体检档案）.
+ *        section[data-activity]（24 小时活跃时段热力，见 ActivityHeat.astro）, section[data-charity-profile]（公益体检档案）,
+ *        aside[data-launch-notice]（有正在 / 即将开荒时，见 LaunchNotice.astro）, section[data-launch-owner]（服主登记开荒，见 LaunchOwnerPanel.astro）.
  */
 import Base from '../layouts/Base.astro';
 import type { Server } from '../lib/model.ts';
@@ -35,6 +36,9 @@ import ServerReport from './ServerReport.astro';
 import Stars from './Stars.astro';
 import ActivityHeat from './ActivityHeat.astro';
 import CharityProfileCard from './CharityProfileCard.astro';
+import LaunchNotice from './LaunchNotice.astro';
+import LaunchOwnerPanel from './LaunchOwnerPanel.astro';
+import { featuredLaunch, type LaunchBoard } from '../lib/launches.ts';
 import type { ActivityProfile } from '../lib/activity-profile.ts';
 import { currentUser } from '../lib/user-auth.ts';
 import { communityView } from '../lib/community.ts';
@@ -86,9 +90,11 @@ interface Props {
   specramUrl: string | null;
   /** 近 7 天真实采样派生的作息热力与自动活跃标签 */
   activity: ActivityProfile;
+  /** 本服近期开荒记录（公开口径） */
+  launches: LaunchBoard;
 }
 
-const { activity, now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, version, peak24, uptime7, website, kook, qq, motdRuns, bedrockPort, relatedRows, relatedTitle, metaDesc, jsonLd, specram, specramUrl } = Astro.props;
+const { launches, activity, now, uptime7Count, s, pts, h, live, featured, verified, addr, tags, version, peak24, uptime7, website, kook, qq, motdRuns, bedrockPort, relatedRows, relatedTitle, metaDesc, jsonLd, specram, specramUrl } = Astro.props;
 
 // 社区：点赞与评价（个性化内容，页面缓存策略由页面 / 中间件负责）
 const user = currentUser(Astro.cookies);
@@ -106,6 +112,10 @@ const claimable = s.owner_user_id == null;
 const extraQq = !s.hide_address && qq;
 const extraKook = (!s.hide_address || qq) && kook;
 const extraWebsite = (!s.hide_address || qq || kook) && website;
+// 开荒预告条：正在开荒优先，其次最近的即将开荒；服主面板只给本服已认证并绑定的账号。
+const notice = featuredLaunch(launches);
+const noticeMore = launches.active.length + launches.upcoming.length - (notice ? 1 : 0);
+const isOwner = !!user && verified && s.owner_user_id === user.id;
 ---
 
 <Base title={`${s.name} · Minecraft 服务器 IP 地址与在线人数`} description={metaDesc}
@@ -122,6 +132,8 @@ const extraWebsite = (!s.hide_address || qq || kook) && website;
         <li aria-current="page">{s.name}</li>
       </ol>
     </nav>
+
+    {notice && <LaunchNotice launch={notice} more={noticeMore} />}
 
     <section class="dh enter" aria-labelledby="server-title" data-server-detail data-slug={s.slug} data-health={h}>
       <div class="dh-main">
@@ -394,6 +406,7 @@ const extraWebsite = (!s.hide_address || qq || kook) && website;
         </section>
 
         <OwnerAddressForm slug={s.slug} ownerUserId={s.verified_owner === 1 ? s.owner_user_id : null} />
+        {isOwner && <LaunchOwnerPanel slug={s.slug} board={launches} />}
         {claimable && (
           <OwnerClaim
             slug={s.slug}

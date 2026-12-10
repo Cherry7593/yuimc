@@ -23,7 +23,8 @@ export const GET: APIRoute = () => {
     return Number.isFinite(ms) ? day(ms) : emptyDirectoryDate;
   };
   const url = (path: string, date?: string) => `<url><loc>${(site.url + path).replaceAll('&', '&amp;')}</loc>${date ? `<lastmod>${date}</lastmod>` : ''}</url>`;
-  const urls = [url('/', latest('/')), url('/submit'),
+  // /pulse 每 5 分钟变化、/launches 随登记变化：都不声明 lastmod，不冒充有稳定修改日期。
+  const urls = [url('/', latest('/')), url('/submit'), url('/pulse'), url('/launches'),
     ...topics.map(t => url(t.path, latest(t.path))),
     ...entries.map(s => url(`/server/${encodeURIComponent(s.slug)}`, day(s.updated))),
   ];

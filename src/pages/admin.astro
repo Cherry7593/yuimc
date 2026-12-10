@@ -8,6 +8,9 @@ import Icon from '../components/Icon.astro';
 import Stars from '../components/Stars.astro';
 import HideAddressToggle from '../components/HideAddressToggle.astro';
 import AdminReports from '../components/AdminReports.astro';
+import AdminLaunches from '../components/AdminLaunches.astro';
+import { adminLaunches, launchTargets, type AdminLaunchRow } from '../lib/launches.ts';
+import { bjDate } from '../components/launches.ts';
 import { adminReports, reportCounts } from '../lib/reports.ts';
 import { REPORT_STATUSES, REPORT_STATUS_LABEL, adminReportsHref, parseReportFilter, type AdminReportRow, type ReportFilter } from '../components/report.ts';
 import { adminReviews, PAGE_SIZE as REVIEW_PAGE_SIZE, type AdminReviewRow } from '../lib/community.ts';
@@ -35,7 +38,8 @@ const configured = emailLogin || passwordLogin;
 const authed = configured && isAdmin(Astro.cookies);
 const filter: AdminStatusFilter = parseStatusFilter(Astro.url.searchParams.get('status'));
 const viewParam = Astro.url.searchParams.get('view');
-const view: 'servers' | 'reviews' | 'reports' = viewParam === 'reviews' ? 'reviews' : viewParam === 'reports' ? 'reports' : 'servers';
+const view: 'servers' | 'reviews' | 'reports' | 'launches' = viewParam === 'reviews' ? 'reviews' : viewParam === 'reports' ? 'reports'
+  : viewParam === 'launches' ? 'launches' : 'servers';
 const rpage = pageNumber(Astro.url.searchParams.get('rpage'));
 const servers: AdminServer[] = authed && view === 'servers' ? listForAdmin(filter) : [];
 const reviews: AdminReviewRow[] = authed && view === 'reviews' ? adminReviews(rpage) : [];
@@ -44,6 +48,8 @@ const reviewHref = (n: number) => (n <= 1 ? '/admin?view=reviews' : `/admin?view
 const reportFilter: ReportFilter = parseReportFilter(Astro.url.searchParams.get('rstatus'));
 const reports: AdminReportRow[] = authed && view === 'reports' ? adminReports(reportFilter, rpage) : [];
 const rcounts = authed ? reportCounts() : null;
+const launches: AdminLaunchRow[] = authed && view === 'launches' ? adminLaunches() : [];
+const targets = authed && view === 'launches' ? launchTargets() : [];
 const openReports = rcounts?.open ?? 0;
 const reportTabs = rcounts ? [...REPORT_STATUSES.map((k) => ({ key: k as ReportFilter, label: REPORT_STATUS_LABEL[k], n: rcounts[k] })),
   { key: 'all' as ReportFilter, label: '全部', n: REPORT_STATUSES.reduce((a, k) => a + rcounts[k], 0) }] : [];
@@ -67,7 +73,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
   : [];
 ---
 
-<Base title={authed ? (view === 'reports' ? '信息纠错 / 举报' : '收录管理') : '管理员登录'} noindex bare={!authed} router={false}>
+<Base title={authed ? (view === 'reports' ? '信息纠错 / 举报' : view === 'launches' ? '开荒日历' : '收录管理') : '管理员登录'} noindex bare={!authed} router={false}>
   {!configured && (
     <div class="gate">
       <section class="module gate-card" aria-labelledby="g-off">
@@ -109,7 +115,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
       <header class="page-head">
         <div>
           <p class="eyebrow">YuiMC 控制台</p>
-          <h1>{view === 'reviews' ? '评价管理' : view === 'reports' ? '信息纠错 / 举报' : '收录管理'}</h1>
+          <h1>{view === 'reviews' ? '评价管理' : view === 'reports' ? '信息纠错 / 举报' : view === 'launches' ? '开荒日历' : '收录管理'}</h1>
         </div>
         <nav class="views" aria-label="管理视图" data-admin-views>
           <a data-astro-reload data-astro-prefetch="false" href="/admin" class="view-tab" aria-current={view === 'servers' ? 'page' : undefined}><Icon name="signal" size={14} />服务器</a>
@@ -118,6 +124,7 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
             <Icon name="flag" size={14} />信息纠错 / 举报
             {openReports > 0 && <span class="num tab-n" data-admin-reports-open>{openReports}<span class="visually-hidden"> 条待处理</span></span>}
           </a>
+          <a data-astro-reload data-astro-prefetch="false" href="/admin?view=launches" class="view-tab" aria-current={view === 'launches' ? 'page' : undefined} data-admin-launches-tab><Icon name="sparkle" size={14} />开荒日历</a>
         </nav>
         <div class="head-actions">
           <button type="button" class="btn" data-act="probe-all"><Icon name="pulse" size={16} />全量探测</button>
@@ -144,6 +151,8 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
       <div class="notice" data-flash role="status" hidden><Icon name="info" size={16} /><span data-flash-text></span></div>
 
       {view === 'reports' && <AdminReports rows={reports} filter={reportFilter} page={rpage} now={now} />}
+
+      {view === 'launches' && <AdminLaunches rows={launches} targets={targets} today={bjDate(now)} />}
 
       {view === 'reviews' && (
         <section class="reviews" aria-labelledby="rv-admin-title" data-admin-reviews data-page={rpage}>
@@ -395,9 +404,9 @@ const tabs: { key: AdminStatusFilter; label: string; n: number }[] = counts
     color: var(--brand-fg);
   }
 
-  .page { padding-block: 2rem 1rem; display: grid; gap: 1.25rem; }
+  .page { padding-block: 2rem 1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
   .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; }
-  .views { margin-right: auto; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--bg-soft); }
+  .views { margin-right: auto; display: flex; gap: 2px; max-width: 100%; padding: 3px; overflow-x: auto; scrollbar-width: none; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--bg-soft); }
   /* 视图切换（.view-tab）与状态筛选（.tab）共用同一套分段样式，只有间距、圆角和选中色不同 */
   .view-tab,
   .tab {

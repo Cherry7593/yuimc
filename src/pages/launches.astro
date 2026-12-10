@@ -1,0 +1,102 @@
+---
+/**
+ * /launches —— 近期开荒与新周目日历：正在开荒 · 7 天内刚开 → 即将开荒 →（有数据时）近期往期。
+ * 数据来自 lib/launches.ts（只含公开公益服），与 GET /api/launches 同源。
+ * Hooks: [data-launches] · section[data-launch-group=active|upcoming|recent] · article[data-launch-card]（LaunchCard.astro）
+ *        · [data-launches-empty]
+ */
+import Base from '../layouts/Base.astro';
+import LaunchCard from '../components/LaunchCard.astro';
+import EmptyMascot from '../components/EmptyMascot.astro';
+import Icon from '../components/Icon.astro';
+import { site } from '../config/site.ts';
+import { launchBoard } from '../lib/launches.ts';
+import { LAUNCH_COPY } from '../components/launches.ts';
+import { fmtInt } from '../components/format.ts';
+
+const board = launchBoard(Date.now());
+const groups = [
+  { key: 'active', title: LAUNCH_COPY.activeHeading, hint: '现在进服，和大家同一天起步', icon: 'sparkle', items: board.active },
+  { key: 'upcoming', title: LAUNCH_COPY.upcomingHeading, hint: '先加群蹲着，开服第一时间进', icon: 'clock', items: board.upcoming },
+  { key: 'recent', title: LAUNCH_COPY.recentHeading, hint: '最近 30 天开过的新档', icon: 'trend', items: board.recent },
+] as const;
+const total = board.active.length + board.upcoming.length + board.recent.length;
+const base = site.url.replace(/\/+$/, '');
+const jsonLd = [{
+  '@context': 'https://schema.org', '@type': 'CollectionPage', name: LAUNCH_COPY.title, url: `${base}/launches`, inLanguage: 'zh-CN',
+  description: LAUNCH_COPY.subtitle, isPartOf: { '@type': 'WebSite', name: `${site.name} ${site.chineseName}`, url: `${base}/` },
+}];
+---
+
+<Base title={`${LAUNCH_COPY.title} · 正版公益服新档与大版本升级预告`} description={`${LAUNCH_COPY.subtitle}正在开荒、即将开荒的中文正版公益服一页看完。`} jsonLd={jsonLd}>
+  <div class="shell launches" data-launches>
+    <header class="launches-head enter" style="--enter-i:0">
+      <p class="eyebrow launches-eyebrow"><Icon name="sparkle" size={13} />新周目日历 · 北京时间</p>
+      <h1>{LAUNCH_COPY.title}</h1>
+      <p class="lede">{LAUNCH_COPY.subtitle}</p>
+    </header>
+
+    {total === 0 ? (
+      <div class="empty launches-empty enter" style="--enter-i:1" data-launches-empty>
+        <EmptyMascot />
+        <h2>近期暂无开荒计划</h2>
+        <p>{LAUNCH_COPY.empty}</p>
+        <div class="empty-cta">
+          <a href="/" class="btn btn-primary"><Icon name="search" size={15} />去发现服务器</a>
+          <a href="/submit" class="btn btn-ghost"><Icon name="plus" size={15} />提交服务器</a>
+        </div>
+      </div>
+    ) : (
+      groups.filter((g) => g.key !== 'recent' || g.items.length > 0).map((g, i) => (
+        <section class="lg enter" style={`--enter-i:${i + 1}`} aria-labelledby={`lg-${g.key}`} data-launch-group={g.key}>
+          <div class="lg-head">
+            <span class={`lg-mark is-${g.key}`} aria-hidden="true"><Icon name={g.icon} size={15} /></span>
+            <h2 id={`lg-${g.key}`}>{g.title}</h2>
+            <span class="lg-n num">{fmtInt(g.items.length)}</span>
+            <p class="lg-hint">{g.hint}</p>
+          </div>
+          {g.items.length ? (
+            <div class="lg-list">{g.items.map((l) => <LaunchCard launch={l} />)}</div>
+          ) : (
+            <p class="lg-empty" data-launch-group-empty>{g.key === 'active' ? '这 7 天还没有服务器开新档。' : '暂时还没有登记的开荒预告。'}</p>
+          )}
+        </section>
+      ))
+    )}
+
+    <p class="launches-foot">
+      <Icon name="info" size={14} />
+      <span>开荒计划由已认领的服主或管理员登记，日期均为北京时间；以服主公告为准。服主可前往自家服务器详情页的「{LAUNCH_COPY.ownerPanel}」面板登记或删除。</span>
+      <a class="link" href="/pulse">看全圈实时脉搏 →</a>
+    </p>
+  </div>
+</Base>
+
+<style>
+  .launches { display: flex; flex-direction: column; gap: 1.5rem; padding-top: 1.5rem; }
+  @media (min-width: 768px) { .launches { gap: 2rem; padding-top: 2.25rem; } }
+  .launches-head { display: flex; flex-direction: column; gap: 0.45rem; }
+  .launches-eyebrow { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--amber-fg); }
+  .launches-head h1 { font-size: clamp(1.55rem, 1.2rem + 1.6vw, 2.35rem); font-weight: 800; line-height: 1.2; letter-spacing: -0.025em; }
+  .launches-head .lede { font-size: 0.95rem; }
+
+  .lg { display: flex; flex-direction: column; gap: 0.85rem; min-width: 0; }
+  .lg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; }
+  .lg-head h2 { font-size: 1.1rem; font-weight: 750; letter-spacing: -0.01em; }
+  .lg-mark { display: grid; place-items: center; width: 1.85rem; height: 1.85rem; border-radius: var(--r-md); }
+  .lg-mark.is-active { background: var(--brand-soft); color: var(--brand-fg); }
+  .lg-mark.is-upcoming { background: var(--amber-soft); color: var(--amber-fg); }
+  .lg-mark.is-recent { background: var(--chip-bg); color: var(--fg-3); }
+  .lg-n { min-width: 1.5rem; padding: 0 0.4rem; border-radius: var(--r-pill); background: var(--chip-bg); color: var(--fg-3); font-size: 0.72rem; font-weight: 700; text-align: center; }
+  .lg-hint { flex-basis: 100%; padding-left: 2.45rem; font-size: 0.8rem; color: var(--fg-3); }
+  .lg-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.85rem; }
+  @media (min-width: 1024px) { .lg-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; } }
+  .lg[data-launch-group='recent'] :global(.lc) { box-shadow: none; background: var(--surface-2); }
+  .lg-empty { padding: 1rem 1.1rem; border-radius: var(--r-lg); border: 1px dashed var(--line-2); font-size: 0.85rem; color: var(--fg-3); }
+
+  .launches-empty { padding-block: 2rem; }
+  .empty-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; margin-top: 0.25rem; }
+  .launches-foot { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.4rem 0.75rem; font-size: 0.78rem; line-height: 1.6; color: var(--fg-3); }
+  .launches-foot > :global(svg) { flex: none; margin-top: 0.25rem; }
+  .launches-foot span { flex: 1 1 18rem; min-width: 0; }
+</style>

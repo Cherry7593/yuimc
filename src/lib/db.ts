@@ -2,6 +2,7 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { migrateCommunity } from './community-schema.ts';
+import { migrateLaunches } from './launches-schema.ts';
 import { LIVE_READING_SQL, liveSince, stillLive } from './live-directory.ts';
 import { hiddenAddressErrors, publicServer } from './address-privacy.ts';
 import { PUBLIC_LISTING_SQL, publicListingSql } from './directory-policy.ts';
@@ -76,6 +77,7 @@ export function db(): DatabaseSync {
     }
     migrateCharityProfile(d);
     migrateCommunity(d);
+    migrateLaunches(d);
     d.exec('COMMIT');
     connection = d;
     return d;

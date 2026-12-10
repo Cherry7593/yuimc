@@ -12,6 +12,8 @@ interface Props {
   name: string;
   slug: string;
   icon?: string | null;
+  /** 已经算好的公开图标 URL（/icon/<slug>?v=…，如脉搏 / 开荒快照）；给了就不再从 icon 推导。 */
+  src?: string | null;
   eager?: boolean;
   fetchpriority?: 'high' | 'low' | 'auto';
   size?: number;
@@ -19,7 +21,7 @@ interface Props {
 }
 
 const { name, slug, icon, size = 64, eager = false, fetchpriority, class: cls } = Astro.props;
-const src = serverIconUrl(slug, icon);
+const src = Astro.props.src !== undefined ? Astro.props.src : serverIconUrl(slug, icon);
 
 // grass, sky, amber, coral, violet, teal, rose, moss
 const HUES = [145, 205, 38, 14, 262, 176, 335, 88];

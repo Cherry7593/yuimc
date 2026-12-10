@@ -48,7 +48,7 @@ describe('public SEO topics', () => {
       insert.run('a first', 'two.example', Date.UTC(2025, 0, 9));
       const updatedXml = await (await sitemap({} as Parameters<typeof sitemap>[0])).text();
       const paths = [...updatedXml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => new URL(m[1]).pathname);
-      assert.deepEqual(paths, ['/', '/submit', ...topics.map(t => t.path), '/server/z-last', '/server/a%20first']);
+      assert.deepEqual(paths, ['/', '/submit', '/pulse', '/launches', ...topics.map(t => t.path), '/server/z-last', '/server/a%20first']);
       for (const path of ['/', '/tag/redstone', '/edition/java']) assert(updatedXml.includes(`${path}</loc><lastmod>2025-01-13</lastmod>`));
       assert(!xml.includes('/server/solo'));
     } finally { d.close(); }

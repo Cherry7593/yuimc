@@ -1,0 +1,113 @@
+---
+/**
+ * 开荒预告卡（/launches）：日期徽块（月 / 日 + 倒计时或刚开徽标）、类型标、服务器图标与名称、版本与公益微标、标题与一句话看点、
+ * 直达详情按钮（悬停预加载 + 软导航）。
+ * Hooks: article[data-launch-card][data-launch-id][data-group][data-kind] · [data-launch-countdown] · a[data-launch-link]
+ */
+import ServerIcon from './ServerIcon.astro';
+import Icon from './Icon.astro';
+import type { PublicLaunch } from '../lib/launches.ts';
+import { launchMonthDay } from './launches.ts';
+import { EDITION_SHORT } from './format.ts';
+
+interface Props { launch: PublicLaunch }
+const { launch: l } = Astro.props;
+const md = launchMonthDay(l.launchDate);
+const href = `/server/${encodeURIComponent(l.server.slug)}`;
+const KIND_ICON = { new_season: 'sparkle', major_update: 'bolt', event: 'flame' } as const;
+---
+
+<article class="lc" data-launch-card data-launch-id={l.id} data-group={l.group} data-kind={l.kind} aria-labelledby={`lc-${l.id}`}>
+  <div class="lc-date" data-group={l.group}>
+    <span class="lc-month">{md.month}</span>
+    <time class="lc-day num" datetime={l.launchDate}>{md.day}</time>
+    <span class="lc-count" data-launch-countdown>{l.countdown}</span>
+  </div>
+  <div class="lc-body">
+    <p class="lc-meta">
+      <span class={`lc-kind is-${l.kind}`}><Icon name={KIND_ICON[l.kind]} size={12} />{l.kindLabel}</span>
+      <time class="lc-full num" datetime={l.launchDate}>{l.launchDate}</time>
+    </p>
+    <h3 id={`lc-${l.id}`} class="lc-title">{l.title}</h3>
+    <p class="lc-summary">{l.summary}</p>
+    <div class="lc-foot">
+      <span class="lc-server">
+        <ServerIcon name={l.server.name} slug={l.server.slug} src={l.server.iconUrl} size={28} />
+        <b>{l.server.name}</b>
+      </span>
+      <span class="lc-tags">
+        <span class="tag">{EDITION_SHORT[l.server.edition] ?? l.server.edition}</span>
+        {l.server.versionRange && <span class="tag tag-mono tag-outline">{l.server.versionRange}</span>}
+        {l.server.charityTags.slice(0, 1).map((t) => <span class="tag lc-charity">{t}</span>)}
+      </span>
+      <a class="btn btn-sm lc-go" href={href} data-launch-link>
+        查看服务器
+        <Icon name="arrow-right" size={14} />
+      </a>
+    </div>
+  </div>
+</article>
+
+<style>
+  .lc {
+    display: grid;
+    grid-template-columns: 4.75rem minmax(0, 1fr);
+    gap: 1rem;
+    min-width: 0;
+    padding: 1rem;
+    border-radius: var(--r-lg);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    transition: border-color 180ms, box-shadow 200ms, transform 200ms var(--ease-out);
+  }
+  .lc:hover { border-color: var(--brand-line); box-shadow: var(--shadow-md); }
+  @media (min-width: 640px) { .lc { grid-template-columns: 5.5rem minmax(0, 1fr); gap: 1.25rem; padding: 1.15rem 1.25rem; } }
+  .lc-date {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.1rem;
+    align-self: start;
+    padding: 0.65rem 0.25rem 0.55rem;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    text-align: center;
+  }
+  .lc-date[data-group='active'] { border-color: var(--brand-line); background: var(--brand-soft); }
+  .lc-date[data-group='upcoming'] { border-color: var(--amber-line); background: var(--amber-soft); }
+  .lc-month { font-size: 0.72rem; font-weight: 650; color: var(--fg-3); }
+  .lc-day { font-size: 1.85rem; font-weight: 800; line-height: 1.05; letter-spacing: -0.04em; color: var(--fg); }
+  .lc-count { margin-top: 0.2rem; font-size: 0.68rem; font-weight: 700; white-space: nowrap; color: var(--fg-3); }
+  .lc-date[data-group='active'] .lc-count { color: var(--brand-fg); }
+  .lc-date[data-group='upcoming'] .lc-count { color: var(--amber-fg); }
+  .lc-body { display: flex; flex-direction: column; gap: 0.45rem; min-width: 0; }
+  .lc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; }
+  .lc-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 1.4rem;
+    padding: 0 0.55rem;
+    border-radius: var(--r-pill);
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+  .lc-kind.is-new_season { background: var(--brand-soft); color: var(--brand-fg); }
+  .lc-kind.is-major_update { background: var(--sky-soft); color: var(--sky-fg); }
+  .lc-kind.is-event { background: var(--coral-soft); color: var(--coral-fg); }
+  .lc-full { font-size: 0.72rem; color: var(--fg-3); }
+  .lc-title { font-size: 1.02rem; font-weight: 750; line-height: 1.4; color: var(--fg); overflow-wrap: anywhere; }
+  .lc-summary { font-size: 0.86rem; line-height: 1.65; color: var(--fg-2); overflow-wrap: anywhere; }
+  .lc-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-top: 0.25rem; padding-top: 0.6rem; border-top: 1px solid var(--line-soft); }
+  .lc-server { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; max-width: 100%; }
+  .lc-server b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.86rem; font-weight: 650; color: var(--fg); }
+  .lc-tags { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; min-width: 0; }
+  .lc-charity { background: var(--brand-soft); color: var(--brand-fg); }
+  .lc-go { margin-left: auto; border-radius: var(--r-pill); }
+  .lc-go :global(svg) { transition: transform 200ms var(--ease-out); }
+  .lc-go:hover :global(svg) { transform: translateX(2px); }
+  @media (max-width: 479px) { .lc-go { margin-left: 0; width: 100%; } }
+</style>
