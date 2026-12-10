@@ -1,6 +1,6 @@
 // 投稿与管理员写操作（全部参数化 SQL；列名只来自白名单）。
 import type { DatabaseSync } from 'node:sqlite';
-import { hiddenAddressErrors, slugRevealsAddress } from './address-privacy.ts';
+import { hiddenAddressErrors, redactAddress, slugRevealsAddress } from './address-privacy.ts';
 import { db, serverById } from './db.ts';
 import { isPublicListing } from './directory-policy.ts';
 import type { Edition, Server, Status } from './model.ts';
@@ -220,6 +220,15 @@ export function applyServerPatch(d: DatabaseSync, id: number, patch: AdminPatch,
     sets.push(...RESET_TARGET_SETS);
     d.prepare('DELETE FROM server_samples WHERE server_id=?').run(id);
     d.prepare('DELETE FROM probe_leases WHERE server_id=?').run(id);
+    // 开荒预告是服主自由文本，展示时只按「当前」地址脱敏：换址时把旧地址就地遮盖，避免换址后旧地址重新公开。
+    if (next.address.toLowerCase() !== String(cur.address).toLowerCase()) {
+      const old = String(cur.address);
+      const fix = d.prepare('UPDATE server_launches SET title=?, summary=?, updated_at=? WHERE id=?');
+      for (const l of d.prepare('SELECT id, title, summary FROM server_launches WHERE server_id=?').all(id)) {
+        const title = redactAddress(String(l.title), old), summary = redactAddress(String(l.summary), old);
+        if (title !== l.title || summary !== l.summary) fix.run(title, summary, now, l.id);
+      }
+    }
   }
   // 公开成员资格按中文正版公益准入判定（approved + cn + 正版 / 外置）。
   const wasPublic = isPublicListing(cur);

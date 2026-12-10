@@ -14,7 +14,7 @@ import { currentUser, type CurrentUser } from './user-auth.ts';
 import { SLUG_RE } from './validation.ts';
 import { cardCharityTags, CHARITY_FIELDS } from '../components/charity-profile.ts';
 import {
-  addDays, bjDate, LAUNCH_ACTIVE_DAYS, LAUNCH_COPY, LAUNCH_KIND_LABEL, LAUNCH_MAX_PER_SERVER, LAUNCH_RECENT_DAYS, launchCountdown, launchGroup,
+  addDays, bjDate, LAUNCH_ACTIVE_DAYS, LAUNCH_COPY, LAUNCH_KIND_LABEL, LAUNCH_MAX_PER_SERVER, LAUNCH_MAX_RECENT_PER_SERVER, LAUNCH_RECENT_DAYS, launchCountdown, launchGroup,
   validateLaunchDraft, type LaunchFieldError, type LaunchGroup, type LaunchKind,
 } from '../components/launches.ts';
 
@@ -112,12 +112,19 @@ export interface AdminLaunchRow {
   id: number; kind: LaunchKind; title: string; summary: string; launch_date: string; created_at: number;
   server_id: number; server_name: string; server_slug: string; server_public: boolean; creator: string | null;
 }
-/** 后台列表：最近 200 条，按开荒日期倒序；提交者只给昵称（不含邮箱）。含已下架服的旧记录，方便清理。 */
-export function adminLaunches(limit = 200): AdminLaunchRow[] {
-  return db().prepare(`SELECT l.id, l.kind, l.title, l.summary, l.launch_date, l.created_at, l.server_id,
+/**
+ * 后台列表，按开荒日期倒序：近 30 天及以后（可能出现在公开面）的记录全部列出，更早的只列最近 olderLimit 条。
+ * 提交者只给昵称（不含邮箱）。含已下架服的旧记录，方便清理。
+ */
+export function adminLaunches(olderLimit = 100, now = Date.now()): AdminLaunchRow[] {
+  const from = addDays(bjDate(now), -LAUNCH_RECENT_DAYS);
+  const select = `SELECT l.id, l.kind, l.title, l.summary, l.launch_date, l.created_at, l.server_id,
       s.name AS server_name, s.slug AS server_slug, (${publicListingSql('s')}) AS server_public, u.nickname AS creator
-    FROM server_launches l JOIN servers s ON s.id = l.server_id LEFT JOIN users u ON u.id = l.created_by_user_id
-    ORDER BY l.launch_date DESC, l.id DESC LIMIT ?`).all(limit).map(r => ({
+    FROM server_launches l JOIN servers s ON s.id = l.server_id LEFT JOIN users u ON u.id = l.created_by_user_id`;
+  const d = db();
+  const rows = [...d.prepare(`${select} WHERE l.launch_date >= ? ORDER BY l.launch_date DESC, l.id DESC`).all(from),
+    ...d.prepare(`${select} WHERE l.launch_date < ? ORDER BY l.launch_date DESC, l.id DESC LIMIT ?`).all(from, olderLimit)];
+  return rows.map(r => ({
     id: Number(r.id), kind: r.kind as LaunchKind, title: String(r.title), summary: String(r.summary), launch_date: String(r.launch_date),
     created_at: Number(r.created_at), server_id: Number(r.server_id), server_name: String(r.server_name), server_slug: String(r.server_slug),
     server_public: Boolean(r.server_public), creator: r.creator == null ? null : String(r.creator),
@@ -137,7 +144,7 @@ export interface LaunchActor {
   /** 写锁内复核管理员身份（邮箱管理员依赖实时会话与白名单，读体期间可能被撤销）；缺省视为仍有效。 */
   stillAdmin?: () => boolean;
 }
-export type CreateLaunchResult = { ok: true; id: number } | 'unauthorized' | 'not_found' | 'not_owner' | 'limit'
+export type CreateLaunchResult = { ok: true; id: number } | 'unauthorized' | 'not_found' | 'not_owner' | 'limit' | 'recent_limit'
   | { fields: Record<string, LaunchFieldError> };
 export type DeleteLaunchResult = 'ok' | 'unauthorized' | 'not_found' | 'not_owner';
 
@@ -176,6 +183,10 @@ export function createLaunch(slug: string, raw: Record<string, unknown>, who: La
     if (!actor.admin && !ownsServer(s, actor)) return 'not_owner';
     const v = validateLaunchDraft(raw, today);
     if (!v.ok) return { fields: v.fields };
+    const recentFrom = addDays(today, -LAUNCH_RECENT_DAYS);
+    if (Number(d.prepare('SELECT COUNT(*) AS n FROM server_launches WHERE server_id=? AND launch_date>=?').get(s.id, recentFrom)!.n) >= LAUNCH_MAX_RECENT_PER_SERVER) {
+      return 'recent_limit';
+    }
     const liveFrom = addDays(today, -LAUNCH_ACTIVE_DAYS);
     if (v.value.launch_date >= liveFrom) {
       const live = Number(d.prepare('SELECT COUNT(*) AS n FROM server_launches WHERE server_id=? AND launch_date>=?').get(s.id, liveFrom)!.n);
@@ -249,6 +260,7 @@ export async function handleLaunchCreate(ctx: Ctx, now?: number): Promise<Respon
   if (r === 'not_found') return jsonError(404, 'not_found');
   if (r === 'not_owner') return jsonError(403, 'not_owner');
   if (r === 'limit') return jsonError(409, 'launch_limit', { message: LAUNCH_COPY.limitReached });
+  if (r === 'recent_limit') return jsonError(409, 'launch_limit', { message: LAUNCH_COPY.recentLimitReached });
   if ('fields' in r) return jsonError(400, 'invalid_input', { fields: r.fields });
   return json({ ok: true, id: r.id }, 201);
 }

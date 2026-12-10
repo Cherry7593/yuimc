@@ -164,6 +164,17 @@ test('隐藏直连地址：榜单与 API 只给展示摘要，名称里的登记
   assert.ok(!/"address"|"port"|"qq_group"|"email"/.test(body), '公开 JSON 不含地址 / 端口 / 联系方式字段');
 });
 
+test('未知与真实零：在线服都没上报人数时此刻在线为 null；深夜榜按未舍入均值判定', () => {
+  addServer({ slug: 'mute', players: null });
+  assert.equal(pulseSnapshot(NOW).onlinePlayers, null);
+  const id = addServer({ slug: 'quiet', players: 0 });
+  assert.equal(pulseSnapshot(NOW).onlinePlayers, 0, '真实上报的 0 人保留');
+  // 0..2 点各 25 个样本里只有 1 人在线：小时均值 0.04，舍入为 0.0 也应上榜
+  for (const h of [0, 1, 2]) for (let i = 0; i < 25; i++) sample(id, bj(1, h, i * 2), i === 0 ? 1 : 0);
+  const owls = pulseSnapshot(NOW).nightOwls;
+  assert.deepEqual(owls.map(o => [o.slug, o.nightAvg]), [['quiet', 0]]);
+});
+
 test('短时快照：同一纪元内复用，新探测样本写入后立即失效', () => {
   const id = addServer({ slug: 'alpha', players: 3 });
   const first = pulseSnapshot(NOW);

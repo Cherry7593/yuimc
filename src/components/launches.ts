@@ -24,6 +24,8 @@ export const LAUNCH_PAST_DAYS = 14;
 export const LAUNCH_FUTURE_DAYS = 180;
 /** 单台服务器「正在开荒 + 即将开荒」的记录上限。 */
 export const LAUNCH_MAX_PER_SERVER = 5;
+/** 防刷：单台服务器近 30 天（含往期补登与未来）记录总数上限，保证公开日历与首页读取量有界。 */
+export const LAUNCH_MAX_RECENT_PER_SERVER = 10;
 /** 「正在开荒 · 7 天内刚开」窗口与「往期」窗口（天）。 */
 export const LAUNCH_ACTIVE_DAYS = 7;
 export const LAUNCH_RECENT_DAYS = 30;
@@ -37,6 +39,7 @@ export const LAUNCH_COPY = {
   recentHeading: '近期往期',
   ownerPanel: '登记新周目 / 开荒预告',
   limitReached: `每台服务器最多同时登记 ${LAUNCH_MAX_PER_SERVER} 条正在进行或即将开始的开荒计划，请先删除旧的预告。`,
+  recentLimitReached: `每台服务器近 30 天最多登记 ${LAUNCH_MAX_RECENT_PER_SERVER} 条开荒记录，请先删除旧的记录。`,
 } as const;
 
 export type LaunchGroup = 'active' | 'upcoming' | 'recent';

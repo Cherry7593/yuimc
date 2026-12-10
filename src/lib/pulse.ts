@@ -49,7 +49,8 @@ export interface TidePoint { t: number; players: number; activeServers: number }
 export interface HourTide { hour: number; players: number; activeServers: number }
 export interface PulseSnapshot {
   generatedAt: number;
-  onlinePlayers: number;
+  /** 此刻在线服上报人数之和；没有任何在线服上报人数时为 null（未知，不是 0 人） */
+  onlinePlayers: number | null;
   onlineServers: number;
   totalServers: number;
   peak24h: number | null;
@@ -124,7 +125,7 @@ function compute(now: number): PulseSnapshot {
 
   // 7 天平均作息：先单服该小时均值，再按小时求和。
   const tide7d: HourTide[] = Array.from({ length: 24 }, (_, hour) => ({ hour, players: 0, activeServers: 0 }));
-  const stats = new Map<number, { uptime7d: number | null; nightAvg: number | null; nightHours: number; samples: number; nightActive: boolean }>();
+  const stats = new Map<number, { uptime7d: number | null; nightAvg: number | null; nightRaw: number | null; nightHours: number; samples: number; nightActive: boolean }>();
   for (const s of servers) {
     const list = buckets.get(s.id) ?? [];
     let total = 0, online = 0, nightSum = 0, nightCovered = 0, nightHours = 0;
@@ -144,6 +145,7 @@ function compute(now: number): PulseSnapshot {
     stats.set(s.id, {
       uptime7d: total ? online / total : null,
       nightAvg: nightCovered ? r1(nightSum / nightCovered) : null,
+      nightRaw: nightCovered ? nightSum / nightCovered : null,
       nightHours,
       samples: total,
       nightActive: profileFromBuckets(list).badges.includes('night_active'),
@@ -158,8 +160,9 @@ function compute(now: number): PulseSnapshot {
 
   const hottest = live.filter(s => isNum(s.last_players_online))
     .sort((a, b) => b.last_players_online! - a.last_players_online! || a.id - b.id).slice(0, RANK_SIZE).map(card);
-  const nightOwls = servers.filter(s => st(s).nightHours >= NIGHT_MIN_HOURS && (st(s).nightAvg ?? 0) > 0)
-    .sort((a, b) => st(b).nightAvg! - st(a).nightAvg! || a.id - b.id).slice(0, RANK_SIZE).map(card);
+  // 用未舍入的均值判定与排序，展示时才保留一位小数。
+  const nightOwls = servers.filter(s => st(s).nightHours >= NIGHT_MIN_HOURS && (st(s).nightRaw ?? 0) > 0)
+    .sort((a, b) => st(b).nightRaw! - st(a).nightRaw! || a.id - b.id).slice(0, RANK_SIZE).map(card);
   const steadiest = servers.filter(s => st(s).samples >= STEADY_MIN_SAMPLES && st(s).uptime7d !== null)
     .sort((a, b) => st(b).uptime7d! - st(a).uptime7d! || byLatency(a, b) || a.id - b.id).slice(0, RANK_SIZE).map(card);
 
@@ -168,7 +171,8 @@ function compute(now: number): PulseSnapshot {
 
   return {
     generatedAt: now,
-    onlinePlayers: live.reduce((n, s) => n + (isNum(s.last_players_online) ? Math.max(0, s.last_players_online) : 0), 0),
+    onlinePlayers: live.some(s => isNum(s.last_players_online))
+      ? live.reduce((n, s) => n + (isNum(s.last_players_online) ? Math.max(0, s.last_players_online) : 0), 0) : null,
     onlineServers: live.length,
     totalServers: servers.length,
     peak24h: peak ? Math.round(peak.players) : null,

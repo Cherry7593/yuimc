@@ -6,6 +6,7 @@ import type { APIRoute } from 'astro';
 import { createContext } from 'astro/middleware';
 import { ADMIN_COOKIE, createAdminSession } from '../src/lib/auth.ts';
 import { db } from '../src/lib/db.ts';
+import { updateServer } from '../src/lib/actions.ts';
 import { migrateLaunches } from '../src/lib/launches-schema.ts';
 import { adminLaunches, createLaunch, featuredLaunch, launchBoard, launchLimiter, serverLaunches } from '../src/lib/launches.ts';
 import { createUserSession, USER_COOKIE } from '../src/lib/user-auth.ts';
@@ -194,6 +195,25 @@ test('每服上限：正在进行 + 即将开始的记录最多 5 条，第 6 �
   const past = await create('owner', { launch_date: addDays(today(), -9) });
   assert.equal(past.status, 201, '名额已满时仍可补登往期记录（不占正在 / 即将名额）');
   assert.equal((await create('owner', { launch_date: addDays(today(), -7) })).status, 409, '7 天内刚开的记录占名额');
+});
+
+test('防刷：单服近 30 天记录总数最多 10 条（含往期补登），第 11 条 409', async () => {
+  for (let i = 0; i < 10; i++) insert('mine', addDays(today(), -8 - (i % 6)));
+  const r = await create('owner', { launch_date: addDays(today(), -9) });
+  assert.equal(r.status, 409);
+  assert.match(r.body.message, /近 30 天最多登记 10 条/);
+  insert('theirs', addDays(today(), -9));
+  assert.equal((await create('admin', { slug: 'theirs', launch_date: addDays(today(), -9) })).status, 201, '按服务器计数');
+});
+
+test('隐藏服换地址：已有预告里的旧地址被就地遮盖，换址后不会重新公开', () => {
+  sql.prepare("UPDATE servers SET address='old.hidden-host.cn' WHERE id=?").run(ids.hidden!);
+  const id = insert('hidden', today(), '进服 old.hidden-host.cn:25566 开荒');
+  sql.prepare('UPDATE server_launches SET summary=? WHERE id=?').run('旧地址 old.hidden-host.cn 欢迎回来', id);
+  assert.ok(updateServer(ids.hidden!, { address: 'play.new-host.cn' }).ok);
+  const row = sql.prepare('SELECT title, summary FROM server_launches WHERE id=?').get(id)!;
+  assert.deepEqual({ ...row }, { title: '进服 [地址已隐藏] 开荒', summary: '旧地址 [地址已隐藏] 欢迎回来' });
+  assert.ok(!JSON.stringify(launchBoard()).includes('old.hidden-host'));
 });
 
 test('写锁内复核：读体期间被撤销的管理员退回普通账号权限；会话失效 401', () => {

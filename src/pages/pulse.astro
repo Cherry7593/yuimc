@@ -33,9 +33,9 @@ const jsonLd = [{
     </header>
 
     <dl class="pulse-readout enter" style="--enter-i:1" data-pulse-readout>
-      <div class="cell is-live" data-readout="online" data-health={p.onlineServers ? 'online' : 'unknown'}>
+      <div class="cell is-live" data-readout="online" data-health={p.onlinePlayers !== null ? 'online' : 'unknown'}>
         <dt><span class="led" aria-hidden="true"></span>此刻在线玩家</dt>
-        <dd class="num">{p.onlineServers ? fmtInt(p.onlinePlayers) : '—'}</dd>
+        <dd class="num">{p.onlinePlayers === null ? '—' : fmtInt(p.onlinePlayers)}</dd>
         <small>全圈实时合计</small>
       </div>
       <div class="cell" data-readout="servers">
