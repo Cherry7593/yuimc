@@ -12,12 +12,21 @@
  *   不支持时（fallback="swap"）在换页后给 <main> 补一个 160ms 的轻淡入，减少动效时直接切换。
  */
 import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from 'astro:transitions/client';
-import { fullLoadOnly } from './nav-policy.ts';
+import { fullLoadOnly, transitionDirection, type TransitionDir } from './nav-policy.ts';
 import { createNavProgress } from './nav-progress.ts';
 
 let inited = false;
+let pendingDir: TransitionDir = 'forward';
+let dirCleanTimer = 0;
 
 const progress = createNavProgress(() => document.querySelector<HTMLElement>('[data-nav-progress]'));
+
+const FALLBACK_FROM: Record<Exclude<TransitionDir, 'none'>, Keyframe> = {
+  forward: { opacity: 0, transform: 'translateY(14px)' },
+  back: { opacity: 0, transform: 'translateY(-10px)' },
+  'slide-left': { opacity: 0, transform: 'translateX(20px)' },
+  'slide-right': { opacity: 0, transform: 'translateX(-20px)' },
+};
 
 export function initRouter() {
   if (inited) return;
@@ -40,6 +49,9 @@ export function initRouter() {
       e.preventDefault(); // 路由器改为整页跳转；浏览器自带加载指示，不显示进度条
       return;
     }
+    window.clearTimeout(dirCleanTimer);
+    pendingDir = transitionDirection(e.from.pathname, e.to.pathname, e.direction === 'back' ? 'back' : 'forward');
+    document.documentElement.dataset.vtDir = pendingDir;
     progress.start();
   });
 
@@ -47,6 +59,7 @@ export function initRouter() {
     const e = event as TransitionBeforeSwapEvent;
     const root = e.newDocument.documentElement;
     root.classList.add('js');
+    root.dataset.vtDir = pendingDir;
     if (e.navigationType === 'traverse') {
       // Restore the mobile panel before Astro restores scrollY (a collapsed panel can clamp it).
       root.classList.add('restoring', 'jump');
@@ -64,15 +77,22 @@ export function initRouter() {
 
   document.addEventListener('astro:after-swap', () => {
     progress.finish();
-    // 没有 View Transition 的浏览器：路由器直接换 DOM，这里补一个克制的淡入
+    // 没有 View Transition 的浏览器：路由器直接换 DOM，按方向给 <main> 补一个轻柔过渡
     if (typeof (document as Document & { startViewTransition?: unknown }).startViewTransition !== 'function'
+      && pendingDir !== 'none'
       && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      document.getElementById('main')?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+      document.getElementById('main')?.animate?.(
+        [FALLBACK_FROM[pendingDir], { opacity: 1, transform: 'none' }],
+        { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+      );
     }
   });
 
   document.addEventListener('astro:page-load', () => {
     const root = document.documentElement;
     if (root.classList.contains('jump')) requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('jump', 'restoring')));
+    // View Transition 持续约 270ms，结束后清理方向标记（避免提前删除导致动画中途跳变，也不留给后续主题切换）
+    window.clearTimeout(dirCleanTimer);
+    dirCleanTimer = window.setTimeout(() => { delete document.documentElement.dataset.vtDir; }, 380);
   });
 }

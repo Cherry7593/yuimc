@@ -901,14 +901,49 @@
 }
 
 /* ===================================================================================== motion */
-/* Cross-document view transitions; opt-in style is inlined first in <head> (Base.astro). */
-::view-transition-group(site-header) { animation: none; z-index: 2; }
+/* 页面切换过渡：顶栏与进度条钉在顶层纹丝不动，主内容区 <main.page-main> 按导航方向丝滑切屏。
+   方向由 router.client.ts 写在 html[data-vt-dir]（forward / back / slide-left / slide-right / none）。 */
+main.page-main { view-transition-name: page-main; }
+html.theme-vt main.page-main { view-transition-name: none; }
+
+::view-transition-group(nav-progress) { animation: none; z-index: 4; }
+::view-transition-group(site-header) { animation: none; z-index: 3; }
 ::view-transition-old(site-header) { display: none; }
 ::view-transition-new(site-header) { animation: none; }
-::view-transition-old(root) { animation: 130ms ease-in both vt-out; }
-::view-transition-new(root) { animation: 200ms var(--ease-out) both vt-in; }
-@keyframes vt-out { to { opacity: 0; transform: translateY(-4px); } }
-@keyframes vt-in { from { opacity: 0; transform: translateY(8px); } }
+
+/* 整页根图层保持极轻过渡，避免背景与页脚跟着大晃 */
+::view-transition-old(root) { animation: 160ms ease-out both vt-fade-out; }
+::view-transition-new(root) { animation: 220ms var(--ease-out) both vt-fade-in; }
+
+/* 默认 / forward（首页进详情、进入新页面）：旧内容轻退上收，新内容自下方 16px 丝滑上浮 */
+::view-transition-group(page-main) { animation: none; z-index: 1; }
+::view-transition-old(page-main) { animation: 170ms cubic-bezier(0.4, 0, 1, 1) both vt-forward-out; }
+::view-transition-new(page-main) { animation: 270ms var(--ease-out) both vt-forward-in; }
+
+/* back（浏览器后退、子页返回首页）：方向反转，轻柔落回 */
+html[data-vt-dir='back']::view-transition-old(page-main) { animation: 160ms cubic-bezier(0.4, 0, 1, 1) both vt-back-out; }
+html[data-vt-dir='back']::view-transition-new(page-main) { animation: 260ms var(--ease-out) both vt-back-in; }
+
+/* 顶栏主标签横向切换（发现 ↔ 实时脉搏 ↔ 开荒日历 ↔ 提交）：轻盈左右横滑 */
+html[data-vt-dir='slide-left']::view-transition-old(page-main) { animation: 160ms cubic-bezier(0.4, 0, 1, 1) both vt-slide-left-out; }
+html[data-vt-dir='slide-left']::view-transition-new(page-main) { animation: 260ms var(--ease-out) both vt-slide-left-in; }
+html[data-vt-dir='slide-right']::view-transition-old(page-main) { animation: 160ms cubic-bezier(0.4, 0, 1, 1) both vt-slide-right-out; }
+html[data-vt-dir='slide-right']::view-transition-new(page-main) { animation: 260ms var(--ease-out) both vt-slide-right-in; }
+
+/* 同页仅改查询参数：无过渡不闪烁 */
+html[data-vt-dir='none']::view-transition-old(page-main),
+html[data-vt-dir='none']::view-transition-new(page-main),
+html[data-vt-dir='none']::view-transition-old(root),
+html[data-vt-dir='none']::view-transition-new(root) { animation: none; }
+
+@keyframes vt-forward-out { to { opacity: 0; transform: translateY(-10px) scale(0.992); } }
+@keyframes vt-forward-in { from { opacity: 0; transform: translateY(16px) scale(0.992); } }
+@keyframes vt-back-out { to { opacity: 0; transform: translateY(14px) scale(0.992); } }
+@keyframes vt-back-in { from { opacity: 0; transform: translateY(-10px) scale(0.992); } }
+@keyframes vt-slide-left-out { to { opacity: 0; transform: translateX(-22px); } }
+@keyframes vt-slide-left-in { from { opacity: 0; transform: translateX(22px); } }
+@keyframes vt-slide-right-out { to { opacity: 0; transform: translateX(22px); } }
+@keyframes vt-slide-right-in { from { opacity: 0; transform: translateX(-22px); } }
 /* Keep native details semantics (including keyboard and immediate `open` updates). */
 @supports selector(::details-content) and (interpolate-size: allow-keywords) and (transition-behavior: allow-discrete) {
   @media (prefers-reduced-motion: no-preference) {

@@ -9,6 +9,7 @@ import { heatIndexAt } from '../src/components/heat.ts';
 import { createNavProgress, SHOW_DELAY, type ProgressBar } from '../src/components/nav-progress.ts';
 import type { Server } from '../src/lib/model.ts';
 import { chromeState } from '../src/components/chrome.client.ts';
+import { transitionDirection } from '../src/components/nav-policy.ts';
 
 const state = (o: Partial<FilterState>): FilterState => ({ ...DEFAULT_STATE, tags: [], ...o });
 
@@ -208,4 +209,19 @@ test('顶栏微滚即出层次；回到顶部只在长页面滚过约 1.5 屏后
   assert.deepEqual(chromeState(5, 844, 5000), { scrolled: true, showTop: false });
   assert.deepEqual(chromeState(1300, 844, 5000), { scrolled: true, showTop: true });
   assert.deepEqual(chromeState(1300, 844, 1900), { scrolled: true, showTop: false }, '短页面不出现');
+});
+
+/* ------------------------------------------------------------------ 页面切换动画方向 */
+
+test('页面切换方向：顶栏主标签横向滑动、详情前进上浮、后退/返首回落、同路径不动画', () => {
+  assert.equal(transitionDirection('/', '/pulse'), 'slide-left');
+  assert.equal(transitionDirection('/pulse', '/launches'), 'slide-left');
+  assert.equal(transitionDirection('/submit', '/'), 'slide-right');
+  assert.equal(transitionDirection('/launches', '/pulse'), 'slide-right');
+  assert.equal(transitionDirection('/', '/server/tsl'), 'forward');
+  assert.equal(transitionDirection('/pulse', '/server/tsl'), 'forward');
+  assert.equal(transitionDirection('/server/tsl', '/'), 'back');
+  assert.equal(transitionDirection('/server/tsl', '/pulse', 'back'), 'back');
+  assert.equal(transitionDirection('/server/tsl/', '/server/tsl'), 'none');
+  assert.equal(transitionDirection('/', '/'), 'none');
 });
