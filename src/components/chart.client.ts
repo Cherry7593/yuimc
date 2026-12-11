@@ -2,7 +2,7 @@
  * Detail chart interactivity: 24H / 7D switch, pointer / touch hover and keyboard stepping.
  * Re-renders with the same renderPlot() used for the SSR first paint. Tooltip text uses textContent.
  */
-import { hitTest, MIN_POINTS, renderPlot, statTexts, STEP, unpack, yPercent, type Pt, type RangeKey, type Summary, type Tuple } from './chart.ts';
+import { hitTest, MIN_POINTS, renderPlot, statTexts, STEP, tipLeft, unpack, yPercent, type Pt, type RangeKey, type Summary, type Tuple } from './chart.ts';
 import { fmtDateTime, fmtInt, isNum, TZ_LABEL } from './format.ts';
 import { announce } from './copy.client.ts';
 
@@ -89,30 +89,45 @@ export function initChart(signal: AbortSignal) {
   };
 
   let bounds: DOMRect | undefined;
+  let limits: { minLeft: number; maxRight: number } | undefined;
   const rect = () => bounds ??= plot.getBoundingClientRect();
-  const invalidate = () => { bounds = undefined; };
+  /** 浮层可用的横向范围：外层 .chart-frame（含纵轴刻度留白），相对图表盒左缘。 */
+  const room = (box: DOMRect) => {
+    if (limits) return limits;
+    const frame = plot.parentElement?.getBoundingClientRect() ?? box;
+    return (limits = { minLeft: frame.left - box.left, maxRight: frame.right - box.left });
+  };
+  const invalidate = () => { bounds = undefined; limits = undefined; };
+  let glide = 0;
   const show = (i: number, box = rect()) => {
     const p = pts[i];
     if (!p) return;
+    if (i !== idx) {
+      idx = i;
+      dot.classList.toggle('is-off', !p.on);
+      time.dateTime = new Date(p.t).toISOString();
+      time.textContent = `${fmtDateTime(p.t)} ${TZ_LABEL}`;
+      online.hidden = latency.hidden = !p.on;
+      offline.hidden = p.on;
+      if (p.on) {
+        playerValue.textContent = players(p);
+        latencyValue.textContent = isNum(p.ms) ? `${fmtInt(p.ms)} ms` : '—';
+      }
+      tip.hidden = false;
+    }
     const f = Math.max(0, Math.min(1, (p.t - from) / (to - from)));
     const x = f * box.width;
     const y = (p.on && isNum(p.p) ? yPercent(p.p, yMax) / 100 : 1) * box.height;
     line.style.transform = `translate3d(${x}px,0,0)`;
     dot.style.transform = `translate3d(${x}px,${y}px,0)`;
-    tip.style.transform = f > 0.55 ? `translateX(calc(${x - 12}px - 100%))` : `translateX(${x + 12}px)`;
-    if (i === idx) return;
-    idx = i;
-    dot.classList.toggle('is-off', !p.on);
-    time.dateTime = new Date(p.t).toISOString();
-    time.textContent = `${fmtDateTime(p.t)} ${TZ_LABEL}`;
-    online.hidden = latency.hidden = !p.on;
-    offline.hidden = p.on;
-    if (p.on) {
-      playerValue.textContent = players(p);
-      latencyValue.textContent = isNum(p.ms) ? `${fmtInt(p.ms)} ms` : '—';
+    // 靠右自动翻到游标左侧，两侧都放不下时贴边：浮层永不被裁切
+    tip.style.transform = `translate3d(${tipLeft(x, tip.offsetWidth, box.width, room(box))}px,0,0)`;
+    if (!plot.classList.contains('is-active')) {
+      plot.classList.add('is-active');
+      // 首次出现直接就位；之后游标在采样点之间平滑滑动
+      cancelAnimationFrame(glide);
+      glide = requestAnimationFrame(() => { if (idx >= 0) plot.dataset.glide = ''; });
     }
-    tip.hidden = false;
-    plot.classList.add('is-active');
   };
 
   function cancelFrame() {
@@ -122,9 +137,11 @@ export function initChart(signal: AbortSignal) {
 
   function hide() {
     cancelFrame();
+    cancelAnimationFrame(glide);
     idx = -1;
     tip.hidden = true;
     plot.classList.remove('is-active');
+    delete plot.dataset.glide;
   }
 
   const updatePointer = () => {
@@ -153,6 +170,7 @@ export function initChart(signal: AbortSignal) {
   signal.addEventListener('abort', () => {
     resize.disconnect();
     cancelFrame();
+    cancelAnimationFrame(glide);
   }, { once: true });
   plot.addEventListener('pointermove', fromPointer, { signal, passive: true });
   plot.addEventListener('pointerdown', fromPointer, { signal, passive: true });

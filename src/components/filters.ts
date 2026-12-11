@@ -13,7 +13,7 @@
 import { chipsOf, TAG_CHIPS } from '../lib/play-styles.ts';
 import type { Edition as ServerEdition, Server } from '../lib/model.ts';
 import type { PublicAuthMode } from '../lib/directory-policy.ts';
-import { isNum, toRatio, truthy } from './format.ts';
+import { isNum, joinAddress, toRatio, truthy } from './format.ts';
 import { charityProfile } from './charity-profile.ts';
 import type { ActivityBadge } from '../lib/activity-profile.ts';
 
@@ -144,6 +144,36 @@ export const charityFilterCount = (s: FilterState) => Number(!!s.donation) + Num
 /** Badge on the mobile 「筛选」 toggle: panel filters only (search, the auth switch, sort and locale live outside it). */
 export const activeFilterCount = (s: FilterState) => s.tags.length + Number(!!s.ver) + Number(!!s.edition) + charityFilterCount(s);
 
+/* ------------------------------------------------------------------ active filter chips */
+
+/** 列表上方「已选条件」胶囊：一项生效条件一个，`next` 是移除这一项后的完整状态（其他条件与排序原样保留）。 */
+export interface ActiveChip {
+  /** 稳定键：auth / edition / ver / donation / redstone / wipe / wl / tag:<id> */
+  key: string;
+  label: string;
+  next: FilterState;
+}
+
+/**
+ * 生效筛选条件 → 胶囊（顺序：验证方式、端类型、版本、公益特征、玩法标签）。
+ * 搜索词不出胶囊（搜索框自带清空），locale 没有界面也不出；两者仍由「全部清除」一并重置。
+ */
+export function activeFilterChips(s: FilterState): ActiveChip[] {
+  const chips: ActiveChip[] = [];
+  const push = (key: string, label: string, next: Partial<FilterState>) => chips.push({ key, label, next: { ...s, tags: [...s.tags], ...next } });
+  if (s.auth) push('auth', AUTHS.find((o) => o.value === s.auth)?.label ?? s.auth, { auth: '' });
+  if (s.edition) push('edition', EDITIONS.find((o) => o.value === s.edition)?.label ?? s.edition, { edition: '' });
+  if (s.ver) push('ver', `版本 ${s.ver}`, { ver: '' });
+  for (const c of CHARITY_FILTERS) if (s[c.name] === c.value) push(c.name, c.label, { [c.name]: '' });
+  for (const t of s.tags) push(`tag:${t}`, t, { tags: s.tags.filter((x) => x !== t) });
+  return chips;
+}
+
+/** 按胶囊键移除一项条件；键不存在（例如已被别处移除）时原样返回。 */
+export function removeFilterChip(s: FilterState, key: string): FilterState {
+  return activeFilterChips(s).find((c) => c.key === key)?.next ?? s;
+}
+
 /* ------------------------------------------------------------------ versions */
 
 // Group patches by release line; support both 1.21.x and year-based 26.3.x.
@@ -197,6 +227,23 @@ export interface Facet {
   ms: number;
   /** 自动活跃标签（近 7 天真实采样派生） */
   act: ActivityBadge[];
+  /** 挑服弹窗「一键复制」：公开服给地址，隐藏直连地址的服只给 QQ 群号，两者都没有为 null。 */
+  join: JoinHint;
+}
+
+export type JoinHint = { kind: 'addr' | 'qq'; text: string } | null;
+
+/**
+ * 玩家加入方式的公开摘要（会序列化进公开 HTML 的 data-facet）。
+ * 隐私红线：hide_address 时绝不返回登记地址或端口，只给服主公开的 QQ 群号。
+ */
+export function joinHint(s: Pick<Server, 'address' | 'port' | 'edition' | 'hide_address' | 'qq_group'>): JoinHint {
+  if (truthy(s.hide_address)) {
+    const qq = typeof s.qq_group === 'string' ? s.qq_group.trim() : '';
+    return qq ? { kind: 'qq', text: qq } : null;
+  }
+  const addr = typeof s.address === 'string' && s.address.trim() ? joinAddress(s.address.trim(), s.port, s.edition) : '';
+  return addr ? { kind: 'addr', text: addr } : null;
 }
 
 export function versionCatalog(servers: Pick<Server, 'version_range' | 'last_version'>[]): number[] {
@@ -230,6 +277,7 @@ export function facetOf(s: Server, opts: { catalog: number[]; live: boolean; pea
     wl: charity.whitelist_mode ?? '',
     ms: opts.live && isNum(s.last_latency_ms) ? s.last_latency_ms : -1,
     act: opts.badges ? [...opts.badges] : [],
+    join: joinHint(s),
   };
 }
 

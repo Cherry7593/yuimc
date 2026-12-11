@@ -7,6 +7,7 @@
  * 未标注的档案字段（''）不加分也不扣分，绝不当成某个取值。
  */
 import type { ActivityBadge } from '../lib/activity-profile.ts';
+import type { JoinHint } from './filters.ts';
 
 export type Play = 'building' | 'redstone' | 'social' | 'minigame';
 export type Entry = 'strict' | 'open' | 'skin';
@@ -55,6 +56,8 @@ export interface PickerCandidate {
   players: number;
   ms: number;
   act: ActivityBadge[] | string[];
+  /** 一键复制：公开地址或（隐藏直连地址时）QQ 群号，来自 facetOf 的 joinHint */
+  join?: JoinHint;
 }
 
 export interface PickResult {
@@ -67,6 +70,14 @@ export interface PickResult {
   ms: number;
   /** 当前在线（人数可能未知，此时 players 为 -1） */
   live: boolean;
+  /** 结果卡「复制地址 / 复制群号」；只透传候选自带的公开信息，从不自行拼地址 */
+  join: JoinHint;
+}
+
+/** 结果卡复制按钮文案；没有可复制的公开信息时为 null。 */
+export function joinCopy(join: JoinHint | undefined): { text: string; what: string; label: string } | null {
+  if (!join || !join.text) return null;
+  return join.kind === 'qq' ? { text: join.text, what: 'QQ 群号', label: '复制群号' } : { text: join.text, what: '服务器地址', label: '复制地址' };
 }
 
 const isLive = (c: PickerCandidate) => c.live ?? c.players >= 0;
@@ -184,5 +195,6 @@ export function pickServers(candidates: readonly PickerCandidate[], prefs: Picke
   const near = scored.filter(x => !x.exactMatch && isLive(x.c)).sort(order);
   return [...exact, ...near].slice(0, Math.max(0, limit)).map(x => ({
     slug: x.c.slug, name: x.c.name, score: x.score, exactMatch: x.exactMatch, reason: x.reason, players: x.c.players, ms: x.c.ms, live: isLive(x.c),
+    join: x.c.join && (x.c.join.kind === 'addr' || x.c.join.kind === 'qq') && x.c.join.text ? { kind: x.c.join.kind, text: x.c.join.text } : null,
   }));
 }

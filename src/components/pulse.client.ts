@@ -4,6 +4,7 @@
  */
 import { nearestTide, TIDE_KEYS, TIDE_LABEL, tideReadout, tideSeries, tideYPercent, type TideKey, type TidePt } from './pulse-chart.ts';
 import { announce } from './copy.client.ts';
+import { tipLeft } from './chart.ts';
 
 export function initPulseTide(signal: AbortSignal) {
   const root = document.querySelector<HTMLElement>('[data-tide]');
@@ -55,34 +56,49 @@ function bindPlot(plot: HTMLElement, key: TideKey, pts: TidePt[], signal: AbortS
   let frame: number | null = null;
   let clientX = 0;
   let box: DOMRect | undefined;
+  let limits: { minLeft: number; maxRight: number } | undefined;
   const rect = () => (box ??= plot.getBoundingClientRect());
-  const invalidate = () => { box = undefined; };
+  /** 浮层可用的横向范围：所在面板（含纵轴刻度留白），相对图表盒左缘。 */
+  const room = (b: DOMRect) => {
+    if (limits) return limits;
+    const frame = plot.parentElement?.getBoundingClientRect() ?? b;
+    return (limits = { minLeft: frame.left - b.left, maxRight: frame.right - b.left });
+  };
+  const invalidate = () => { box = undefined; limits = undefined; };
+  let glide = 0;
 
   const show = (i: number, b = rect()) => {
     const p = pts[i];
     if (!p || !b.width) return;
+    if (i !== idx) {
+      idx = i;
+      const r = tideReadout(key, p);
+      time.textContent = r.when;
+      if (key === '24h' && typeof p.t === 'number') time.dateTime = new Date(p.t).toISOString();
+      players.textContent = r.players;
+      servers.textContent = r.servers;
+      dot.classList.toggle('is-off', p.n <= 0);
+      tip.hidden = false;
+    }
     const x = p.x * b.width;
     const y = (p.n > 0 ? tideYPercent(p.v, yMax) / 100 : 1) * b.height;
     line.style.transform = `translate3d(${x}px,0,0)`;
     dot.style.transform = `translate3d(${x}px,${y}px,0)`;
-    tip.style.transform = p.x > 0.55 ? `translate3d(calc(${x - 12}px - 100%),0,0)` : `translate3d(${x + 12}px,0,0)`;
-    if (i === idx) return;
-    idx = i;
-    const r = tideReadout(key, p);
-    time.textContent = r.when;
-    if (key === '24h' && typeof p.t === 'number') time.dateTime = new Date(p.t).toISOString();
-    players.textContent = r.players;
-    servers.textContent = r.servers;
-    dot.classList.toggle('is-off', p.n <= 0);
-    tip.hidden = false;
-    plot.classList.add('is-active');
+    tip.style.transform = `translate3d(${tipLeft(x, tip.offsetWidth, b.width, room(b))}px,0,0)`;
+    if (!plot.classList.contains('is-active')) {
+      plot.classList.add('is-active');
+      cancelAnimationFrame(glide);
+      glide = requestAnimationFrame(() => { if (idx >= 0) plot.dataset.glide = ''; });
+    }
   };
   const cancel = () => { if (frame !== null) cancelAnimationFrame(frame); frame = null; };
   const hide = () => {
     cancel();
+    cancelAnimationFrame(glide);
     idx = -1;
     tip.hidden = true;
     plot.classList.remove('is-active');
+    delete plot.dataset.glide;
   };
   const update = () => {
     frame = null;
@@ -100,7 +116,7 @@ function bindPlot(plot: HTMLElement, key: TideKey, pts: TidePt[], signal: AbortS
   window.addEventListener('scroll', invalidate, { signal, passive: true, capture: true });
   const ro = new ResizeObserver(() => { invalidate(); if (idx >= 0) show(idx); });
   ro.observe(plot);
-  signal.addEventListener('abort', () => { ro.disconnect(); cancel(); }, { once: true });
+  signal.addEventListener('abort', () => { ro.disconnect(); cancel(); cancelAnimationFrame(glide); }, { once: true });
   plot.addEventListener('pointerenter', invalidate, on);
   plot.addEventListener('pointermove', fromPointer, { signal, passive: true });
   plot.addEventListener('pointerdown', fromPointer, { signal, passive: true });

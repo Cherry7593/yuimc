@@ -9,11 +9,13 @@
  *        radio[name=auth|edition] ([data-auth-seg]), checkbox[name=tag], select[name=ver|sort],
  *        [data-charity-filter] checkbox[name=donation|redstone|wipe|wl]（公益特征；同 name 两项互斥）,
  *        [data-finder-toggle], [data-filter-reset], [data-result-count], [data-active-count],
- *        button[data-picker-open]（「帮我挑服」，弹窗见 ServerPicker.astro）.
+ *        button[data-picker-open]（「帮我挑服」，弹窗见 ServerPicker.astro）,
+ *        [data-active-filters] > ul[data-af-list] > li > a[data-af-key]（已选条件胶囊，点击移除该项；无 JS 时是普通链接）· a[data-af-clear]（全部清除）.
+ * 快捷键：不在输入框内时按 / 或 ⌘K / Ctrl+K 聚焦搜索；搜索框内 Esc 先清空、再按失焦。
  */
 import Icon from './Icon.astro';
 import { TAG_CHIPS } from '../lib/play-styles.ts';
-import { AUTHS, CHARITY_FILTERS, EDITIONS, SORTS, activeFilterCount, isFiltered, type FilterState } from './filters.ts';
+import { AUTHS, CHARITY_FILTERS, EDITIONS, SORTS, activeFilterChips, activeFilterCount, isFiltered, stateToQuery, type FilterState } from './filters.ts';
 
 interface Props {
   state: FilterState;
@@ -25,6 +27,7 @@ interface Props {
 const { state, versions, total, shown } = Astro.props;
 const activeCount = activeFilterCount(state);
 const filtered = isFiltered(state);
+const chips = activeFilterChips(state);
 ---
 
 <form class="discover shell" action="/" method="get" aria-label="发现服务器" data-finder>
@@ -43,7 +46,7 @@ const filtered = isFiltered(state);
         spellcheck="false"
         enterkeyhint="search"
         maxlength="80"
-        aria-keyshortcuts="/"
+        aria-keyshortcuts="/ Meta+K Control+K"
         data-search
       />
       <kbd class="kbd finder-kbd" aria-hidden="true" title="按 / 聚焦搜索">/</kbd>
@@ -74,9 +77,27 @@ const filtered = isFiltered(state);
       <p class="finder-count" aria-live="polite" data-result-count>
         <b class="num" data-count-shown>{shown}</b><span class="finder-of"> / <span class="num" data-count-total>{total}</span></span> 个服务器
       </p>
-      <a href="/" class="finder-reset-inline" data-filter-reset hidden={!filtered}>
+    </div>
+
+    <div class="af" role="group" aria-label="已选筛选条件" data-active-filters hidden={!chips.length}>
+      <ul class="af-list" data-af-list>
+        {
+          chips.map((c) => (
+            <li>
+              <a href={`/${stateToQuery(c.next)}`} class="af-chip" data-af-key={c.key} aria-label={`移除筛选：${c.label}`}>
+                <span>{c.label}</span>
+                <Icon name="x" size={12} />
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+      <template data-af-tpl>
+        <li><a href="/" class="af-chip" data-af-key=""><span></span><Icon name="x" size={12} /></a></li>
+      </template>
+      <a href="/" class="af-clear" data-filter-reset data-af-clear hidden={!filtered}>
         <Icon name="reset" size={13} />
-        重置筛选
+        全部清除
       </a>
     </div>
   </div>
@@ -213,9 +234,10 @@ const filtered = isFiltered(state);
     .toolbar {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-areas: 'search sort' 'meta meta';
+      grid-template-areas: 'search sort' 'meta meta' 'chips chips';
       gap: 0.75rem;
     }
+    .af { grid-area: chips; }
     .finder-search { grid-area: search; }
     .toolbar-row { grid-area: sort; }
     .toolbar-meta { grid-area: meta; }
@@ -234,9 +256,20 @@ const filtered = isFiltered(state);
   }
   .finder-input { min-height: 3rem; padding-left: 2.75rem; padding-right: 2.75rem; font-size: 0.95rem; box-shadow: var(--shadow-sm); }
   .finder-input::-webkit-search-cancel-button { -webkit-appearance: none; }
-  .finder-kbd { position: absolute; right: 0.85rem; top: 50%; transform: translateY(-50%); pointer-events: none; }
+  .finder-input { transition: border-color 160ms, box-shadow 200ms var(--ease-out); }
+  .finder-search:focus-within :global(.finder-search-ic) { color: var(--brand-fg); }
+  .finder-search :global(.finder-search-ic) { transition: color 160ms; }
+  /* 键帽提示 ↔ 清空按钮：同一个位置交叉淡入淡出 */
+  .finder-kbd {
+    position: absolute;
+    right: 0.85rem;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    transition: opacity 160ms var(--ease-out), transform 200ms var(--ease-out);
+  }
   .finder-search:focus-within .finder-kbd,
-  .finder-search:has(.finder-clear:not([hidden])) .finder-kbd { display: none; }
+  .finder-search:has(.finder-clear:not([hidden])) .finder-kbd { opacity: 0; transform: translateY(-50%) scale(0.85); }
   @media (hover: none) { .finder-kbd { display: none; } }
   .finder-clear {
     position: absolute;
@@ -250,10 +283,13 @@ const filtered = isFiltered(state);
     border-radius: var(--r-sm);
     color: var(--fg-3);
     cursor: pointer;
-    transition: background-color 150ms, color 150ms;
+    transition: background-color 150ms, color 150ms, opacity 160ms var(--ease-out), transform 200ms var(--ease-out);
+  }
+  @starting-style {
+    .finder-clear:not([hidden]) { opacity: 0; transform: translateY(-50%) scale(0.7); }
   }
   .finder-clear:hover { color: var(--fg); background: var(--bg-soft); }
-  .finder-clear:active { background: var(--line-soft); }
+  .finder-clear:active { background: var(--line-soft); transform: translateY(-50%) scale(0.92); }
 
   .toolbar-row { display: flex; gap: 0.6rem; min-width: 0; }
   .finder-toggle { flex: none; min-height: 2.75rem; }
@@ -291,12 +327,61 @@ const filtered = isFiltered(state);
   .finder-count { margin-right: auto; font-size: 0.85rem; color: var(--fg-3); }
   .finder-count b { display: inline-block; color: var(--fg); font-weight: 700; } /* inline-block: the count tick can translate */
   .finder-of { color: var(--fg-3); }
-  .finder-reset-inline,
   .filters-reset { font-size: 0.8rem; font-weight: 600; color: var(--brand-fg); border-radius: 4px; }
-  .finder-reset-inline { display: inline-flex; align-items: center; gap: 0.3rem; }
-  .finder-reset-inline:hover,
   .filters-reset:hover { text-decoration: underline; text-underline-offset: 3px; }
-  @media (min-width: 1024px) { .finder-reset-inline { display: none !important; } }
+
+  /* ---------------------------------------------------------------- active filter chips */
+  .af { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; min-width: 0; margin-top: -0.25rem; }
+  .af-list { display: flex; flex-wrap: wrap; gap: 0.4rem; min-width: 0; max-width: 100%; }
+  .af-list li { display: flex; min-width: 0; max-width: 100%; }
+  .af-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 1.875rem;
+    padding: 0 0.4rem 0 0.7rem;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--brand-line);
+    background: var(--brand-soft);
+    color: var(--brand-fg);
+    font-size: 0.78rem;
+    font-weight: 600;
+    transition: border-color 150ms, background-color 150ms, transform 120ms var(--ease-out), opacity 180ms var(--ease-out);
+  }
+  .af-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .af-chip :global(svg) {
+    flex: none;
+    box-sizing: content-box;
+    padding: 0.2rem;
+    border-radius: 50%;
+    opacity: 0.75;
+    transition: background-color 150ms, opacity 150ms;
+  }
+  .af-chip:hover { border-color: var(--brand-fg); }
+  .af-chip:hover :global(svg) { opacity: 1; background: color-mix(in srgb, var(--brand-fg) 14%, transparent); }
+  .af-chip:active { transform: scale(0.96); }
+  @starting-style {
+    .af-chip { opacity: 0; transform: scale(0.9); }
+  }
+  .af-clear {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 1.875rem;
+    padding: 0 0.5rem;
+    border-radius: var(--r-sm);
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--fg-3);
+    transition: color 150ms, background-color 150ms;
+  }
+  .af-clear:hover { color: var(--fg); background: var(--bg-soft); }
+  @media (pointer: coarse) {
+    .af-chip, .af-clear { min-height: 2.25rem; }
+  }
+  @media (forced-colors: active) { .af-chip { border-color: CanvasText; } }
 
   /* ---------------------------------------------------------------- sidebar */
   .filters {

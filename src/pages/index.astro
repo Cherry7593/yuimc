@@ -119,8 +119,8 @@ const title = `中文正版公益 Minecraft 服务器目录 · 正版与外置�
             <div class="empty" data-filter-empty hidden={visible.size > 0}>
               <EmptyMascot />
               <h3>没找到匹配的服务器</h3>
-              <p>换个关键词，或重置筛选再看看。</p>
-              <a href="/" class="btn btn-sm" data-filter-empty-reset>
+              <p>换个关键词，或一键重置筛选再看看。</p>
+              <a href="/" class="btn empty-reset" data-filter-empty-reset>
                 <Icon name="reset" size={14} />
                 重置筛选
               </a>
@@ -250,4 +250,9 @@ const title = `中文正版公益 Minecraft 服务器目录 · 正版与外置�
   .hot-list { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; font-size: 0.875rem; overflow-wrap: anywhere; }
   .hot-list .num { color: var(--fg-3); white-space: nowrap; }
   .empty { gap: 0.6rem; padding: 1.5rem 1rem; }
+  /* 无结果时的一键重置：品牌浅绿，醒目但不抢戏 */
+  .empty-reset { margin-top: 0.25rem; border-color: var(--brand-line); background: var(--brand-soft); color: var(--brand-fg); }
+  .empty-reset:hover { border-color: var(--brand-fg); background: var(--brand-soft); color: var(--brand-fg); }
+  .empty-reset :global(svg) { transition: transform 320ms var(--ease-out); }
+  .empty-reset:hover :global(svg) { transform: rotate(-120deg); }
 </style>

@@ -31,7 +31,7 @@ test('红石 + 严格白名单 + 夜猫子：全中的生电服排第一，理�
   const picks = pickServers(POOL, { play: 'redstone', entry: 'strict', schedule: 'night' });
   assert.equal(picks.length, 3);
   assert.deepEqual(picks[0], { slug: 'tech', name: 'TECH', score: picks[0]!.score, exactMatch: true,
-    reason: '生电友好 · 深夜时段仍有稳定活人 · 零赞助无氪金', players: 30, ms: 40, live: true });
+    reason: '生电友好 · 深夜时段仍有稳定活人 · 零赞助无氪金', players: 30, ms: 40, live: true, join: null });
   assert.ok(!picks.some(p => p.slug === 'ghost'), '离线服即使全中也不推荐');
   assert.deepEqual(picks.slice(1).map(p => p.exactMatch), [false, false], '只有 1 台强匹配，其余为相近推荐');
 });

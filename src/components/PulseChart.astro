@@ -173,6 +173,29 @@ const live = isLive(reading.health);
   }
   :global(:root[data-theme='dark']) .range-btn[aria-pressed='true'] { background: var(--surface-2); }
   .range-btn:focus-visible { outline-offset: 1px; }
+  .range-btn:active { transform: scale(0.96); }
+  /* 分段控件：一块滑块在两个等宽选项之间滑动（无 :has() 时退回逐项高亮） */
+  @supports selector(:has(*)) {
+    .range { position: relative; isolation: isolate; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+    .range::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      inset-block: 3px;
+      left: 3px;
+      width: calc((100% - 8px) / 2);
+      border-radius: 9px;
+      background: var(--surface);
+      box-shadow: var(--shadow-sm), 0 0 0 1px var(--line);
+      transform: translateX(calc(var(--i, 0) * (100% + 2px)));
+      transition: transform 260ms var(--ease-out);
+    }
+    :global(:root[data-theme='dark']) .range::before { background: var(--surface-2); }
+    .range:has(> :nth-child(2)[aria-pressed='true']) { --i: 1; }
+    .range .range-btn[aria-pressed='true'] { background: transparent; box-shadow: none; }
+    .range-btn { transition: color 200ms, transform 120ms var(--ease-out); }
+  }
+  @media (forced-colors: active) { .range::before { display: none; } .range-btn[aria-pressed='true'] { outline: 2px solid Highlight; } }
 
   /* 窄屏 3 + 2 两行（6 列栅格），宽屏一行五格 */
   .chart-stats {

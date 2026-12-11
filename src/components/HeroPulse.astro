@@ -102,6 +102,8 @@ const tip = lastProbe
 
 <style>
   .hero-pulse {
+    position: relative;
+    isolation: isolate;
     display: flex;
     align-items: center;
     gap: 0.75rem 0.9rem;
@@ -116,11 +118,26 @@ const tip = lastProbe
     color: var(--fg-2);
     transition: border-color 180ms, box-shadow 200ms var(--ease-out), transform 140ms var(--ease-out);
   }
+  /* 悬停时整条轻微提亮：叠一层品牌浅绿渐变淡入（渐变本身无法过渡） */
+  .hero-pulse::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: linear-gradient(102deg, var(--brand-soft) 0%, color-mix(in srgb, var(--brand-soft) 45%, transparent) 55%, transparent 100%);
+    opacity: 0;
+    transition: opacity 220ms var(--ease-out);
+    pointer-events: none;
+  }
   .hero-pulse:hover {
     border-color: var(--brand-line);
     box-shadow: var(--shadow-md);
   }
+  .hero-pulse:hover::before { opacity: 1; }
+  .hero-pulse:hover .hp-line { stroke-width: 2.2; }
   .hero-pulse:active { transform: translateY(1px); }
+  .hero-pulse:focus-visible { outline-offset: 3px; }
 
   @media (prefers-reduced-motion: no-preference) {
     .hero-pulse[data-health='online'] .led::after {
@@ -182,6 +199,23 @@ const tip = lastProbe
     background: var(--chart-line);
     box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px color-mix(in srgb, var(--chart-line) 28%, transparent);
   }
+  /* 末端呼吸光：慢、淡、只在无减少动效偏好时出现 */
+  @media (prefers-reduced-motion: no-preference) {
+    .hp-dot::after {
+      content: '';
+      position: absolute;
+      inset: -3px;
+      border-radius: 50%;
+      background: var(--chart-line);
+      opacity: 0;
+      animation: hp-breathe 3.2s ease-in-out infinite;
+    }
+  }
+  @keyframes hp-breathe {
+    0%, 100% { transform: scale(0.6); opacity: 0; }
+    45% { transform: scale(1.5); opacity: 0.2; }
+  }
+  .hp-line { transition: stroke-width 200ms var(--ease-out); }
   .hp-wait {
     position: relative;
     display: flex;

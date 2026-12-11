@@ -301,3 +301,17 @@ export function renderPlot(pts: Pt[], range: RangeKey, now: number): { html: str
 export function seriesFor(pts: Pt[], range: RangeKey, now: number): Pt[] {
   return inWindow(pts, now - RANGES[range].hours * HOUR, now);
 }
+
+/**
+ * 悬浮读数的横向位置（相对图表盒左缘的 px）：默认贴在游标右侧 gap 处；右侧放不下就翻到左侧；
+ * 两侧都放不下（窄屏）时夹在 [minLeft, maxRight - tipW] 内，保证浮层永远不被裁切、不撑出页面。
+ * minLeft / maxRight 一般取外层容器相对图表盒的边界（可越过纵轴刻度留白，但不越过模块）。
+ * 走势图（chart.client.ts）与全圈潮汐（pulse.client.ts）共用。
+ */
+export function tipLeft(x: number, tipW: number, boxW: number, { gap = 12, minLeft = 0, maxRight = boxW }: { gap?: number; minLeft?: number; maxRight?: number } = {}): number {
+  const right = x + gap;
+  if (right + tipW <= maxRight) return right;
+  const left = x - gap - tipW;
+  if (left >= minLeft) return left;
+  return Math.max(minLeft, Math.min(maxRight - tipW, x - tipW / 2));
+}

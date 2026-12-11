@@ -5,7 +5,7 @@
  * 失败：{ ok:false, error, fields? }；fields 值可能是错误码，也可能是中文说明（如 hide_address）。
  */
 import { DEFAULT_PORTS, type Edition } from '../lib/model.ts';
-import { apiError, postJson, setBusy, type ApiResult } from './api.client.ts';
+import { apiError, focusField, postJson, setBusy, type ApiResult } from './api.client.ts';
 import { announce } from './copy.client.ts';
 import { reveal } from './disclosure.client.ts';
 import { CONTACT_FIELDS, hideAddressError, ownerFieldMessage } from './hide-address.ts';
@@ -104,7 +104,7 @@ export function initOwnerAddress(signal: AbortSignal) {
       if (slot) { slot.textContent = ownerFieldMessage(k, code); slot.hidden = false; }
       if (el instanceof HTMLElement) { el.setAttribute('aria-invalid', 'true'); first ??= el; }
     }
-    first?.focus();
+    focusField(first);
     return first !== null;
   }
   function showFormError(msg: string) {

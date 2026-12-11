@@ -3,9 +3,11 @@
  * 「3 秒帮我挑服」轻弹窗（首页 Finder 工具条的 button[data-picker-open] 打开）。
  * 三步单选，点一项即进入下一题；答完 3 题立即在本地算出 Top 3（picker.ts），候选来自页面卡片的 data-facet，零额外请求。
  * 原生 <dialog>：ESC、点遮罩、关闭按钮均走同一个双向淡入缩放动画；减少动效时直接切换。
+ * 打开时锁住底层滚动（html.modal-lock）、Tab 在弹窗内循环，关闭后焦点回到触发按钮。
+ * 结果卡除「查看详情」外另有一键复制：公开服复制地址，隐藏直连地址的服只复制 QQ 群号（数据来自 facet.join，地址从不进入公开 HTML）。
  * Hooks（E2E）: dialog#server-picker[data-picker][data-step="0|1|2|done"] · button[data-picker-q][data-picker-v][aria-pressed]
- *   · [data-picker-results] ol[data-picker-list] > li[data-pick-slug][data-exact] a[data-picker-go] · button[data-picker-retry]
- *   · button[data-picker-back] · button[data-picker-close] · [data-picker-empty]
+ *   · [data-picker-results] ol[data-picker-list] > li[data-pick-slug][data-exact] a[data-picker-go] · button[data-pick-copy][data-copy]
+ *   · button[data-picker-retry] · button[data-picker-back] · button[data-picker-close] · [data-picker-empty] · [data-dialog-live]
  */
 import Icon from './Icon.astro';
 import { PICKER_QUESTIONS } from './picker.ts';
@@ -25,7 +27,7 @@ import { PICKER_QUESTIONS } from './picker.ts';
     </header>
 
     <div class="picker-progress" aria-hidden="true">
-      {PICKER_QUESTIONS.map((_, i) => <span class="picker-dot" data-dot={i}></span>)}
+      {PICKER_QUESTIONS.map((_, i) => <span class="picker-dot" data-dot={i}><span class="picker-dot-fill"></span></span>)}
     </div>
 
     <div class="picker-body">
@@ -53,6 +55,18 @@ import { PICKER_QUESTIONS } from './picker.ts';
         <p class="picker-empty" data-picker-empty hidden>此刻没有在线的服务器可推荐，稍后再来看看。</p>
       </section>
     </div>
+    {/* 模态弹窗打开时页面其余部分是 inert 的：复制等提示经这里播报（toast.client.ts） */}
+    <p class="visually-hidden" role="status" aria-live="polite" data-dialog-live></p>
+    <template data-pick-copy-tpl>
+      <button type="button" class="btn btn-sm copy-btn pick-copy" data-pick-copy data-copy="" data-copy-what="">
+        <Icon name="copy" size={14} class="ic-idle" />
+        <svg class="ic-ok" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m3 8.5 3.2 3L13 4.5"></path>
+        </svg>
+        <span class="lbl-idle"></span>
+        <span class="lbl-ok">已复制</span>
+      </button>
+    </template>
 
     <footer class="picker-foot">
       <button type="button" class="btn btn-quiet btn-sm" data-picker-back hidden>
@@ -123,10 +137,23 @@ import { PICKER_QUESTIONS } from './picker.ts';
   .picker-x { flex: none; margin: -0.2rem -0.2rem 0 0; }
 
   .picker-progress { display: flex; gap: 0.35rem; padding: 0 1.25rem 0.25rem; }
-  .picker-dot { flex: 1; height: 4px; border-radius: var(--r-pill); background: var(--line); transition: background-color 220ms var(--ease-out); }
-  .picker[data-step='1'] .picker-dot[data-dot='0'],
-  .picker[data-step='2'] .picker-dot:is([data-dot='0'], [data-dot='1']),
-  .picker[data-step='done'] .picker-dot { background: var(--brand); }
+  /* 步骤进度：每段有一条从左往右推进的填充；当前题先亮三分之一，答完补满 */
+  .picker-dot { position: relative; flex: 1; height: 4px; border-radius: var(--r-pill); background: var(--line); overflow: hidden; }
+  .picker-dot-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--brand);
+    transform: scaleX(0);
+    transform-origin: 0 50%;
+    transition: transform 360ms var(--ease-out);
+  }
+  .picker[data-step='0'] [data-dot='0'] .picker-dot-fill,
+  .picker[data-step='1'] [data-dot='1'] .picker-dot-fill,
+  .picker[data-step='2'] [data-dot='2'] .picker-dot-fill { transform: scaleX(0.35); }
+  .picker[data-step='1'] [data-dot='0'] .picker-dot-fill,
+  .picker[data-step='2'] :is([data-dot='0'], [data-dot='1']) .picker-dot-fill,
+  .picker[data-step='done'] .picker-dot-fill { transform: none; }
 
   .picker-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.75rem 1.25rem 0.5rem; }
   .picker-step,
@@ -151,11 +178,13 @@ import { PICKER_QUESTIONS } from './picker.ts';
     font-weight: 600;
     text-align: left;
     cursor: pointer;
-    transition: border-color 150ms, background-color 150ms, color 150ms, transform 120ms var(--ease-out);
+    transition: border-color 150ms, background-color 150ms, color 150ms, box-shadow 180ms var(--ease-out), transform 120ms var(--ease-out);
   }
   .picker-opt:hover { border-color: var(--brand-line); background: var(--brand-soft); }
-  .picker-opt:active { transform: scale(0.985); }
-  .picker-opt[aria-pressed='true'] { border-color: var(--brand-fg); background: var(--brand-soft); color: var(--brand-fg); }
+  .picker-opt:active { transform: scale(0.98); }
+  .picker-opt[aria-pressed='true'] { border-color: var(--brand-fg); background: var(--brand-soft); color: var(--brand-fg); box-shadow: 0 0 0 3px var(--ring); }
+  .picker-opt[aria-pressed='true'] :global(.picker-opt-go) { color: var(--brand-fg); }
+  .picker[data-advancing] .picker-opt { pointer-events: none; }
   .picker-opt :global(.picker-opt-go) { flex: none; color: var(--fg-4); transition: transform 200ms var(--ease-out), color 150ms; }
   .picker-opt:hover :global(.picker-opt-go) { color: var(--brand-fg); transform: translateX(2px); }
 
@@ -163,15 +192,17 @@ import { PICKER_QUESTIONS } from './picker.ts';
   .picker-list { display: flex; flex-direction: column; gap: 0.55rem; }
   .picker-list :global(.pick-card) {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: 'rank name go' 'rank live go' 'rank why why';
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: 'rank name' 'rank live' 'rank why' 'rank act';
     align-items: center;
     gap: 0.15rem 0.7rem;
     padding: 0.75rem 0.85rem;
     border-radius: var(--r-md);
     border: 1px solid var(--line);
     background: var(--surface-2);
+    transition: border-color 160ms;
   }
+  .picker-list :global(.pick-card:hover) { border-color: var(--line-2); }
   .picker-list :global(.pick-rank) {
     grid-area: rank;
     align-self: start;
@@ -190,7 +221,8 @@ import { PICKER_QUESTIONS } from './picker.ts';
   .picker-list :global(.pick-near) { font-size: 0.68rem; font-weight: 650; color: var(--fg-3); padding: 0 0.4rem; border-radius: var(--r-pill); border: 1px solid var(--line); }
   .picker-list :global(.pick-live) { grid-area: live; display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.76rem; color: var(--fg-3); }
   .picker-list :global(.pick-why) { grid-area: why; margin-top: 0.3rem; font-size: 0.84rem; line-height: 1.55; color: var(--fg-2); }
-  .picker-list :global(.pick-go) { grid-area: go; align-self: start; }
+  .picker-list :global(.pick-act) { grid-area: act; display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-top: 0.55rem; }
+  .picker-list :global(.pick-copy) { max-width: 100%; }
   .picker-empty { padding: 1rem 0; font-size: 0.88rem; color: var(--fg-3); }
 
   .picker-foot { display: flex; justify-content: space-between; gap: 0.5rem; min-height: 1rem; padding: 0.5rem 1.25rem 1.1rem; }
@@ -200,8 +232,8 @@ import { PICKER_QUESTIONS } from './picker.ts';
   @media (max-width: 479px) {
     .picker-head { padding: 1rem 0.9rem 0.5rem 1rem; }
     .picker-progress, .picker-body, .picker-foot { padding-inline: 1rem; }
-    .picker-list :global(.pick-card) { grid-template-areas: 'rank name name' 'rank live live' 'rank why why' 'rank go go'; }
-    .picker-list :global(.pick-go) { justify-self: start; margin-top: 0.45rem; }
+    .picker-list :global(.pick-act) { display: grid; grid-template-columns: 1fr 1fr; }
+    .picker-list :global(.pick-act > :only-child) { grid-column: 1 / -1; }
   }
   @media (prefers-reduced-motion: reduce) {
     .picker, .picker::backdrop { transition: none; }

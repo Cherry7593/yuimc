@@ -62,6 +62,18 @@ export function setBusy(btn: HTMLButtonElement | null | undefined, on: boolean) 
   btn.setAttribute('aria-busy', String(on));
 }
 
+/**
+ * 校验出错时把首个出错字段平滑滚到视口中部再聚焦（减少动效时瞬间定位），避免被 sticky 顶栏挡住或生硬跳动。
+ */
+export function focusField(el: HTMLElement | null | undefined) {
+  if (!el) return;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const r = el.getBoundingClientRect();
+  const header = document.querySelector<HTMLElement>('[data-site-header]')?.getBoundingClientRect().height ?? 0;
+  if (r.top < header + 8 || r.bottom > innerHeight - 8) el.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+  el.focus({ preventScroll: true });
+}
+
 /** 「退出登录」按钮（顶栏账号菜单 / 账号页共用）：成功后整页刷新，失败把原因写进 err。 */
 export function bindLogout(btn: HTMLButtonElement | null, err: HTMLElement | null, signal: AbortSignal) {
   btn?.addEventListener('click', async () => {

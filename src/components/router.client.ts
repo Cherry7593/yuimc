@@ -6,18 +6,18 @@
  * - 非 GET 表单从不交给路由器（它会用 fetch 重放 POST 再换页）：提交时标上 data-astro-reload，
  *   页面脚本未就绪时退回浏览器原生提交，与没有路由器时一致。
  * - 换页时保留首屏内联脚本写在 <html> 上的状态（js / 跳锚点），主题由 theme.client.ts 保留。
- * - 顶部导航进度条：[data-nav-progress]（transition:persist，跨页保留），慢于 SHOW_DELAY 的导航才显示。
+ * - 顶部导航进度条：[data-nav-progress]（transition:persist，跨页保留），状态机见 nav-progress.ts，
+ *   慢于 120ms 的导航才显示，命中缓存或极速返回时不闪。
+ * - 主内容淡入：支持 View Transition 的浏览器由全局 ::view-transition-*(root) 动画负责；
+ *   不支持时（fallback="swap"）在换页后给 <main> 补一个 160ms 的轻淡入，减少动效时直接切换。
  */
 import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from 'astro:transitions/client';
 import { fullLoadOnly } from './nav-policy.ts';
-
-/** 本地 / 快速导航直接换页，不闪进度条。 */
-const SHOW_DELAY = 220;
-/** 兜底：导航被吞掉、没有换页时让进度条自行收起。 */
-const STUCK_AFTER = 20_000;
-const FADE_OUT = 450;
+import { createNavProgress } from './nav-progress.ts';
 
 let inited = false;
+
+const progress = createNavProgress(() => document.querySelector<HTMLElement>('[data-nav-progress]'));
 
 export function initRouter() {
   if (inited) return;
@@ -62,47 +62,17 @@ export function initRouter() {
     if (e.to.hash) root.classList.add('jump', 'no-enter');
   });
 
-  document.addEventListener('astro:after-swap', () => progress.finish());
+  document.addEventListener('astro:after-swap', () => {
+    progress.finish();
+    // 没有 View Transition 的浏览器：路由器直接换 DOM，这里补一个克制的淡入
+    if (typeof (document as Document & { startViewTransition?: unknown }).startViewTransition !== 'function'
+      && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.getElementById('main')?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+    }
+  });
 
   document.addEventListener('astro:page-load', () => {
     const root = document.documentElement;
     if (root.classList.contains('jump')) requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('jump', 'restoring')));
   });
 }
-
-const progress = (() => {
-  let showTimer = 0;
-  let stuckTimer = 0;
-  let hideTimer = 0;
-  const bar = () => document.querySelector<HTMLElement>('[data-nav-progress]');
-  const clear = () => {
-    window.clearTimeout(showTimer);
-    window.clearTimeout(stuckTimer);
-    window.clearTimeout(hideTimer);
-  };
-  function start() {
-    clear();
-    const el = bar();
-    if (!el) return;
-    if (el.dataset.state === 'loading') {
-      stuckTimer = window.setTimeout(finish, STUCK_AFTER);
-      return;
-    }
-    showTimer = window.setTimeout(() => {
-      if (el.dataset.state) {
-        delete el.dataset.state; // 上一次还在淡出：先回到起点再开始
-        void el.offsetWidth;
-      }
-      el.dataset.state = 'loading';
-    }, SHOW_DELAY);
-    stuckTimer = window.setTimeout(finish, STUCK_AFTER);
-  }
-  function finish() {
-    clear();
-    const el = bar();
-    if (el?.dataset.state !== 'loading') return; // 没来得及显示的快速导航什么都不做
-    el.dataset.state = 'done';
-    hideTimer = window.setTimeout(() => delete el.dataset.state, FADE_OUT);
-  }
-  return { start, finish };
-})();

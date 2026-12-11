@@ -102,10 +102,32 @@ const CAPTION: Record<TideKey, string> = {
   .tide-btn:hover { color: var(--fg); }
   .tide-btn[aria-pressed='true'] { color: var(--brand-fg); background: var(--surface); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
   :global(:root[data-theme='dark']) .tide-btn[aria-pressed='true'] { background: var(--surface-2); }
-  @media (forced-colors: active) { .tide-btn[aria-pressed='true'] { outline: 2px solid Highlight; } }
+  .tide-btn:active { transform: scale(0.97); }
+  /* 分段控件滑块：两个视图按钮等宽，滑块在其间平滑移动（无 :has() 时退回逐项高亮） */
+  @supports selector(:has(*)) {
+    .tide-switch { position: relative; isolation: isolate; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+    .tide-switch::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      inset-block: 3px;
+      left: 3px;
+      width: calc((100% - 8px) / 2);
+      border-radius: var(--r-pill);
+      background: var(--surface);
+      box-shadow: var(--shadow-sm), 0 0 0 1px var(--line);
+      transform: translateX(calc(var(--i, 0) * (100% + 2px)));
+      transition: transform 280ms var(--ease-out);
+    }
+    :global(:root[data-theme='dark']) .tide-switch::before { background: var(--surface-2); }
+    .tide-switch:has(> :nth-child(2)[aria-pressed='true']) { --i: 1; }
+    .tide-switch .tide-btn[aria-pressed='true'] { background: transparent; box-shadow: none; }
+    .tide-btn { transition: color 200ms, transform 120ms var(--ease-out); }
+  }
+  @media (forced-colors: active) { .tide-btn[aria-pressed='true'] { outline: 2px solid Highlight; } .tide-switch::before { display: none; } }
   @media (max-width: 479px) {
     .tide .module-head { padding-inline: 1rem; }
-    .tide-switch { flex: 1 1 100%; }
+    .tide-switch { flex: 1 1 100%; display: grid; }
     .tide-btn { flex: 1; padding-inline: 0.5rem; }
   }
 

@@ -201,10 +201,12 @@ const uptime = toRatio(s.uptime_7d);
 
   @media (hover: hover) {
     .srv-card:hover {
-      border-color: var(--line-2);
+      border-color: color-mix(in srgb, var(--brand-line) 55%, var(--line-2));
       transform: translateY(-2px);
       box-shadow: var(--shadow-md);
     }
+    /* 按下整卡（不含底部复制 / 地址等子操作）：轻轻落回，确认即将进入详情 */
+    .srv-card:active:not(:has(.srv-foot:active)) { transform: translateY(0); box-shadow: var(--shadow-sm); transition-duration: 90ms; }
     .srv-card:hover .srv-go { color: var(--brand-fg); transform: translateX(2px); }
     .srv-card:hover .srv-name a { color: var(--brand-fg); }
   }
@@ -272,6 +274,22 @@ const uptime = toRatio(s.uptime_7d);
   .srv-stats { grid-area: stats; display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
   .srv-side > :global(.spark) { grid-area: spark; }
   .srv-state { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.75rem; font-weight: 650; color: var(--fg-2); }
+  /* 在线点：极慢、极淡的一圈呼吸光，只提示「活着」，不抓眼；屏幕外的卡片（content-visibility）不绘制 */
+  @media (prefers-reduced-motion: no-preference) {
+    .srv-card[data-health='online'] .srv-state :global(.led)::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: var(--st);
+      opacity: 0;
+      animation: srv-breathe 3.6s ease-in-out infinite;
+    }
+  }
+  @keyframes srv-breathe {
+    0%, 100% { transform: scale(1); opacity: 0; }
+    50% { transform: scale(2.1); opacity: 0.22; }
+  }
   [data-health='stale'] .srv-state,
   [data-health='unknown'] .srv-state { color: var(--fg-3); }
   [data-health='offline'] .srv-state { color: var(--danger-fg); }

@@ -6,7 +6,7 @@
  * 表单：form[data-launch-form]（slug 来自 data-slug 或 name=slug 的下拉框），错误槽 [data-error-for=<field>]，总错误 [data-launch-error]；
  * 删除按钮：button[data-launch-delete=<id>]（data-confirm 为确认文案）。
  */
-import { apiError, postJson, reloadWithFlash, setBusy, type ApiResult } from './api.client.ts';
+import { apiError, focusField, postJson, reloadWithFlash, setBusy, type ApiResult } from './api.client.ts';
 import { announce } from './copy.client.ts';
 import { cleanLine, launchFieldMessage, validateLaunchDraft, bjDate } from './launches.ts';
 
@@ -43,7 +43,7 @@ export function bindLaunchForm(form: HTMLFormElement, signal: AbortSignal, opts:
       const el = field(k);
       if (el) { el.setAttribute('aria-invalid', 'true'); first ??= el; }
     }
-    first?.focus();
+    focusField(first);
   };
   const showError = (msg: string) => {
     if (err) {

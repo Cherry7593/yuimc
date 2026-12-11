@@ -202,6 +202,8 @@
   :focus-visible { outline: 2px solid var(--brand-fg); outline-offset: 2px; border-radius: 4px; }
   [hidden]:where(:not([hidden='until-found'])) { display: none !important; }
   html:not(.js) [data-requires-js] { display: none !important; }
+  /* 模态弹窗打开时锁住底层滚动，保留滚动条占位不让页面横跳 */
+  html.modal-lock { overflow: hidden; scrollbar-gutter: stable; }
 
   .num { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 
@@ -259,7 +261,18 @@
     -webkit-backdrop-filter: blur(8px) saturate(1.2);
     backdrop-filter: blur(8px) saturate(1.2);
     border-bottom: 1px solid var(--line);
+    transition: border-color 220ms var(--ease-out), box-shadow 260ms var(--ease-out), background-color 220ms;
   }
+  /* 页面在顶部时只留一条极淡的分隔；微滚后（chrome.client.ts 写 data-scrolled）毛玻璃加深、边框与投影淡入。
+     无 JS 时保持原来的实线边框。 */
+  html.js .site-header:not([data-scrolled]) { border-bottom-color: color-mix(in srgb, var(--line) 55%, transparent); }
+  .site-header[data-scrolled] {
+    background: color-mix(in srgb, var(--header-bg) 86%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(1.6);
+    backdrop-filter: blur(14px) saturate(1.6);
+    box-shadow: 0 8px 20px -16px rgb(16 24 40 / 0.35);
+  }
+  :root[data-theme='dark'] .site-header[data-scrolled] { box-shadow: 0 8px 22px -14px rgb(0 0 0 / 0.75); }
   .header-row {
     display: flex;
     align-items: center;
@@ -288,9 +301,11 @@
     font-size: 0.9rem;
     font-weight: 550;
     color: var(--fg-3);
-    transition: background-color 160ms, color 160ms;
+    transition: background-color 180ms var(--ease-out), color 180ms, transform 120ms var(--ease-out);
   }
   .nav-link:hover { background: var(--bg-soft); color: var(--fg); }
+  .nav-link:active { transform: scale(0.97); }
+  .nav-link[aria-current='page']:hover { background: var(--brand-soft); color: var(--brand-fg); }
   .nav-link[aria-current='page'] { background: var(--brand-soft); color: var(--brand-fg); }
   .header-actions { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
   .site-nav + .header-actions { margin-left: 0; }
@@ -310,9 +325,11 @@
   }
   .demo-pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.8; }
   .demo-short { display: none; }
+  /* 两枚图标叠在同一格：切换时轻转 + 淡入淡出，不跳位 */
+  .theme-toggle > svg { grid-area: 1 / 1; transition: opacity 200ms var(--ease-out), transform 320ms var(--ease-out); }
   .theme-toggle .ic-sun,
-  :root[data-theme='dark'] .theme-toggle .ic-moon { display: none; }
-  :root[data-theme='dark'] .theme-toggle .ic-sun { display: inline-block; }
+  :root[data-theme='dark'] .theme-toggle .ic-moon { opacity: 0; transform: rotate(-60deg) scale(0.6); }
+  :root[data-theme='dark'] .theme-toggle .ic-sun { opacity: 1; transform: none; }
   .submit-short { display: none; }
   @media (max-width: 767px) {
     .site-nav { display: none; }
@@ -531,6 +548,10 @@
   [data-state='ok'] > .ic-idle { display: none; }
   [data-state='ok'] > .ic-ok { display: inline-block; }
   [data-state='ok'] > .ic-ok path { stroke-dasharray: 16; stroke-dashoffset: 16; animation: check-draw 320ms var(--ease-out) forwards; }
+  @media (prefers-reduced-motion: no-preference) {
+    .copy-btn[data-state='ok'] { animation: copy-pop 280ms var(--ease-out); }
+  }
+  @keyframes copy-pop { 40% { transform: scale(1.06); } }
   @keyframes check-draw { to { stroke-dashoffset: 0; } }
   .lbl-ok { display: none; }
   [data-state='ok'] > .lbl-idle { display: none; }
@@ -814,10 +835,15 @@
     position: relative;
     height: 15rem;
     margin: 0.25rem 0 1.75rem 2.25rem;
-    touch-action: pan-y;
+    touch-action: pan-y; /* 手指左右滑动交给游标，上下滑动仍是页面滚动 */
     cursor: crosshair;
     border-radius: 2px;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
   }
+  /* 游标已出现后在采样点之间平滑滑动（首次出现直接就位，见 chart.client.ts / pulse.client.ts） */
+  .plot[data-glide] :is(.plot-cursor-line, .plot-cursor-dot, .plot-tip) { transition: transform 90ms var(--ease-out); }
   @media (min-width: 768px) { .plot { height: 17.5rem; } }
   .plot:focus-visible { outline-offset: 6px; }
   .plot-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }

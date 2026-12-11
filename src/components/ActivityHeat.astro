@@ -17,7 +17,7 @@ const describe = (h: ActivityProfile['hours'][number]) =>
   h.avgPlayers === null ? `${hourRange(h.hour)} · 暂无在线采样` : `${hourRange(h.hour)} · 平均 ${fmtAvg(h.avgPlayers)} 人在线 · ${h.samples} 次采样`;
 // 默认可 Tab 到的色块：最热的小时（读屏一进来就听到峰值）
 const peakHour = hours.reduce((best, h) => ((h.avgPlayers ?? -1) > (hours[best]!.avgPlayers ?? -1) ? h.hour : best), 0);
-const DEFAULT_READOUT = '悬停或点按色块，查看该小时平均在线人数';
+const DEFAULT_READOUT = '悬停、点按或左右滑动色块，查看该小时平均在线人数';
 ---
 
 <section class="module heat" aria-labelledby="heat-title" data-activity data-enough={enoughData ? 'true' : 'false'}>
@@ -28,7 +28,7 @@ const DEFAULT_READOUT = '悬停或点按色块，查看该小时平均在线人�
   <div class="module-body">
     {enoughData ? (
       <div class="heat-wrap">
-        <div class="heat-bar" role="group" aria-label="每小时平均在线人数，方向键切换小时" data-heat-bar>
+        <div class="heat-bar" role="group" aria-label="每小时平均在线人数：方向键切换小时，回车锁定读数" data-heat-bar>
           {hours.map((h) => (
             <button
               type="button"
@@ -41,6 +41,7 @@ const DEFAULT_READOUT = '悬停或点按色块，查看该小时平均在线人�
               aria-label={describe(h)}
               title={describe(h)}
               tabindex={h.hour === peakHour ? 0 : -1}
+              aria-pressed="false"
             />
           ))}
         </div>
@@ -76,6 +77,7 @@ const DEFAULT_READOUT = '悬停或点按色块，查看该小时平均在线人�
 
 <script>
   import { onPage } from './page.client.ts';
+  import { heatIndexAt } from './heat.ts';
   onPage((signal) => {
     const bar = document.querySelector<HTMLElement>('[data-heat-bar]');
     const readout = document.querySelector<HTMLElement>('[data-heat-readout]');
@@ -83,22 +85,59 @@ const DEFAULT_READOUT = '悬停或点按色块，查看该小时平均在线人�
     const on = { signal };
     const cells = [...bar.querySelectorAll<HTMLButtonElement>('[data-hour]')];
     let pinned: HTMLButtonElement | null = null;
+    /** 触屏横向滑过色块：手指下的那一格；滑过多格后松手即锁定，并吞掉随后的那次 click。 */
+    let scrub: { from: HTMLButtonElement; at: HTMLButtonElement; moved: boolean } | null = null;
+    /** 横滑松手后浏览器可能补发一次 click：只在这之后很短的时间窗内忽略，绝不残留到下一次点按。 */
+    let swallowUntil = 0;
     const show = (cell: HTMLButtonElement | null) => {
       cells.forEach((c) => c.toggleAttribute('data-active', c === cell));
-      readout.textContent = cell?.dataset.label ?? readout.dataset.default ?? '';
+      const text = cell?.dataset.label ?? readout.dataset.default ?? '';
+      if (readout.textContent !== text) readout.textContent = text;
     };
-    bar.addEventListener('pointerover', (e) => { const c = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-hour]'); if (c) show(c); }, on);
-    bar.addEventListener('pointerleave', () => show(pinned), on);
-    bar.addEventListener('focusin', (e) => { const c = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-hour]'); if (c) show(c); }, on);
+    const pin = (cell: HTMLButtonElement | null) => {
+      pinned = cell;
+      cells.forEach((c) => c.setAttribute('aria-pressed', String(c === cell)));
+      if (cell) cells.forEach((c) => { c.tabIndex = c === cell ? 0 : -1; });
+      show(cell);
+    };
+    const cellAt = (clientX: number) => cells[heatIndexAt(clientX, bar.getBoundingClientRect(), cells.length)] ?? null;
+    const cellOf = (e: Event) => (e.target as HTMLElement).closest<HTMLButtonElement>('[data-hour]');
+    bar.addEventListener('pointerover', (e) => { if ((e as PointerEvent).pointerType === 'mouse') { const c = cellOf(e); if (c) show(c); } }, on);
+    bar.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') show(pinned); }, on);
+    bar.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      const c = cellOf(e);
+      if (c) scrub = { from: c, at: c, moved: false };
+    }, on);
+    bar.addEventListener('pointermove', (e) => {
+      if (!scrub || e.pointerType === 'mouse') return;
+      const c = cellAt(e.clientX);
+      if (!c || c === scrub.at) return;
+      scrub.at = c;
+      scrub.moved = true;
+      show(c);
+    }, { signal, passive: true });
+    const endScrub = (commit: boolean) => {
+      if (scrub?.moved && commit) { pin(scrub.at); swallowUntil = performance.now() + 350; }
+      else if (scrub?.moved) show(pinned);
+      scrub = null;
+    };
+    // 手指滑出细细的色块条再松开也要收尾：挂在 window 上
+    addEventListener('pointerup', () => { if (scrub) endScrub(true); }, on);
+    addEventListener('pointercancel', () => { if (scrub) endScrub(false); }, on);
+    bar.addEventListener('focusin', (e) => { const c = cellOf(e); if (c) show(c); }, on);
+    bar.addEventListener('focusout', (e) => { if (!bar.contains(e.relatedTarget as Node)) show(pinned); }, on);
     bar.addEventListener('click', (e) => {
-      const c = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-hour]');
+      if (performance.now() < swallowUntil) { swallowUntil = 0; return; }
+      const c = cellOf(e);
       if (!c) return;
-      pinned = pinned === c ? null : c; // 手机端点按固定读数，再点一次取消
-      show(pinned ?? c);
+      pin(pinned === c ? null : c); // 点按锁定读数，再点一次取消
+      if (!pinned) show(c);
     }, on);
     bar.addEventListener('keydown', (e) => {
       const i = cells.indexOf(document.activeElement as HTMLButtonElement);
       if (i < 0) return;
+      if (e.key === 'Escape' && pinned) { e.preventDefault(); pin(null); show(cells[i]!); return; }
       const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? cells.length - 1 : -1;
       if (next < 0 || next >= cells.length) return;
       e.preventDefault();
@@ -113,7 +152,7 @@ const DEFAULT_READOUT = '悬停或点按色块，查看该小时平均在线人�
   .heat-note { font-size: 0.75rem; color: var(--fg-3); }
   .heat .module-body { gap: 0.75rem; }
   .heat-wrap { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
-  .heat-bar { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; }
+  .heat-bar { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
   .heat-cell {
     --heat: var(--chip-bg);
     height: 2rem;
@@ -123,16 +162,29 @@ const DEFAULT_READOUT = '悬停或点按色块，查看该小时平均在线人�
     border-radius: 5px;
     background: var(--heat);
     cursor: pointer;
-    transition: transform 140ms var(--ease-out), box-shadow 140ms;
+    transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
   }
   .heat-cell[data-level='1'] { --heat: color-mix(in srgb, var(--brand) 22%, var(--surface)); }
   .heat-cell[data-level='2'] { --heat: color-mix(in srgb, var(--brand) 45%, var(--surface)); }
   .heat-cell[data-level='3'] { --heat: color-mix(in srgb, var(--brand) 70%, var(--surface)); }
   .heat-cell[data-level='4'] { --heat: var(--brand); }
   .heat-cell[data-empty] { background: transparent; border: 1px dashed var(--line-2); }
-  .heat-cell:hover,
   .heat-cell[data-active] { transform: translateY(-2px); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--brand-fg); }
-  .heat-cell:focus-visible { outline: 2px solid var(--brand-fg); outline-offset: 2px; }
+  @media (hover: hover) { .heat-cell:hover { transform: translateY(-2px); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--brand-fg); } }
+  /* 锁定的小时：底部一枚小圆点，离开悬停后仍能看出读数锁在哪一格 */
+  .heat-cell { position: relative; }
+  .heat-cell[aria-pressed='true']::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    bottom: -7px;
+    width: 4px;
+    height: 4px;
+    margin-left: -2px;
+    border-radius: 50%;
+    background: var(--brand-fg);
+  }
+  .heat-cell:focus-visible { outline: 2px solid var(--brand-fg); outline-offset: 3px; }
   @media (min-width: 640px) { .heat-bar { gap: 4px; } .heat-cell { height: 2.25rem; border-radius: 6px; } }
   /* 刻度对准色块边界：0 / 25% / 50% / 75% / 100%，两端贴边不越出模块 */
   .heat-axis { position: relative; height: 1rem; font-size: 0.68rem; line-height: 1rem; color: var(--fg-3); }
@@ -142,7 +194,8 @@ const DEFAULT_READOUT = '悬停或点按色块，查看该小时平均在线人�
   .heat-axis span:nth-child(3) { left: 50%; }
   .heat-axis span:nth-child(4) { left: 75%; }
   .heat-axis span:nth-child(5) { right: 0; transform: none; }
-  .heat-readout { min-height: 1.4rem; font-size: 0.8rem; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+  .heat-readout { min-height: 1.4rem; font-size: 0.8rem; color: var(--fg-2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .heat-axis { margin-top: 0.2rem; }
   .heat-empty,
   .heat-flat {
     display: flex;

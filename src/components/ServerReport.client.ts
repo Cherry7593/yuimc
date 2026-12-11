@@ -2,7 +2,7 @@
  * 详情页「信息纠错 / 举报」提交：POST /api/reports { slug, reason, detail, hp } → 201。
  * 先做与服务端一致的本地校验；请求中禁用提交防重复；成功后收起表单、显示感谢提示。文案只经 textContent 写入。
  */
-import { apiError, postJson, setBusy } from './api.client.ts';
+import { apiError, focusField, postJson, setBusy } from './api.client.ts';
 import { enhanceDetails } from './disclosure.client.ts';
 import { announce } from './copy.client.ts';
 import { reportFieldMessage, validateReportDraft } from './report.ts';
@@ -24,7 +24,7 @@ export function initServerReport(signal: AbortSignal) {
   const fail = (msg: string, field?: string) => {
     const el = fields[field as keyof typeof fields];
     el?.setAttribute('aria-invalid', 'true');
-    el?.focus();
+    focusField(el);
     errBox.textContent = msg;
     errBox.hidden = false;
   };
