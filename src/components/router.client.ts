@@ -8,25 +8,22 @@
  * - 换页时保留首屏内联脚本写在 <html> 上的状态（js / 跳锚点），主题由 theme.client.ts 保留。
  * - 顶部导航进度条：[data-nav-progress]（transition:persist，跨页保留），状态机见 nav-progress.ts，
  *   慢于 120ms 的导航才显示，命中缓存或极速返回时不闪。
- * - 主内容淡入：支持 View Transition 的浏览器由全局 ::view-transition-*(root) 动画负责；
- *   不支持时（fallback="swap"）在换页后给 <main> 补一个 160ms 的轻淡入，减少动效时直接切换。
+ * - 页面切换动画（global.css「motion」）：方向写在 html[data-vt-dir]，整个过渡结束（viewTransition.finished）
+ *   后才清掉，不会中途跳变，也不会残留给之后的主题切换；顶栏激活胶囊同时从旧标签滑到新标签（nav-glide.ts）。
+ *   不支持 View Transition 时（fallback="swap"）按同一方向给 <main> 补一个轻量入场，减少动效时直接切换。
  */
 import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from 'astro:transitions/client';
-import { fullLoadOnly, transitionDirection, type TransitionDir } from './nav-policy.ts';
+import { fallbackKeyframes, fullLoadOnly, transitionDirection, VT_FALLBACK_MS, VT_EASE_OUT, type TransitionDir } from './nav-policy.ts';
 import { createNavProgress } from './nav-progress.ts';
+import { captureNavPills, playNavGlide, type NavSnapshot } from './nav-glide.ts';
 
 let inited = false;
 let pendingDir: TransitionDir = 'forward';
-let dirCleanTimer = 0;
+let navSeq = 0;
+let pills: NavSnapshot = {};
 
 const progress = createNavProgress(() => document.querySelector<HTMLElement>('[data-nav-progress]'));
-
-const FALLBACK_FROM: Record<Exclude<TransitionDir, 'none'>, Keyframe> = {
-  forward: { opacity: 0, transform: 'translateY(14px)' },
-  back: { opacity: 0, transform: 'translateY(-10px)' },
-  'slide-left': { opacity: 0, transform: 'translateX(20px)' },
-  'slide-right': { opacity: 0, transform: 'translateX(-20px)' },
-};
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function initRouter() {
   if (inited) return;
@@ -49,9 +46,6 @@ export function initRouter() {
       e.preventDefault(); // 路由器改为整页跳转；浏览器自带加载指示，不显示进度条
       return;
     }
-    window.clearTimeout(dirCleanTimer);
-    pendingDir = transitionDirection(e.from.pathname, e.to.pathname, e.direction === 'back' ? 'back' : 'forward');
-    document.documentElement.dataset.vtDir = pendingDir;
     progress.start();
   });
 
@@ -59,7 +53,16 @@ export function initRouter() {
     const e = event as TransitionBeforeSwapEvent;
     const root = e.newDocument.documentElement;
     root.classList.add('js');
+    // 在真正换页时才定方向：用跟随重定向后的最终地址；中途被放弃的导航（同页锚点、请求失败）不会抢走序号
+    pendingDir = transitionDirection(e.from.pathname, e.to.pathname, e.direction === 'back' ? 'back' : 'forward');
     root.dataset.vtDir = pendingDir;
+    pills = pendingDir === 'none' ? {} : captureNavPills();
+    // 方向随新文档的 <html> 属性一起换上（伪元素动画在换页后才计算）；过渡整体结束后再清掉，
+    // 更晚的一次换页接手后，旧过渡（被跳过时也会 settle）的收尾不再动它
+    const seq = ++navSeq;
+    const clear = () => { if (seq === navSeq) delete document.documentElement.dataset.vtDir; };
+    if (e.viewTransition?.finished) e.viewTransition.finished.then(clear, clear);
+    else queueMicrotask(clear);
     if (e.navigationType === 'traverse') {
       // Restore the mobile panel before Astro restores scrollY (a collapsed panel can clamp it).
       root.classList.add('restoring', 'jump');
@@ -77,22 +80,22 @@ export function initRouter() {
 
   document.addEventListener('astro:after-swap', () => {
     progress.finish();
-    // 没有 View Transition 的浏览器：路由器直接换 DOM，按方向给 <main> 补一个轻柔过渡
-    if (typeof (document as Document & { startViewTransition?: unknown }).startViewTransition !== 'function'
-      && pendingDir !== 'none'
-      && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      document.getElementById('main')?.animate?.(
-        [FALLBACK_FROM[pendingDir], { opacity: 1, transform: 'none' }],
-        { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
-      );
+    playNavGlide(pills);
+    pills = {};
+    // 没有 View Transition 的浏览器：路由器直接换 DOM，按方向给 <main> 补一个轻量入场
+    if (typeof (document as Document & { startViewTransition?: unknown }).startViewTransition !== 'function' && !reducedMotion()) {
+      const frames = fallbackKeyframes(pendingDir);
+      const anim = frames ? document.getElementById('main')?.animate?.(frames, { duration: VT_FALLBACK_MS, easing: VT_EASE_OUT }) : undefined;
+      if (anim) {
+        // 横滑的几像素不能顺手撞出一条横向滚动条（非悬浮滚动条平台）
+        document.body.style.overflowX = 'clip';
+        anim.finished.catch(() => {}).finally(() => { document.body.style.overflowX = ''; });
+      }
     }
   });
 
   document.addEventListener('astro:page-load', () => {
     const root = document.documentElement;
     if (root.classList.contains('jump')) requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('jump', 'restoring')));
-    // View Transition 持续约 270ms，结束后清理方向标记（避免提前删除导致动画中途跳变，也不留给后续主题切换）
-    window.clearTimeout(dirCleanTimer);
-    dirCleanTimer = window.setTimeout(() => { delete document.documentElement.dataset.vtDir; }, 380);
   });
 }

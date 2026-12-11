@@ -112,7 +112,8 @@ const current = (href: string) => ((href === '/' ? path === '/' || path.startsWi
   }
   .mini-link { --btn-h: 2.25rem; border-radius: var(--r-pill); color: var(--fg-3); }
   .mini-link:hover { color: var(--fg); }
-  .mini-link[aria-current='page'] { color: var(--brand-fg); background: var(--brand-soft); }
+  /* 底色胶囊在 global.css 的 ::before（换页时滑移），这里只管文字色 */
+  .mini-link[aria-current='page'] { color: var(--brand-fg); }
   @media (max-width: 479px) {
     .header-submit { padding-inline: 0.75rem; }
     :global(body[data-demo]) .brand-name { display: none; }

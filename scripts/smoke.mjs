@@ -730,7 +730,7 @@ async function demoUi(tmp, navigationOnly = false, pulseOnly = false, polishOnly
     const tag = `${vp.n}px`;
     const options = { viewport: { width: vp.w, height: vp.h }, isMobile: vp.mobile, hasTouch: vp.mobile, deviceScaleFactor: 1 };
     const helpers = { assert, eq, noOverflow, shot };
-    const polish = (theme) => step(`${tag} ${theme} 细节打磨：顶栏层次、进度条、搜索快捷键、筛选胶囊、复制 Toast、挑服弹窗无障碍与隐私、图表浮层、热力条、回到顶部`, async () => {
+    const polish = (theme) => step(`${tag} ${theme} 细节打磨：顶栏层次、进度条、搜索快捷键、筛选胶囊、复制 Toast、挑服弹窗无障碍与隐私、图表浮层、热力条、回到顶部、页面切换动画`, async () => {
       const ctx = await localContext(C, options);
       await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: C.base });
       try {

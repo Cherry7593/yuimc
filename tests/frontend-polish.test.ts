@@ -1,6 +1,7 @@
 // 前端细节打磨的纯逻辑防回归：已选筛选胶囊、挑服一键复制（隐藏直连地址脱敏）、图表浮层贴边、热力条触屏定位、
-// 软导航进度条「快导航不闪」、顶栏滚动 / 回到顶部阈值。
+// 软导航进度条「快导航不闪」、顶栏滚动 / 回到顶部阈值、页面切换动画（方向、节奏、快照边界、激活胶囊滑移）。
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test, { mock } from 'node:test';
 import { DEFAULT_STATE, activeFilterChips, facetOf, joinHint, parseState, removeFilterChip, stateToQuery, type FilterState } from '../src/components/filters.ts';
 import { joinCopy, pickServers, type PickerCandidate } from '../src/components/picker.ts';
@@ -9,7 +10,8 @@ import { heatIndexAt } from '../src/components/heat.ts';
 import { createNavProgress, SHOW_DELAY, type ProgressBar } from '../src/components/nav-progress.ts';
 import type { Server } from '../src/lib/model.ts';
 import { chromeState } from '../src/components/chrome.client.ts';
-import { transitionDirection } from '../src/components/nav-policy.ts';
+import { fallbackKeyframes, transitionDirection, VT_SHIFT_PX, VT_TIMING } from '../src/components/nav-policy.ts';
+import { glideInsets } from '../src/components/nav-glide.ts';
 
 const state = (o: Partial<FilterState>): FilterState => ({ ...DEFAULT_STATE, tags: [], ...o });
 
@@ -224,4 +226,78 @@ test('页面切换方向：顶栏主标签横向滑动、详情前进上浮、�
   assert.equal(transitionDirection('/server/tsl', '/pulse', 'back'), 'back');
   assert.equal(transitionDirection('/server/tsl/', '/server/tsl'), 'none');
   assert.equal(transitionDirection('/', '/'), 'none');
+});
+
+test('页面切换方向：尾斜杠归一、后退时同级标签仍横滑、详情之间按前进 / 后退', () => {
+  assert.equal(transitionDirection('/', '/submit'), 'slide-left');
+  assert.equal(transitionDirection('/pulse/', '/'), 'slide-right', '尾斜杠归一');
+  assert.equal(transitionDirection('/launches', '/pulse', 'back'), 'slide-right', '后退在同级标签之间仍按位置横滑');
+  assert.equal(transitionDirection('/server/a', '/server/b'), 'forward');
+  assert.equal(transitionDirection('/server/a', '/server/b', 'back'), 'back');
+});
+
+test('无 View Transition 的降级入场：与主过渡同方向、同幅度，只平移不缩放；none 不动画', () => {
+  assert.equal(fallbackKeyframes('none'), null);
+  assert.deepEqual(fallbackKeyframes('forward'), [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }]);
+  assert.deepEqual(fallbackKeyframes('back')?.[0], { opacity: 0, transform: 'translateY(-8px)' });
+  assert.deepEqual(fallbackKeyframes('slide-left')?.[0], { opacity: 0, transform: 'translateX(12px)' });
+  assert.deepEqual(fallbackKeyframes('slide-right')?.[0], { opacity: 0, transform: 'translateX(-12px)' });
+  for (const dir of ['forward', 'back', 'slide-left', 'slide-right'] as const) {
+    assert.ok(!/scale/.test(String(fallbackKeyframes(dir)?.[0]?.transform)), `${dir} 不缩放`);
+  }
+});
+
+test('激活胶囊滑移：以新标签为参照算出旧位置的内缩；任一端缺失或几乎没动时不滑', () => {
+  // 发现服务器（左 280 宽 120）→ 实时脉搏（左 404 宽 96）：胶囊先盖住旧标签，再收拢到新标签
+  assert.deepEqual(glideInsets({ left: 280, width: 120 }, { left: 404, width: 96 }), { left: -124, right: 100 });
+  // 反向：从右往左
+  assert.deepEqual(glideInsets({ left: 404, width: 96 }, { left: 280, width: 120 }), { left: 124, right: -100 });
+  assert.equal(glideInsets(null, { left: 0, width: 50 }), null, '从无激活标签的页面进入');
+  assert.equal(glideInsets({ left: 0, width: 50 }, null), null, '去往无激活标签的页面');
+  assert.equal(glideInsets({ left: 10, width: 0 }, { left: 10, width: 50 }), null, '旧标签不可见（窄屏隐藏的宽屏导航）');
+  assert.equal(glideInsets({ left: 100.4, width: 80 }, { left: 100, width: 80.3 }), null, '同一标签（首页 ↔ 详情都亮「发现」）');
+});
+
+/* ------------------------------------------------------------------ 页面切换动画：样式防回归 */
+
+const css = readFileSync(new URL('../src/styles/global.css', import.meta.url), 'utf8');
+const motion = css.slice(css.indexOf('/* ===================================================================================== motion */'));
+const base = readFileSync(new URL('../src/layouts/Base.astro', import.meta.url), 'utf8');
+
+test('页面切换只用视口大小的 root 快照：不给 <main> 等大块内容单独命名，不缩放快照', () => {
+  const names = [...css.matchAll(/view-transition-name:\s*([\w-]+)/g)].map((m) => m[1]).sort();
+  assert.deepEqual(names, ['site-header'], 'global.css 里只有顶栏单独命名（进度条在 Base.astro）');
+  assert.deepEqual([...base.matchAll(/view-transition-name:\s*([\w-]+)/g)].map((m) => m[1]), ['nav-progress']);
+  assert.ok(!/page-main/.test(css + base), '不再出现 page-main 快照');
+  // 关键帧都写在一行里：整行匹配，多个关键帧点也都检查到
+  const keyframes = [...motion.matchAll(/^@keyframes (vt-[\w-]+) \{(.*)\}$/gm)];
+  assert.ok(keyframes.length >= 5);
+  for (const [, name, body] of keyframes) assert.ok(!/scale|rotate/.test(body!), `${name} 只做透明度与平移`);
+});
+
+test('页面切换节奏：fade-through 时序与 nav-policy 常量一致，旧页退场后新页才淡入', () => {
+  const { outMs, inDelayMs, inMs, settleMs } = VT_TIMING;
+  assert.ok(motion.includes(`::view-transition-old(root) { animation: ${outMs}ms linear both vt-page-out; }`));
+  assert.ok(motion.includes(`${inMs}ms cubic-bezier(0.2, 0, 0, 1) ${inDelayMs}ms both vt-page-in`));
+  assert.ok(motion.includes(`${settleMs}ms var(--ease-out) ${inDelayMs}ms both vt-page-settle`));
+  assert.ok(outMs - inDelayMs <= 25, '两层同时可见不超过 25ms（无重影）');
+  assert.ok(inDelayMs + settleMs <= 420, '整段不拖沓');
+  // 位移幅度：桌面步长 10px，后退 ×-0.8，横滑 ×1.2，与降级动画常量一致
+  assert.match(motion, /:root \{ --vt-step: 10px;/);
+  assert.equal(10 * -0.8, VT_SHIFT_PX.back);
+  assert.equal(10 * 1.2, VT_SHIFT_PX.slide);
+  assert.equal(10, VT_SHIFT_PX.forward);
+  assert.match(motion, /html\[data-vt-dir='back'\] \{ --vt-y: calc\(var\(--vt-step\) \* -0\.8\); \}/);
+  assert.match(motion, /html\[data-vt-dir='slide-left'\] \{ --vt-x: calc\(var\(--vt-step\) \* 1\.2\);/);
+  assert.match(motion, /html\[data-vt-dir='none'\]::view-transition-new\(root\) \{ animation: none; \}/);
+});
+
+test('顶栏与进度条钉住不动；主题切换规则排在换页规则之后且优先级更高；减少动效全部关闭', () => {
+  assert.match(motion, /::view-transition-group\(site-header\) \{ animation: none; z-index: 3; \}/);
+  assert.match(motion, /::view-transition-old\(site-header\) \{ display: none; \}/);
+  assert.match(motion, /::view-transition-group\(nav-progress\) \{ animation: none; z-index: 4; \}/);
+  assert.match(motion, /html:not\(\.theme-vt\)::view-transition \{ background: var\(--bg\); \}/, '两层都透明时透出页面底色');
+  assert.ok(motion.indexOf('html.theme-vt::view-transition-new(root)') > motion.indexOf('::view-transition-new(root) {'), '主题规则在后');
+  assert.match(motion, /@media \(prefers-reduced-motion: reduce\)[\s\S]*::view-transition-new\(\*\) \{ animation: none !important; \}/);
+  assert.match(base, /@media \(prefers-reduced-motion: no-preference\) \{ @view-transition \{ navigation: auto; \} \}/);
 });

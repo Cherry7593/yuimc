@@ -35,3 +35,25 @@ export function transitionDirection(fromPath: string, toPath: string, navDirecti
   if (navDirection === 'back' || (to === '/' && fi < 0)) return 'back';
   return 'forward';
 }
+
+/**
+ * 页面切换的节奏与幅度（与 global.css「motion」一致，单测锁住两边不漂移）：
+ * fade-through——旧页 90ms 线性淡出；新页延后 70ms 再用 210ms 淡入、320ms 从几像素外归位（桌面 / 窄屏步长 10px / 8px）；
+ * 不缩放（位图快照一缩放文字就发糊）。
+ */
+export const VT_TIMING = { outMs: 90, inDelayMs: 70, inMs: 210, settleMs: 320 } as const;
+export const VT_EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
+export const VT_SHIFT_PX = { forward: 10, back: -8, slide: 12 } as const;
+export const VT_FALLBACK_MS = 260;
+
+/** 不支持 View Transition 时给 <main> 的入场关键帧（同一套方向与幅度）；none 不动画。 */
+export function fallbackKeyframes(dir: TransitionDir): Keyframe[] | null {
+  const from: Record<Exclude<TransitionDir, 'none'>, string> = {
+    forward: `translateY(${VT_SHIFT_PX.forward}px)`,
+    back: `translateY(${VT_SHIFT_PX.back}px)`,
+    'slide-left': `translateX(${VT_SHIFT_PX.slide}px)`,
+    'slide-right': `translateX(${-VT_SHIFT_PX.slide}px)`,
+  };
+  if (dir === 'none') return null;
+  return [{ opacity: 0, transform: from[dir] }, { opacity: 1, transform: 'none' }];
+}

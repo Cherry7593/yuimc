@@ -130,7 +130,7 @@ const demo = env.DEMO_DATA_BANNER === 'true';
     {router && <div class="nav-progress" data-nav-progress aria-hidden="true" transition:persist="nav-progress"></div>}
     <a class="skip-link" href="#main">跳到主要内容</a>
     {!bare && <SiteHeader demo={demo} />}
-    <main id="main" tabindex="-1" class="outline-none page-main">
+    <main id="main" tabindex="-1" class="outline-none">
       <slot />
     </main>
     {!bare && <SiteFooter />}
@@ -282,8 +282,5 @@ const demo = env.DEMO_DATA_BANNER === 'true';
   }
   @media (forced-colors: active) { .toast { border: 1px solid CanvasText; } }
 
-  /* stays on top and is not cross-faded by the page transition */
-  ::view-transition-group(nav-progress) { animation: none; z-index: 3; }
-  ::view-transition-old(nav-progress) { display: none; }
-  ::view-transition-new(nav-progress) { animation: none; }
+  /* 换页时铉在最上层、不参与淡入淡出：见 global.css「motion」里的 ::view-transition-*(nav-progress) */
 </style>

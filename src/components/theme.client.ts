@@ -14,6 +14,9 @@ export type Theme = 'light' | 'dark';
 export const THEME_KEY = 'mp-theme';
 const THEME_COLOR: Record<Theme, string> = { light: '#ffffff', dark: '#16181c' };
 
+/** 连点切换时，被新过渡跳过的旧过渡不能提前摘掉 theme-vt（否则新过渡会套用换页动画） */
+let themeSeq = 0;
+
 export const currentTheme = (): Theme => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
 
 function sync(theme: Theme, doc: Document = document) {
@@ -38,11 +41,12 @@ export function setTheme(theme: Theme) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
   if (!reduce && typeof doc.startViewTransition === 'function') {
+    const seq = ++themeSeq;
     root.classList.add('theme-vt');
     doc
       .startViewTransition(apply)
       .finished.catch(() => {})
-      .finally(() => root.classList.remove('theme-vt'));
+      .finally(() => { if (seq === themeSeq) root.classList.remove('theme-vt'); });
   } else {
     apply();
   }

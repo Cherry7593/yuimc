@@ -1,7 +1,8 @@
 // 前端细节打磨冒烟（演示库 C 阶段，每个视口 × 主题各跑一遍）：
 // 顶栏滚动层次、软导航进度条（慢导航显现 / 快导航不闪）、搜索快捷键与 Esc、已选筛选胶囊单删与全部清除、空结果重置、
 // 复制 Toast（不堆叠、弹窗上方可见）、挑服弹窗（滚动锁、Tab 闭环、Esc / 焦点回退、隐藏直连地址只给群号）、
-// 走势图与潮汐图浮层不越界（含手机横滑）、24H 热力条键盘 / 点按锁定 / 横滑、回到顶部、零横向溢出与控制台零报错。
+// 走势图与潮汐图浮层不越界（含手机横滑）、24H 热力条键盘 / 点按锁定 / 横滑、回到顶部、
+// 页面切换动画（视口快照、fade-through 时序、方向与清理、激活胶囊滑移、同路径 / 主题 / 减少动效），零横向溢出与控制台零报错。
 // 只访问随机端口的本地临时服务；临时把一台演示服改成「隐藏直连地址」，结束时原样恢复。
 import { DatabaseSync } from 'node:sqlite';
 
@@ -46,6 +47,143 @@ export function hideServer(dbPath) {
       finally { r.close(); }
     };
   } finally { d.close(); }
+}
+
+/**
+ * 页面切换动画（global.css「motion」+ router.client.ts + nav-glide.ts）：在真实 Chromium 里记下每次 View Transition 的伪元素动画与几何。
+ * - 只有 root / site-header / nav-progress 三个快照组，root 组等于视口（长短页不拉伸、滚动位置不错位、页脚不单独闪跳）；
+ * - fade-through 时序：旧页淡出与新页淡入几乎不重叠（无重影），归位位移按方向、不缩放；
+ * - 方向标记在过渡结束后清掉；顺栏激活胶囊滑移；同路径 / 主题切换 / 减少动效互不干扰。
+ */
+async function pageTransitions({ page, base, label, theme, vp, assert, eq }) {
+  await gotoThemed(page, base + '/', theme);
+  await page.locator('[data-finder][data-ready]').waitFor();
+  await page.evaluate(() => {
+    window.__vts = [];
+    const orig = document.startViewTransition.bind(document);
+    const exists = (n) => getComputedStyle(document.documentElement, `::view-transition-group(${n})`).width !== 'auto';
+    document.startViewTransition = (cb) => {
+      const vt = orig(cb);
+      const rec = { done: false };
+      window.__vts.push(rec);
+      vt.ready.then(() => {
+        const all = document.getAnimations();
+        rec.anims = all.filter(a => a.effect?.pseudoElement?.startsWith('::view-transition')).map(a => ({
+          pe: a.effect.pseudoElement, name: a.animationName, dur: a.effect.getTiming().duration, delay: a.effect.getTiming().delay,
+          kf: a.effect.getKeyframes().map(k => k.transform ?? '').join('|'),
+        }));
+        rec.groups = ['root', 'site-header', 'nav-progress', 'page-main'].filter(exists);
+        const g = getComputedStyle(document.documentElement, '::view-transition-group(root)');
+        const de = document.documentElement;
+        rec.root = { w: Math.round(parseFloat(g.width)), h: Math.round(parseFloat(g.height)), vw: innerWidth, vh: innerHeight, cw: de.clientWidth, ch: de.clientHeight };
+        rec.dir = document.documentElement.dataset.vtDir ?? null;
+        rec.theme = document.documentElement.classList.contains('theme-vt');
+        rec.glide = all.some(a => a.effect?.pseudoElement === '::before' && a.effect.target?.matches?.('[aria-current="page"]'));
+      }, e => { rec.err = String(e); });
+      // 路由器在换页时才挂上自己的 finished 回调，下一拍再读，确认方向标记已清
+      vt.finished.then(() => setTimeout(() => { rec.after = document.documentElement.dataset.vtDir ?? null; rec.done = true; }), e => { rec.err = String(e); rec.done = true; });
+      return vt;
+    };
+  });
+  const nav = async (go, url) => {
+    const n = await page.evaluate(() => window.__vts.length);
+    await go();
+    if (url) await page.waitForURL(url);
+    await page.waitForFunction(k => window.__vts.length > k && window.__vts[k].done, n, { timeout: 5000 });
+    return page.evaluate(k => window.__vts[k], n);
+  };
+  const tab = (key) => page.locator(vp.mobile ? `[data-mini-nav="${key}"]` : `[data-nav="${key}"]`);
+  const named = (r, n) => r.anims.filter(a => a.pe === `::view-transition-${n}(root)`);
+  function pageMove(r, what, dir, shift) {
+    assert(!r.err, `${what} 过渡异常：${r.err}`);
+    eq(r.dir, dir, `${what} 方向`);
+    eq(r.after, null, `${what} 过渡结束后清掉方向标记`);
+    eq(r.groups.join(','), 'root,site-header,nav-progress', `${what} 只有视口大小的 root 与顶栏 / 进度条快照（不再单独截整块 <main>）`);
+    // 视口宽高（经典滚动条平台上可能按 clientWidth 计）
+    assert([r.root.vw, r.root.cw].includes(r.root.w) && [r.root.vh, r.root.ch].includes(r.root.h), `${what} root 快照等于视口：${JSON.stringify(r.root)}`);
+    const out = named(r, 'old'), inn = named(r, 'new');
+    eq(out.map(a => a.name).join(','), 'vt-page-out', `${what} 旧页只淡出`);
+    eq(inn.map(a => a.name).sort().join(','), 'vt-page-in,vt-page-settle', `${what} 新页淡入 + 归位`);
+    const fadeIn = inn.find(a => a.name === 'vt-page-in');
+    assert(out[0].delay + out[0].dur - fadeIn.delay <= 25, `${what} 旧页基本退场后新页才淡入（无重影）：${JSON.stringify(r.anims)}`);
+    const settle = inn.find(a => a.name === 'vt-page-settle');
+    assert(!/scale|matrix\(/.test(settle.kf), `${what} 归位只平移不缩放：${settle.kf}`);
+    const m = settle.kf.match(/translate\(([-\d.]+)px(?:,\s*([-\d.]+)px)?\)/);
+    assert(m, `${what} 归位起点：${settle.kf}`);
+    const [x, y] = [Number(m[1]), Number(m[2] ?? 0)];
+    assert(Math.sign(x) === Math.sign(shift[0]) && Math.sign(y) === Math.sign(shift[1]) && Math.abs(x) <= 12 && Math.abs(y) <= 12, `${what} 归位方向与幅度：${settle.kf}`);
+  }
+
+  // 顶栏主标签互切：向右的标签从右侧归位；宽屏的激活胶囊从「发现」滑到「实时脉搏」
+  const toPulse = await nav(() => tab('pulse').click(), `${base}/pulse`);
+  pageMove(toPulse, '首页 → /pulse', 'slide-left', [1, 0]);
+  eq(toPulse.glide, !vp.mobile, `${label} 激活胶囊滑移（窄屏首页没有激活图标，直接出现）`);
+  const toLaunches = await nav(() => tab('launches').click(), `${base}/launches`);
+  pageMove(toLaunches, '/pulse → /launches', 'slide-left', [1, 0]);
+  assert(toLaunches.glide, `${label} /pulse → /launches 激活胶囊滑移`);
+  const pill = await page.evaluate(async (sel) => {
+    const a = document.querySelector(sel);
+    await Promise.all(a.getAnimations({ subtree: true }).map(x => x.finished));
+    const s = getComputedStyle(a, '::before');
+    return { left: s.left, right: s.right, bg: s.backgroundColor };
+  }, `${vp.mobile ? '.mini-nav' : '.site-nav'} a[aria-current="page"]`);
+  assert(pill.left === '0px' && pill.right === '0px' && pill.bg !== 'rgba(0, 0, 0, 0)', `${label} 滑移结束后胶囊贴合当前标签：${JSON.stringify(pill)}`);
+  // 浏览器后退：同级标签反向滑回
+  const back = await nav(() => page.goBack(), `${base}/pulse`);
+  pageMove(back, '后退 /launches → /pulse', 'slide-right', [-1, 0]);
+  // 进详情：从下方轻轻归位；返回首页：从上方落回
+  const detailLink = page.locator('a[href^="/server/"]').first();
+  await detailLink.scrollIntoViewIfNeeded();
+  const toDetail = await nav(() => detailLink.click(), /\/server\//);
+  pageMove(toDetail, '/pulse → 详情', 'forward', [0, 1]);
+  const home = await nav(() => page.locator('a.brand').first().click(), `${base}/`);
+  pageMove(home, '详情 → 首页', 'back', [0, -1]);
+
+  // 同一路径只改查询参数：瞬间切换，不播页面动画
+  await page.locator('[data-finder][data-ready]').waitFor();
+  const same = await nav(() => page.evaluate(() => {
+    const a = Object.assign(document.createElement('a'), { href: '/?sort=peak', textContent: 'vt' });
+    document.body.append(a);
+    a.click();
+  }), `${base}/?sort=peak`);
+  assert(!same.err, `${label} 同路径过渡异常：${same.err}`);
+  eq(same.dir, 'none', `${label} 同路径方向为 none`);
+  eq(same.anims.filter(a => a.name?.startsWith('vt-')).length, 0, `${label} 同路径不播页面动画：${JSON.stringify(same.anims)}`);
+  eq(same.glide, false, `${label} 同路径胶囊不动`);
+
+  // 主题切换：独立的整页交叉淡化，不带换页方向，也不套用换页动画；切两次恢复原主题
+  for (let i = 0; i < 2; i++) {
+    const t = await nav(() => page.locator('[data-theme-toggle]').first().click());
+    assert(t.theme && t.dir === null, `${label} 主题切换不带换页方向：${JSON.stringify(t)}`);
+    eq(named(t, 'new').map(a => a.name).join(','), 'vt-fade-in', `${label} 主题切换只是交叉淡化`);
+    await page.waitForFunction(() => !document.documentElement.classList.contains('theme-vt'));
+  }
+  eq(await page.getAttribute('html', 'data-theme'), theme, `${label} 主题恢复`);
+  // 连点两次：第一次被跳过时不能提前摘掉 theme-vt，第二次仍是主题交叉淡化而不是换页动画
+  const n0 = await page.evaluate(() => window.__vts.length);
+  await page.evaluate(async () => {
+    const b = document.querySelector('[data-theme-toggle]');
+    b.click();
+    await new Promise(r => setTimeout(r, 60)); // 第一段 220ms 交叉淡化还在播放
+    b.click();
+  });
+  await page.waitForFunction(k => window.__vts.length >= k + 2 && window.__vts[k + 1].done, n0, { timeout: 5000 });
+  const rapid = await page.evaluate(k => window.__vts[k + 1], n0);
+  assert(rapid.theme && named(rapid, 'new').every(a => a.name === 'vt-fade-in'), `${label} 连点主题仍是交叉淡化：${JSON.stringify(rapid)}`);
+  await page.waitForFunction(() => !document.documentElement.classList.contains('theme-vt'));
+  eq(await page.getAttribute('html', 'data-theme'), theme, `${label} 连点两次回到原主题`);
+
+  // 减少动效：没有任何页面动画，也不滑胶囊
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  try {
+    const calm = await nav(() => tab('pulse').click(), `${base}/pulse`);
+    assert(!calm.err, `${label} 减少动效过渡异常：${calm.err}`);
+    eq(calm.anims.length, 0, `${label} 减少动效时无过渡动画：${JSON.stringify(calm.anims)}`);
+    eq(calm.glide, false, `${label} 减少动效时胶囊不滑`);
+    eq(calm.after, null, `${label} 减少动效也清掉方向标记`);
+  } finally {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+  }
 }
 
 export async function polishSmoke(args) {
@@ -322,6 +460,11 @@ async function polishSteps({ page, base, tag, theme, vp, assert, eq, noOverflow,
     eq(await top.evaluate(el => getComputedStyle(el).display), 'none', '桌面不显示回到顶部');
   }
   w.expectClean(`${label} 软导航与回到顶部`);
+
+  // ------------------------------------------------------------ 页面切换动画
+  ctx.at = '页面切换动画';
+  await pageTransitions({ page, base, label, theme, vp, assert, eq });
+  w.expectClean(`${label} 页面切换动画`);
 
   // ------------------------------------------------------------ 详情：走势图浮层不越界 + 热力条
   ctx.at = '详情：走势图浮层不越界 + 热力条';
