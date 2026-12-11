@@ -16,6 +16,7 @@ import { navigationSmoke } from './smoke-navigation.mjs';
 import { privacyReportsSmoke } from './smoke-privacy-reports.mjs';
 import { fillSimpleSubmission, singleAddress } from './smoke-simple-submit.mjs';
 import { launchesReadonly, launchesWrite, pulseReadonly, seedOwner } from './smoke-pulse-launches.mjs';
+import { polishSmoke } from './smoke-polish.mjs';
 
 const run = promisify(execFile);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -169,7 +170,8 @@ async function main() {
   const navigationOnly = process.argv.includes('--navigation-only');
   const privacyOnly = process.argv.includes('--privacy-reports-only');
   const pulseOnly = process.argv.includes('--pulse-launches-only');
-  for (const f of !privacyOnly && !navigationOnly && existsSync(SHOTS) ? readdirSync(SHOTS) : []) if ((communityOnly ? /^smoke-community-.*\.png$/ : /^smoke-.*\.png$/).test(f)) rmSync(join(SHOTS, f));
+  const polishOnly = process.argv.includes('--polish-only');
+  for (const f of !privacyOnly && !navigationOnly && !polishOnly && existsSync(SHOTS) ? readdirSync(SHOTS) : []) if ((communityOnly ? /^smoke-community-.*\.png$/ : /^smoke-.*\.png$/).test(f)) rmSync(join(SHOTS, f));
   const tmp = mkdtempSync(join(tmpdir(), 'minepulse-e2e-'));
   tempDirs.push(tmp);
 
@@ -183,6 +185,7 @@ async function main() {
 
   if (navigationOnly) return demoUi(tmp, true);
   if (pulseOnly) return demoUi(tmp, false, true);
+  if (polishOnly) return demoUi(tmp, false, false, true);
   if (!communityOnly) await step('隐藏地址、游客举报与投稿审核绑定权限', () => privacyReportsSmoke({
     tmp, startServer, stopServer, localContext, sample, sessionSecret: SESSION,
   }));
@@ -712,7 +715,7 @@ async function seededDirectory(tmp) {
   await stopServer(B);
 }
 
-async function demoUi(tmp, navigationOnly = false, pulseOnly = false) {
+async function demoUi(tmp, navigationOnly = false, pulseOnly = false, polishOnly = false) {
   phase('C 演示库·UI');
   const dbC = join(tmp, 'c', 'minepulse-demo.db');
   const demoEnv = { NODE_ENV: 'test', DB_PATH: dbC, DEMO_DATA_BANNER: 'true' };
@@ -727,6 +730,18 @@ async function demoUi(tmp, navigationOnly = false, pulseOnly = false) {
     const tag = `${vp.n}px`;
     const options = { viewport: { width: vp.w, height: vp.h }, isMobile: vp.mobile, hasTouch: vp.mobile, deviceScaleFactor: 1 };
     const helpers = { assert, eq, noOverflow, shot };
+    const polish = (theme) => step(`${tag} ${theme} 细节打磨：顶栏层次、进度条、搜索快捷键、筛选胶囊、复制 Toast、挑服弹窗无障碍与隐私、图表浮层、热力条、回到顶部`, async () => {
+      const ctx = await localContext(C, options);
+      await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: C.base });
+      try {
+        const page = await ctx.newPage();
+        await polishSmoke({ page, base: C.base, tag, theme, vp, w: watch(page, C), db: dbC, ...helpers });
+      } finally { await ctx.close(); }
+    });
+    if (polishOnly) {
+      for (const theme of ['light', 'dark']) await polish(theme);
+      continue;
+    }
     for (const theme of ['light', 'dark']) {
       for (const [label, check] of [['实时脉搏：读数、24h/7d 切换、游标、榜单软跳、零溢出', pulseReadonly],
         ['开荒日历：分组、预告卡软跳、详情预告条、首页单行横条与顶栏、零溢出', launchesReadonly]]) {
@@ -753,6 +768,7 @@ async function demoUi(tmp, navigationOnly = false, pulseOnly = false) {
       } finally { await ctx.close(); }
     });
     if (navigationOnly) continue;
+    for (const theme of ['light', 'dark']) await polish(theme);
     const ctx = await localContext(C, options);
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: C.base });
     const page = await ctx.newPage();
