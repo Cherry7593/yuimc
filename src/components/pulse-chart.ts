@@ -108,6 +108,15 @@ export function tideGeometry(pts: TidePt[], yMax = niceMax(Math.max(0, ...pts.fi
 /** 游标纵向位置（自顶向下的百分比），与 tideGeometry 同一比例。 */
 export const tideYPercent = (v: number, yMax: number) => (1 - (Math.max(0, v) / yMax) * ((H - PAD_TOP) / H)) * 100;
 
+/** 最后一个有在线采样的桶在图中的百分比坐标（供首页迷你脉搏末端的呼吸点定位）。 */
+export function tideLastPoint(pts: TidePt[], yMax: number): { xPct: number; yPct: number } | null {
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i]!;
+    if (p.n > 0) return { xPct: r1(p.x * 100), yPct: r1(tideYPercent(p.v, yMax)) };
+  }
+  return null;
+}
+
 /** 横轴刻度：24h 每 4 小时（北京整点），7d 每 4 小时槽边界；位置 0..1。 */
 export function tideTicks(key: TideKey, pts: TidePt[]): { x: number; label: string }[] {
   if (key === '7d') return [0, 4, 8, 12, 16, 20, 24].map((h) => ({ x: h / 24, label: `${String(h).padStart(2, '0')}:00` }));

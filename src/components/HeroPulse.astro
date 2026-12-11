@@ -1,0 +1,273 @@
+---
+/**
+ * 首页首屏「迷你实时脉搏条」：把 /pulse 全圈在线潮汐的精华浓缩成一条 52px 高的轻量仪表条，
+ * 让访客第一眼就能看到中文公益圈此刻在线人数、在线服数、24 小时迷你潮汐线与峰值；整条可点直达 /pulse。
+ *
+ * Hooks:
+ *   a[data-hero-pulse][data-pulse-link][data-overview]
+ *   [data-overview-players] · [data-overview-total] · [data-hero-pulse-spark] · [data-hero-pulse-peak]
+ */
+import Icon from './Icon.astro';
+import { fmtDateTime, fmtInt, relTime } from './format.ts';
+import { hasEnough, tideGeometry, tideLastPoint, tideSeries } from './pulse-chart.ts';
+import type { PulseSnapshot } from '../lib/pulse.ts';
+
+interface Props {
+  onlineServers: number;
+  onlinePlayers: number | null;
+  lastProbe: number | null;
+  now: number;
+  pulse: Pick<PulseSnapshot, 'tide24h' | 'tide7d' | 'peak24h' | 'peak24hAt'>;
+}
+
+const { onlineServers, onlinePlayers, lastProbe, now, pulse } = Astro.props;
+const pts = tideSeries('24h', pulse);
+const enough = hasEnough('24h', pts);
+// 迷你条无纵轴刻度，用实际峰值 + 12% 余量做上限，避免 niceMax 向上跨档把 24 小时潮汐压扁
+const peakVal = Math.max(0, ...pts.filter((p) => p.n > 0).map((p) => p.v));
+const miniYMax = Math.max(4, peakVal * 1.12);
+const geom = enough ? tideGeometry(pts, miniYMax) : null;
+const lastPt = geom ? tideLastPoint(pts, geom.yMax) : null;
+const health = onlineServers > 0 ? 'online' : 'unknown';
+const tip = lastProbe
+  ? `最近探测：${relTime(lastProbe, now)}（${fmtDateTime(lastProbe)} 北京时间）· 点击查看全圈实时脉搏大盘`
+  : '点击查看全圈实时脉搏大盘';
+---
+
+<a
+  href="/pulse"
+  class="hero-pulse"
+  data-hero-pulse
+  data-pulse-link
+  data-overview
+  data-health={health}
+  title={tip}
+>
+  <span class="hp-live">
+    <span class="led" aria-hidden="true"></span>
+    <span class="hp-metric">
+      <b class="num hp-players" data-overview-players>{onlinePlayers !== null ? fmtInt(onlinePlayers) : '—'}</b>
+      <span class="hp-unit">人在线</span>
+    </span>
+    <span class="hp-sep" aria-hidden="true">·</span>
+    <span class="hp-servers">
+      <b class="num" data-overview-total>{fmtInt(onlineServers)}</b>
+      <span>台服</span>
+    </span>
+  </span>
+
+  <span class="hp-spark" data-hero-pulse-spark data-ready={enough ? '1' : '0'} aria-hidden="true">
+    {
+      enough && geom ? (
+        <>
+          <svg viewBox="0 0 1000 240" preserveAspectRatio="none" focusable="false">
+            <defs>
+              <linearGradient id="hero-pulse-fill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" class="hp-stop" stop-opacity=".32" />
+                <stop offset="1" class="hp-stop" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <line class="hp-base" x1="0" x2="1000" y1="239" y2="239" />
+            {geom.area && <path class="hp-area" d={geom.area} fill="url(#hero-pulse-fill)" />}
+            {geom.line && <path class="hp-line" d={geom.line} />}
+          </svg>
+          {lastPt && <span class="hp-dot" style={`left:${lastPt.xPct}%;top:${lastPt.yPct}%`} />}
+        </>
+      ) : (
+        <span class="hp-wait">
+          <svg viewBox="0 0 200 28" preserveAspectRatio="none" focusable="false">
+            <line class="hp-wait-line" x1="0" x2="200" y1="18" y2="18" />
+          </svg>
+          <span>24H 积累中</span>
+        </span>
+      )
+    }
+  </span>
+
+  <span
+    class="hp-peak"
+    data-hero-pulse-peak
+    title={pulse.peak24hAt ? `过去 24 小时峰值（北京时间 ${pulse.peak24hAt} 前后）` : '过去 24 小时峰值'}
+  >
+    <span class="hp-peak-lbl"><span class="hp-24h">24H </span>峰值</span>
+    <b class="num">{pulse.peak24h !== null ? fmtInt(pulse.peak24h) : '—'}</b>
+  </span>
+
+  <span class="hp-go">
+    <span class="hp-go-long">全圈脉搏</span>
+    <span class="hp-go-short">脉搏</span>
+    <Icon name="arrow-right" size={13} />
+  </span>
+</a>
+
+<style>
+  .hero-pulse {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem 0.9rem;
+    width: 100%;
+    min-width: 0;
+    min-height: 3.15rem;
+    padding: 0.45rem 0.9rem;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: linear-gradient(102deg, color-mix(in srgb, var(--brand-soft) 72%, var(--surface)) 0%, var(--surface) 44%);
+    box-shadow: var(--shadow-sm);
+    color: var(--fg-2);
+    transition: border-color 180ms, box-shadow 200ms var(--ease-out), transform 140ms var(--ease-out);
+  }
+  .hero-pulse:hover {
+    border-color: var(--brand-line);
+    box-shadow: var(--shadow-md);
+  }
+  .hero-pulse:active { transform: translateY(1px); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .hero-pulse[data-health='online'] .led::after {
+      content: '';
+      position: absolute;
+      inset: -3px;
+      border-radius: 50%;
+      border: 1.5px solid var(--st);
+      opacity: 0;
+      animation: led-ping 2.8s var(--ease-out) infinite;
+    }
+  }
+
+  .hp-live {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.42rem;
+    flex: none;
+    white-space: nowrap;
+  }
+  .hp-live .led { align-self: center; margin-right: 0.08rem; }
+  .hp-metric { display: inline-flex; align-items: baseline; gap: 0.25rem; }
+  .hp-players {
+    font-size: 1.08rem;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+    color: var(--fg);
+  }
+  .hp-unit, .hp-servers { font-size: 0.8rem; color: var(--fg-3); }
+  .hp-servers { display: inline-flex; align-items: baseline; gap: 0.18rem; }
+  .hp-servers b { font-size: 0.9rem; font-weight: 700; color: var(--fg-2); }
+  .hp-sep { color: var(--fg-4); }
+
+  .hp-spark {
+    position: relative;
+    flex: 1 1 6rem;
+    min-width: 4.5rem;
+    height: 2rem;
+    overflow: visible;
+  }
+  .hp-spark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .hp-stop { stop-color: var(--chart-fill); }
+  .hp-base { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .hp-line {
+    fill: none;
+    stroke: var(--chart-line);
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+  .hp-dot {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
+    border-radius: 50%;
+    background: var(--chart-line);
+    box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px color-mix(in srgb, var(--chart-line) 28%, transparent);
+  }
+  .hp-wait {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+  }
+  .hp-wait-line { stroke: var(--line-2); stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+  .hp-wait span {
+    position: relative;
+    padding: 0 0.35rem;
+    background: var(--surface);
+    font-size: 0.7rem;
+    color: var(--fg-3);
+    white-space: nowrap;
+  }
+
+  .hp-peak {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.25rem;
+    flex: none;
+    padding-left: 0.75rem;
+    border-left: 1px solid var(--line);
+    font-size: 0.78rem;
+    color: var(--fg-3);
+    white-space: nowrap;
+  }
+  .hp-peak b { font-size: 0.88rem; font-weight: 700; color: var(--fg-2); }
+
+  .hp-go {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.22rem;
+    flex: none;
+    padding-left: 0.75rem;
+    border-left: 1px solid var(--line);
+    font-size: 0.8rem;
+    font-weight: 650;
+    color: var(--brand-fg);
+    white-space: nowrap;
+  }
+  .hp-go :global(svg) { transition: transform 180ms var(--ease-out); }
+  .hero-pulse:hover .hp-go :global(svg) { transform: translateX(2px); }
+  .hp-go-short { display: none; }
+
+  @media (min-width: 600px) and (max-width: 919px) {
+    .hero-pulse { gap: 0.6rem; padding-inline: 0.75rem; }
+    .hp-peak, .hp-go { padding-left: 0.6rem; }
+    .hp-24h { display: none; }
+    .hp-go-long { display: none; }
+    .hp-go-short { display: inline; }
+  }
+
+  /* 窄屏（手机）：两行紧凑卡片——第一行读数与入口，第二行拉满迷你潮汐线与峰值 */
+  @media (max-width: 599px) {
+    .hero-pulse {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: auto auto;
+      align-items: center;
+      gap: 0.35rem 0.65rem;
+      min-height: 0;
+      padding: 0.55rem 0.75rem;
+    }
+    .hp-live { grid-area: 1 / 1; min-width: 0; }
+    .hp-go { grid-area: 1 / 2; padding-left: 0; border-left: 0; }
+    .hp-go-long, .hp-24h { display: none; }
+    .hp-go-short { display: inline; }
+    .hp-spark {
+      grid-area: 2 / 1;
+      min-width: 0;
+      height: 1.65rem;
+    }
+    .hp-peak {
+      grid-area: 2 / 2;
+      justify-self: end;
+      padding-left: 0;
+      border-left: 0;
+      font-size: 0.74rem;
+    }
+    .hp-peak b { font-size: 0.82rem; }
+  }
+
+  @media (forced-colors: active) {
+    .hero-pulse { border-color: CanvasText; }
+  }
+</style>

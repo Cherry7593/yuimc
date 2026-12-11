@@ -7,17 +7,23 @@ import ServerCard from '../components/ServerCard.astro';
 import EmptyMascot from '../components/EmptyMascot.astro';
 import Finder from '../components/Finder.astro';
 import ServerPicker from '../components/ServerPicker.astro';
+import HeroPulse from '../components/HeroPulse.astro';
 import Icon from '../components/Icon.astro';
 import { compareFacets, versionCatalog, versionLabel, facetMatcher, parseState, stateToQuery } from '../components/filters.ts';
-import { fmtDateTime, fmtInt, isoTime, isNum, relTime } from '../components/format.ts';
+import { fmtInt, isNum } from '../components/format.ts';
 import { featuredLaunch, launchBoard } from '../lib/launches.ts';
+import { pulseSnapshot } from '../lib/pulse.ts';
 
 const now = Date.now();
 const state = parseState(Astro.url.searchParams);
-const { rows, ticker } = readConsistent(() => {
+const { rows, ticker, pulse } = readConsistent(() => {
   const servers = listLiveServers(now);
-  // 近期开荒横条：只有全站存在正在开荒或即将开荒的记录时才渲染（与 /launches 同一份公开快照）。
-  return { rows: cardRows(servers, versionCatalog(servers), now), ticker: featuredLaunch(launchBoard(now)) };
+  // 近期开荒横条与首屏迷你脉搏共用同一 SQLite 快照，数字严格对齐。
+  return {
+    rows: cardRows(servers, versionCatalog(servers), now),
+    ticker: featuredLaunch(launchBoard(now)),
+    pulse: pulseSnapshot(now),
+  };
 });
 const cmp = compareFacets(state.sort);
 rows.sort((a, b) => cmp(a.facet, b.facet));
@@ -28,7 +34,10 @@ const eagerIcons = new Set([...visible].slice(0, 4));
 // overview strip — real numbers only
 const hottest = rows.filter(r => isNum(r.s.last_players_online))
   .sort((a, b) => b.s.last_players_online! - a.s.last_players_online!).slice(0, 4);
-const totalPlayers = rows.reduce((n, r) => n + (isNum(r.s.last_players_online) ? r.s.last_players_online : 0), 0);
+const hasReportedPlayers = rows.some(r => isNum(r.s.last_players_online));
+const totalPlayers = hasReportedPlayers
+  ? rows.reduce((n, r) => n + (isNum(r.s.last_players_online) ? Math.max(0, r.s.last_players_online) : 0), 0)
+  : null;
 const lastProbe = rows.reduce<number | null>((m, r) => (isNum(r.s.last_checked_at) && (m === null || r.s.last_checked_at > m) ? r.s.last_checked_at : m), null);
 const versions = [...new Set(rows.flatMap((r) => r.facet.versions))]
   .sort((a, b) => b - a)
@@ -75,34 +84,8 @@ const title = `中文正版公益 Minecraft 服务器目录 · 正版与外置�
       <li><Icon name="heart" size={14} />严禁卖数值，氪金不拉开玩家体验差距</li>
       <li><Icon name="pulse" size={14} />无广告 · 实时在线走势</li>
     </ul>
-    <div class="hero-readout enter" style="--enter-i:2">
-    <dl class="readout" data-overview>
-      <div class="readout-cell">
-        <dt>在线服务器</dt>
-        <dd class="num" data-overview-total>{fmtInt(rows.length)}</dd>
-      </div>
-      <div class="readout-cell" data-health={rows.length ? 'online' : 'unknown'}>
-        <dt><span class="led" aria-hidden="true"></span>在线玩家</dt>
-        <dd class="num" data-overview-players title={rows.length ? `${rows.length} 台服务器在线` : undefined}>
-          {rows.length ? fmtInt(totalPlayers) : '—'}
-        </dd>
-      </div>
-      <div class="readout-cell">
-        <dt>最近探测</dt>
-        <dd data-overview-probe>
-          {
-            lastProbe ? (
-              <time class="num" datetime={isoTime(lastProbe)} title={`${fmtDateTime(lastProbe)}（北京时间）`}>
-                {relTime(lastProbe, now)}
-              </time>
-            ) : (
-              '—'
-            )
-          }
-        </dd>
-      </div>
-    </dl>
-    <a href="/pulse" class="pulse-link" data-pulse-link>查看全圈脉搏<Icon name="arrow-right" size={13} /></a>
+    <div class="hero-pulse-wrap enter" style="--enter-i:2">
+      <HeroPulse onlineServers={rows.length} onlinePlayers={totalPlayers} lastProbe={lastProbe} now={now} pulse={pulse} />
     </div>
   </section>
 
@@ -179,18 +162,20 @@ const title = `中文正版公益 Minecraft 服务器目录 · 正版与外置�
     .hero {
       display: grid;
       grid-template-columns: minmax(0, 1fr) clamp(12rem, 22vw, 18rem);
-      grid-template-rows: 1fr auto 1fr;
+      grid-template-rows: auto auto auto;
       align-items: start;
+      align-content: center;
       row-gap: 0.5rem;
-      padding-block: 0.75rem;
+      padding-block: 0.85rem;
     }
     .hero-title { align-self: end; }
     /* Decorative CSS art: narrow viewports never request the portrait. */
     .hero::after {
       content: '';
       grid-area: 1 / 2 / 4 / 3;
-      height: 7.75rem;
-      background: image-set(url('/brand/mascot-hero-sm.webp') 2x, url('/brand/mascot-hero.webp') 3x) center top / auto 9rem no-repeat,
+      align-self: end;
+      height: 8.4rem;
+      background: image-set(url('/brand/mascot-hero-sm.webp') 2x, url('/brand/mascot-hero.webp') 3x) center top / auto 9.5rem no-repeat,
         radial-gradient(ellipse at 50% 70%, var(--hero-halo, transparent), transparent 68%);
       mask-image: linear-gradient(to bottom, black 86%, transparent);
     }
@@ -212,20 +197,8 @@ const title = `中文正版公益 Minecraft 服务器目录 · 正版与外置�
   .pledges :global(svg) { flex: none; color: var(--brand-fg); }
   @media (min-width: 768px) { .pledges { grid-column: 1; } }
 
-  .hero-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 1.25rem; min-width: 0; }
-  .pulse-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    font-size: 0.8rem;
-    font-weight: 650;
-    color: var(--brand-fg);
-    white-space: nowrap;
-    border-radius: 4px;
-  }
-  .pulse-link :global(svg) { transition: transform 200ms var(--ease-out); }
-  .pulse-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-  .pulse-link:hover :global(svg) { transform: translateX(2px); }
+  .hero-pulse-wrap { flex-basis: 100%; min-width: 0; margin-top: 0.25rem; }
+  @media (min-width: 768px) { .hero-pulse-wrap { grid-column: 1; margin-top: 0.2rem; } }
 
   /* 近期开荒：一行紧凑提示条，窄屏截断不换行、不撑高 */
   .ticker-wrap { margin-bottom: 0.75rem; }
@@ -258,19 +231,6 @@ const title = `中文正版公益 Minecraft 服务器目录 · 正版与外置�
     .launch-ticker { gap: 0.35rem; padding-inline: 0.7rem; font-size: 0.8rem; }
     .lt-go-long { display: none; }
     .lt-go-short { display: inline; }
-  }
-
-  .readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0; }
-  .readout-cell { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 0.35rem; min-width: 0; padding-right: 1rem; }
-  .readout-cell + .readout-cell { padding-left: 1rem; border-left: 1px solid var(--line); }
-  .readout dt { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; color: var(--fg-3); white-space: nowrap; }
-  .readout dt .led { margin-right: 0.1rem; }
-  .readout dd { font-size: 1.05rem; font-weight: 700; line-height: 1.3; color: var(--fg); letter-spacing: -0.02em; white-space: nowrap; }
-  .readout dd time { font-size: 0.9rem; font-weight: 650; letter-spacing: 0; color: var(--fg-2); }
-  .readout-cell:last-child { padding-right: 0; }
-  @media (max-width: 519px) {
-    .readout-cell { padding-right: 0.7rem; }
-    .readout-cell + .readout-cell { padding-left: 0.7rem; }
   }
 
   .servers { scroll-margin-top: var(--header-h); }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test, { beforeEach } from 'node:test';
 import { db, recordSample } from '../src/lib/db.ts';
 import { NIGHT_MIN_HOURS, pulseSnapshot, RANK_SIZE, TIDE_BUCKET_MS, TIDE_BUCKETS, tideWindow } from '../src/lib/pulse.ts';
+import { tideGeometry, tideLastPoint, tideSeries, tideYPercent } from '../src/components/pulse-chart.ts';
 import { BJ_OFFSET } from '../src/lib/activity-profile.ts';
 import * as pulseRoute from '../src/pages/api/pulse.ts';
 
@@ -189,4 +190,21 @@ test('API 路由：GET 200，其余方法 405 并带 Allow', async () => {
   const res = (pulseRoute.ALL as (ctx: unknown) => Response)({});
   assert.equal(res.status, 405);
   assert.equal(res.headers.get('allow'), 'GET');
+});
+
+test('首屏迷你脉搏末端点：无有效采样返回 null，末尾缺测时回退到最后一个有采样的桶', () => {
+  const empty = tideSeries('24h', pulseSnapshot(NOW));
+  assert.equal(tideLastPoint(empty, 10), null);
+
+  const a = addServer({ slug: 'alpha', players: 18 });
+  const { from } = tideWindow(NOW);
+  sample(a, from + 10 * TIDE_BUCKET_MS, 10);
+  sample(a, from + 44 * TIDE_BUCKET_MS, 25); // 45..47 为缺测
+  const snap = pulseSnapshot(NOW);
+  const pts = tideSeries('24h', snap);
+  const g = tideGeometry(pts);
+  const last = tideLastPoint(pts, g.yMax);
+  assert.ok(last);
+  assert.equal(last.xPct, Math.round(((44 + 0.5) / TIDE_BUCKETS) * 1000) / 10);
+  assert.equal(last.yPct, Math.round(tideYPercent(25, g.yMax) * 10) / 10);
 });

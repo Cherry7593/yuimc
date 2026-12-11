@@ -135,8 +135,18 @@ export async function launchesReadonly({ page, base, tag, theme, vp, assert, eq,
   assert(t.h <= 44 && t.oneLine, `${tag} 首页开荒横条单行不撑高：${JSON.stringify(t)}`);
   assert(/近期开荒：/.test(t.text) && t.text.includes('TSL') && t.text.includes('26.3 新周目开荒'), `横条文案：${t.text}`);
   eq(t.href, '/launches', '横条指向开荒日历');
-  const pulseLink = page.locator('[data-pulse-link]');
-  eq((await pulseLink.textContent()).trim(), '查看全圈脉搏', '首页脉搏入口');
+  const pulseBar = page.locator('[data-hero-pulse]');
+  await pulseBar.waitFor();
+  eq(await pulseBar.getAttribute('href'), '/pulse', '首屏迷你脉搏指向 /pulse');
+  const pulseApi = await (await page.request.get(base + '/api/pulse')).json();
+  eq((await pulseBar.locator('[data-overview-players]').textContent()).replace(/,/g, '').trim(), String(pulseApi.onlinePlayers), '首屏迷你脉搏在线人数与 API 一致');
+  eq((await pulseBar.locator('[data-overview-total]').textContent()).replace(/,/g, '').trim(), String(pulseApi.onlineServers), '首屏迷你脉搏在线服数与 API 一致');
+  assert((await pulseBar.locator('[data-hero-pulse-peak]').textContent()).replace(/,/g, '').includes(String(pulseApi.peak24h)), '首屏迷你脉搏展示 24H 峰值');
+  const sparkPath = await pulseBar.locator('[data-hero-pulse-spark] .hp-line').getAttribute('d');
+  assert(/C/.test(sparkPath), '首屏迷你脉搏含平滑 24H 潮汐线');
+  const pb = await pulseBar.evaluate(el => ({ h: el.getBoundingClientRect().height, overflow: el.scrollWidth > el.clientWidth + 1 }));
+  assert(!pb.overflow && pb.h <= (vp.mobile ? 88 : 64), `${tag} 首屏迷你脉搏紧凑不溢出：${JSON.stringify(pb)}`);
+  await shot(page, `c-${vp.n}-${theme}-home-hero-pulse`);
   // 顶栏：宽屏文字导航 / 窄屏图标入口，任意一种可见即可，且顶栏一行放下
   const nav = vp.mobile ? '[data-mini-nav="pulse"]' : '[data-nav="pulse"]';
   assert(await page.locator(nav).isVisible(), `${tag} 顶栏脉搏入口可见`);
@@ -149,6 +159,13 @@ export async function launchesReadonly({ page, base, tag, theme, vp, assert, eq,
   });
   assert(header.right <= header.vw && header.h <= 64 && header.spread <= 4, `${tag} 顶栏零溢出、不换行：${JSON.stringify(header)}`);
   await noOverflow(page, `${tag} ${theme} 首页横条`);
+  // 点击首屏迷你脉搏软跳 /pulse（同一 JS realm，不白屏整页重载）
+  const hpRealm = `hero-pulse-${Date.now()}`;
+  await page.evaluate(id => { window.__hpRealm = id; }, hpRealm);
+  await pulseBar.click();
+  await page.waitForURL(`${base}/pulse`);
+  await page.locator('[data-pulse]').waitFor();
+  eq(await page.evaluate(() => window.__hpRealm), hpRealm, '首屏迷你脉搏软导航到 /pulse');
   w.expectClean(`${tag} ${theme} /launches`);
 }
 
