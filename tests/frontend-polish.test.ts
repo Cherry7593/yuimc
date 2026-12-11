@@ -290,6 +290,7 @@ test('页面切换节奏：fade-through 时序与 nav-policy 常量一致，旧�
   assert.match(motion, /html\[data-vt-dir='back'\] \{ --vt-y: calc\(var\(--vt-step\) \* -0\.8\); \}/);
   assert.match(motion, /html\[data-vt-dir='slide-left'\] \{ --vt-x: calc\(var\(--vt-step\) \* 1\.2\);/);
   assert.match(motion, /html\[data-vt-dir='none'\]::view-transition-new\(root\) \{ animation: none; \}/);
+  assert.match(motion, /html\[data-vt-dir='none'\]::view-transition-group\(root\),/, '同路径连 root 组的几何 morph 也关掉');
 });
 
 test('顶栏与进度条钉住不动；主题切换规则排在换页规则之后且优先级更高；减少动效全部关闭', () => {

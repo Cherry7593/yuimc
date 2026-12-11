@@ -943,6 +943,7 @@ html:not(.theme-vt)::view-transition { background: var(--bg); }
     210ms cubic-bezier(0.2, 0, 0, 1) 70ms both vt-page-in,
     320ms var(--ease-out) 70ms both vt-page-settle;
 }
+html[data-vt-dir='none']::view-transition-group(root),
 html[data-vt-dir='none']::view-transition-old(root),
 html[data-vt-dir='none']::view-transition-new(root) { animation: none; }
 html[data-vt-dir='none']::view-transition-old(root) { display: none; }

@@ -111,7 +111,7 @@ const current = (href: string) => ((href === '/' ? path === '/' || path.startsWi
     .mini-nav + .header-actions { margin-left: 0.15rem; }
   }
   .mini-link { --btn-h: 2.25rem; border-radius: var(--r-pill); color: var(--fg-3); }
-  .mini-link:hover { color: var(--fg); }
+  .mini-link:not([aria-current='page']):hover { color: var(--fg); }
   /* 底色胶囊在 global.css 的 ::before（换页时滑移），这里只管文字色 */
   .mini-link[aria-current='page'] { color: var(--brand-fg); }
   @media (max-width: 479px) {

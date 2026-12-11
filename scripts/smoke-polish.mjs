@@ -148,7 +148,7 @@ async function pageTransitions({ page, base, label, theme, vp, assert, eq }) {
   }), `${base}/?sort=peak`);
   assert(!same.err, `${label} 同路径过渡异常：${same.err}`);
   eq(same.dir, 'none', `${label} 同路径方向为 none`);
-  eq(same.anims.filter(a => a.name?.startsWith('vt-')).length, 0, `${label} 同路径不播页面动画：${JSON.stringify(same.anims)}`);
+  eq(same.anims.length, 0, `${label} 同路径不播任何过渡动画（含 root 组的几何 morph）：${JSON.stringify(same.anims)}`);
   eq(same.glide, false, `${label} 同路径胶囊不动`);
 
   // 主题切换：独立的整页交叉淡化，不带换页方向，也不套用换页动画；切两次恢复原主题
@@ -169,7 +169,8 @@ async function pageTransitions({ page, base, label, theme, vp, assert, eq }) {
   });
   await page.waitForFunction(k => window.__vts.length >= k + 2 && window.__vts[k + 1].done, n0, { timeout: 5000 });
   const rapid = await page.evaluate(k => window.__vts[k + 1], n0);
-  assert(rapid.theme && named(rapid, 'new').every(a => a.name === 'vt-fade-in'), `${label} 连点主题仍是交叉淡化：${JSON.stringify(rapid)}`);
+  assert(!rapid.err && rapid.theme, `${label} 连点主题仍带 theme-vt：${JSON.stringify(rapid)}`);
+  eq(named(rapid, 'new').map(a => a.name).join(','), 'vt-fade-in', `${label} 连点主题仍是交叉淡化`);
   await page.waitForFunction(() => !document.documentElement.classList.contains('theme-vt'));
   eq(await page.getAttribute('html', 'data-theme'), theme, `${label} 连点两次回到原主题`);
 

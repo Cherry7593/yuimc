@@ -6,6 +6,7 @@
  * - 只在同一组导航（宽屏 .site-nav / 窄屏 .mini-nav）里两端都可见、且位置确实变化时播放；
  *   从无激活标签的页面进入（或离开到无激活标签的页面）时保持原样直接出现 / 消失。
  * - 动画只改 ::before 的 left / right 内缩（圆角不被拉伸），文字颜色同时柔和过渡。
+ * - 坐标相对所在导航容器量取：滚动条显隐让居中的顶栏整体平移几像素时，不会误判成标签移动。
  */
 
 export interface Box {
@@ -39,9 +40,9 @@ interface PillState {
 
 export type NavSnapshot = Partial<Record<(typeof GLIDE_NAVS)[number], PillState>>;
 
-const box = (el: Element): Box | null => {
+const box = (el: Element, container: Element): Box | null => {
   const r = el.getBoundingClientRect();
-  return r.width > 0 && r.height > 0 ? { left: r.left, width: r.width } : null;
+  return r.width > 0 && r.height > 0 ? { left: r.left - container.getBoundingClientRect().left, width: r.width } : null;
 };
 
 /** 换页前（astro:before-swap，旧顶栏仍在文档里）记下每组导航激活胶囊的位置与配色。 */
@@ -50,7 +51,7 @@ export function captureNavPills(doc: Document = document): NavSnapshot {
   for (const nav of GLIDE_NAVS) {
     const root = doc.querySelector(nav);
     const active = root?.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
-    const b = active && box(active);
+    const b = active && root && box(active, root);
     if (!root || !active || !b) continue;
     const idle = root.querySelector('a:not([aria-current="page"])');
     snap[nav] = {
@@ -71,7 +72,8 @@ export function playNavGlide(snap: NavSnapshot, doc: Document = document) {
     const root = doc.querySelector(nav);
     const active = root?.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
     if (!prev || !root || !active || typeof active.animate !== 'function') continue;
-    const insets = glideInsets(prev.box, box(active));
+    if (prev.href === (active.getAttribute('href') ?? '')) continue; // 同一个标签（首页 ↔ 详情都亮「发现」）
+    const insets = glideInsets(prev.box, box(active, root));
     if (!insets) continue;
     const timing: KeyframeAnimationOptions = { duration: GLIDE_MS, easing: GLIDE_EASING };
     active.animate([{ left: `${insets.left}px`, right: `${insets.right}px` }, { left: '0px', right: '0px' }], { ...timing, pseudoElement: '::before' });

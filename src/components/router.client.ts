@@ -87,9 +87,11 @@ export function initRouter() {
       const frames = fallbackKeyframes(pendingDir);
       const anim = frames ? document.getElementById('main')?.animate?.(frames, { duration: VT_FALLBACK_MS, easing: VT_EASE_OUT }) : undefined;
       if (anim) {
-        // 横滑的几像素不能顺手撞出一条横向滚动条（非悬浮滚动条平台）
-        document.body.style.overflowX = 'clip';
-        anim.finished.catch(() => {}).finally(() => { document.body.style.overflowX = ''; });
+        // 横滑的几像素不能顺手撞出一条横向滚动条（非悬浮滚动条平台）；只还原当时那个 <body>，
+        // 连续快速换页时旧动画被取消也不会清掉新页面刚设上的裁切
+        const body = document.body;
+        body.style.overflowX = 'clip';
+        anim.finished.catch(() => {}).finally(() => { body.style.overflowX = ''; });
       }
     }
   });
